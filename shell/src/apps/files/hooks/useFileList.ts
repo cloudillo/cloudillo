@@ -72,7 +72,8 @@ export function useFileList({ query, perm, permRoles, remoteApi }: UseFileListOp
 	// Offline-cache params. A root or recursive listing returns every cached file for the
 	// context rather than only root-level ones — this maximizes offline usefulness. Only
 	// fileTp/starred/parentId are supported by the cache layer, so offline results may include
-	// unfiltered items for the other dimensions.
+	// unfiltered items for the other dimensions. `fileTp` is the cache's IDB index name, not REST
+	// (see `extractFileIndexFields` in cache/file-cache.ts).
 	const cacheQueryParams = React.useMemo(() => {
 		const params: Record<string, string | boolean> = {}
 		if (fullQuery.type) params.fileTp = fullQuery.type

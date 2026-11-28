@@ -14,7 +14,7 @@ import { atom } from 'jotai'
  */
 export interface DocPickerOptions {
 	/** Filter by file type (CRDT, RTDB) */
-	fileTp?: string
+	fileType?: string
 	/** Filter by content type (e.g. 'cloudillo/quillo') */
 	contentType?: string
 	/** Source file ID (for creating share entries) */
@@ -52,7 +52,7 @@ export interface DocPickerResult {
 	/** MIME content type */
 	contentType: string
 	/** File type (CRDT, RTDB) */
-	fileTp?: string
+	fileType?: string
 	/** App ID resolved from content type */
 	appId?: string
 	/** The node that holds the document: `upstream` for a mirrored row, else the browsed node.

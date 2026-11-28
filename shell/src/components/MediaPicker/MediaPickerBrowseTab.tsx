@@ -9,12 +9,7 @@
  */
 
 import type { FileView } from '@cloudillo/core'
-import {
-	type FileVisibility as CoreFileVisibility,
-	getFileUrl,
-	VISIBILITY_ORDER,
-	type Visibility
-} from '@cloudillo/core'
+import { type FileVisibility, getFileUrl } from '@cloudillo/core'
 import {
 	Alert,
 	Breadcrumbs,
@@ -22,9 +17,7 @@ import {
 	EmptyState,
 	FileTile,
 	Grid,
-	IcConnection,
 	IcFile,
-	IcFollowers,
 	IcHome,
 	IcNoAccess,
 	IconText,
@@ -40,53 +33,26 @@ import { useAtomValue } from 'jotai'
 import React, { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { canManageFile, canManageShares } from '../../apps/files/utils.js'
+import {
+	canManageFile,
+	canManageShares,
+	getVisibilityIcon,
+	getVisibilityLabel,
+	isNarrowerThan
+} from '../../apps/files/utils.js'
 import { activeContextAtom, contextRolesAtom, useApiContext } from '../../context/index.js'
 import type { MediaPickerResult } from '../../context/media-picker-atom.js'
-import { busVisibility, fileVisibilityFromChar } from '../../apps/files/utils.js'
 import { isPermissionError } from '../../utils.js'
 import { PickerFilterBar, usePickerBrowse } from '../pickers/index.js'
 
-type FileVisibility = CoreFileVisibility | 'unknown'
-
-/**
- * Get visibility icon for a file
- */
-function getVisibilityIcon(visibility: FileVisibility): React.ReactNode | null {
-	switch (visibility) {
-		case 'direct':
-		case 'unknown': // newer-node level: badge it, no badge reads as public
-			return <IcNoAccess size={12} />
-		case 'followers':
-			return <IcFollowers size={12} />
-		case 'connected':
-			return <IcConnection size={12} />
-		default:
-			return null // No badge for public files
-	}
-}
-
-/**
- * Get visibility label key for translation
- */
-function getVisibilityLabel(visibility: FileVisibility): string {
-	switch (visibility) {
-		case 'direct':
-			return 'Private'
-		case 'followers':
-			return 'Followers only'
-		case 'connected':
-			return 'Connected only'
-		case 'public':
-			return 'Public'
-		default:
-			return 'Unknown'
-	}
+/** The bus has no `'unknown'`: a level we cannot name goes to the app as absent. */
+function busFileVisibility(v: FileVisibility | 'unknown' | undefined): FileVisibility | undefined {
+	return v === 'unknown' ? undefined : v
 }
 
 interface MediaPickerBrowseTabProps {
 	mediaType?: string
-	documentVisibility?: Visibility
+	documentVisibility?: FileVisibility
 	documentFileId?: string
 	/**
 	 * Site source: the file ends up on a published page, whose reader is anonymous.
@@ -221,9 +187,9 @@ export function MediaPickerBrowseTab({
 	})
 
 	// Visibility state
-	const [resolvedDocVisibility, setResolvedDocVisibility] = useState<Visibility | undefined>(
-		documentVisibility
-	)
+	const [resolvedDocVisibility, setResolvedDocVisibility] = useState<
+		FileVisibility | 'unknown' | undefined
+	>(documentVisibility)
 	const [showVisibilityWarning, setShowVisibilityWarning] = useState(false)
 
 	// Track which file is currently being updated (for loading state)
@@ -241,12 +207,10 @@ export function MediaPickerBrowseTab({
 		;(async function () {
 			try {
 				// The descriptor carries renditions only; `/metadata` is the answer that
-				// includes `visibility`. A file's level is wider than this picker's
-				// three-rung ladder, so anything outside it folds onto the most
-				// restrictive rung.
+				// includes `visibility`. An unknown level is compared as widest.
 				const { visibility } = await api.files.getMetadata(documentFileId)
 				if (!cancelled) {
-					setResolvedDocVisibility(busVisibility(visibility) ?? 'F')
+					setResolvedDocVisibility(visibility)
 				}
 			} catch {
 				// Visibility check is optional
@@ -263,7 +227,7 @@ export function MediaPickerBrowseTab({
 
 	// A file this picker must not hand back. In `requirePublic` mode an existing
 	// share is irrelevant — it grants the document, not the anonymous web reader —
-	// so only 'P' passes, whatever the file is already shared with.
+	// so only 'public' passes, whatever the file is already shared with.
 	const isBlocked = useCallback(
 		(file: FileView) =>
 			requirePublic
@@ -301,13 +265,9 @@ export function MediaPickerBrowseTab({
 
 			if (isBlocked(file)) return
 
-			// Get actual file visibility from API response
-			// `undefined` where the bus has no such level (direct, unknown, …); apps get that
-			// as-is, only the warning comparison falls back to 'F'.
-			const fileVisibility: Visibility | undefined = busVisibility(file.visibility)
-			const needsWarning =
-				resolvedDocVisibility &&
-				VISIBILITY_ORDER[fileVisibility ?? 'F'] > VISIBILITY_ORDER[resolvedDocVisibility]
+			// A file less visible than the document warns; an unknown one unless the doc is Direct.
+			const fileVisibility = busFileVisibility(file.visibility)
+			const needsWarning = isNarrowerThan(file.visibility, resolvedDocVisibility)
 
 			const result: MediaPickerResult = {
 				fileId: file.contentId,
@@ -337,7 +297,7 @@ export function MediaPickerBrowseTab({
 
 			if (isBlocked(file)) return
 
-			const fileVisibility: Visibility | undefined = busVisibility(file.visibility)
+			const fileVisibility = busFileVisibility(file.visibility)
 			const result: MediaPickerResult = {
 				fileId: file.contentId,
 				fileName: file.fileName,
@@ -380,7 +340,7 @@ export function MediaPickerBrowseTab({
 				setAccessibleFileIds((prev) => new Set(prev).add(entryId))
 
 				// Auto-select the file that was just granted access
-				const fileVisibility: Visibility | undefined = busVisibility(
+				const fileVisibility = busFileVisibility(
 					files.find((f) => f.contentId === fileId)?.visibility
 				)
 				if (selectedFile?.fileId === fileId) {
@@ -433,7 +393,7 @@ export function MediaPickerBrowseTab({
 					setShowVisibilityWarning(false)
 					onSelect({
 						...selectedFile,
-						visibility: 'P',
+						visibility: 'public',
 						visibilityAcknowledged: true
 					})
 				} else {
@@ -442,7 +402,7 @@ export function MediaPickerBrowseTab({
 						fileId,
 						fileName,
 						contentType,
-						visibility: 'P',
+						visibility: 'public',
 						visibilityAcknowledged: false
 					})
 				}
@@ -554,11 +514,9 @@ export function MediaPickerBrowseTab({
 					}
 				>
 					{t(
-						'This file is {{visibility}}. Some viewers may not be able to see this media.',
+						"This file's visibility: {{visibility}}. Some viewers may not be able to see this media.",
 						{
-							visibility: t(
-								getVisibilityLabel(fileVisibilityFromChar(selectedFile.visibility))
-							)
+							visibility: getVisibilityLabel(t, selectedFile.visibility ?? 'unknown')
 						}
 					)}
 				</Alert>
@@ -577,7 +535,10 @@ export function MediaPickerBrowseTab({
 							const isFolder = file.fileType === 'FLDR'
 							// Non-public in an external context (folders always navigate)
 							const isFileDisabled = isBlocked(file) && !isFolder
-							const visibilityIcon = getVisibilityIcon(file.visibility)
+							const VisibilityIcon =
+								file.visibility === 'public'
+									? null
+									: getVisibilityIcon(file.visibility)
 							// Offering an action the server will refuse just
 							// produces a broken embed — show the lock inert.
 							const unlockable = canUnlock(file)
@@ -605,10 +566,10 @@ export function MediaPickerBrowseTab({
 													{unlockable ? t('Not shared') : t('No access')}
 												</IconText>
 											) : (
-												visibilityIcon &&
+												VisibilityIcon &&
 												!isFolder && (
-													<IconText icon={visibilityIcon}>
-														{t(getVisibilityLabel(file.visibility))}
+													<IconText icon={<VisibilityIcon size={12} />}>
+														{getVisibilityLabel(t, file.visibility)}
 													</IconText>
 												)
 											)

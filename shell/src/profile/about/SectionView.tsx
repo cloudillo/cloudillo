@@ -55,19 +55,19 @@ function VisibilityBadge({ visibility }: { visibility: string }) {
 	const { t } = useTranslation()
 
 	switch (visibility) {
-		case 'P':
+		case 'public':
 			return (
 				<Tag size="xs" color="success" icon={<IcPublic />}>
 					{t('Public')}
 				</Tag>
 			)
-		case 'F':
+		case 'followers':
 			return (
 				<Tag size="xs" color="primary" icon={<IcFollowers />}>
 					{t('Followers')}
 				</Tag>
 			)
-		case 'C':
+		case 'connected':
 			return (
 				<Tag size="xs" color="warning" icon={<IcConnection />}>
 					{t('Connected')}
@@ -96,7 +96,7 @@ interface SectionViewProps {
 export function SectionView({ section, isOwner, actions }: SectionViewProps) {
 	const { t } = useTranslation()
 	const badge =
-		isOwner && section.visibility !== 'P' ? (
+		isOwner && section.visibility !== 'public' ? (
 			<VisibilityBadge visibility={section.visibility} />
 		) : null
 

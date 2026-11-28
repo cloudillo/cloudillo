@@ -5,8 +5,8 @@ import type { FileAccess, FileAccessPerson } from '@cloudillo/core'
 import {
 	Badge,
 	Button,
-	Heading,
 	HBox,
+	Heading,
 	IcLink,
 	IcLocked,
 	IcShare,
@@ -29,8 +29,8 @@ import { floorText } from '../../../profile/role-labels.js'
 import { formatRefDate } from '../../../utils/parseRefDate.js'
 import {
 	levelToPerm,
-	type SharePerm,
 	linkAccessToPermLevel,
+	type SharePerm,
 	sharePermLabel,
 	sharePermVariant,
 	toSharePerm
@@ -65,7 +65,6 @@ const SHORT_FLOOR: Record<string, (t: TFunction) => string> = {
 const VISIBILITY_TEXT: Record<string, (t: TFunction) => string> = {
 	public: (t) => t('Public'),
 	verified: (t) => t('Verified users'),
-	secondDegree: (t) => t('Connections of connections'),
 	followers: (t) => t('Followers'),
 	connections: (t) => t('Connections'),
 	subscribers: (t) => t('Subscribers')

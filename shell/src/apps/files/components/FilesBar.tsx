@@ -33,9 +33,9 @@ import {
 	IcUnstar
 } from '../../../icons.js'
 import { DrawerToggle } from '../../../ui/DrawerToggle.js'
-import type { FileOwnerScopeOverride } from '../hooks/useFileOwnerScope.js'
 import { useFileAccess } from '../hooks/useFileAccess.js'
 import type { BreadcrumbItem } from '../hooks/useFileNavigation.js'
+import type { FileOwnerScopeOverride } from '../hooks/useFileOwnerScope.js'
 import type { FilesScope } from '../hooks/useFilesFilters.js'
 import type { File, FileOps, ViewMode } from '../types.js'
 import { AccessSlot, type AccessSlotFallback } from './AccessSlot.js'

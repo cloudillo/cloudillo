@@ -439,7 +439,7 @@ export function FilesApp() {
 
 			try {
 				await api.files.create({
-					fileTp: 'FLDR',
+					fileType: 'FLDR',
 					contentType: 'cloudillo/folder',
 					fileName: folderName || t('Untitled folder'),
 					parentId: currentFolderId || undefined,

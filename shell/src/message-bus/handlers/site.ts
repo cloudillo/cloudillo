@@ -173,7 +173,7 @@ export function initSiteHandlers(bus: ShellMessageBus): void {
 			console.log('[Site] Uploading container for', ownerTag, docFileId, blob.size, 'bytes')
 
 			// `as: 'managed'` keeps the container out of the file library and under the
-			// GC's reachability rules; `visibility: 'P'` is what lets an unauthenticated
+			// GC's reachability rules; `visibility: 'public'` is what lets an unauthenticated
 			// reader fetch a page out of it — the source document stays private.
 			//
 			// The content type is what a site page's search hit carries, so it names the
@@ -184,7 +184,7 @@ export function initSiteHandlers(bus: ShellMessageBus): void {
 				containerFileName(docFileId),
 				blob,
 				'application/vnd.cloudillo.site+zip',
-				{ as: 'managed', visibility: 'P' }
+				{ as: 'managed', visibility: 'public' }
 			)
 
 			const containerFileId = uploaded.contentId

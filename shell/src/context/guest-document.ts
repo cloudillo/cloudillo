@@ -18,7 +18,7 @@ export interface GuestDocumentInfo {
 	ownerIdTag: string
 	guestName?: string // Guest display name for awareness
 	refId?: string // Original share ref, for returning to /s/:refId (static shares)
-	fileTp?: GuestFileType // 'BLOB' | 'CRDT' | 'RTDB' | 'FLDR' — drives icon + return-path choice
+	fileType?: GuestFileType // 'BLOB' | 'CRDT' | 'RTDB' | 'FLDR' — drives icon + return-path choice
 }
 
 export const guestDocumentAtom = atom<GuestDocumentInfo | null>(null)

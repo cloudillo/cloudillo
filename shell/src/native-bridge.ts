@@ -334,7 +334,7 @@ async function findOrCreateBackupFolder(api: HomeApi): Promise<string> {
 	const found = folders.find((f) => f.fileName === BACKUP_FOLDER_NAME)
 	if (found) return found.id
 	const created = await api.files.create({
-		fileTp: 'FLDR',
+		fileType: 'FLDR',
 		contentType: 'cloudillo/folder',
 		fileName: BACKUP_FOLDER_NAME,
 		parentId: undefined

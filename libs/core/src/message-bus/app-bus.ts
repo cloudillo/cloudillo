@@ -16,6 +16,7 @@ import { isIdTag } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
 
 import { setApiToken } from '../api-registry.js'
+import type { FileVisibility } from '../api-types.js'
 import { clampNatural } from '../embed-view.js'
 import { MAX_RENDER_PAGES, MAX_RENDER_SVG_SIZE, MAX_RENDER_TOTAL_SIZE } from '../render-limits.js'
 import { parseDocRef } from '../urls.js'
@@ -64,8 +65,7 @@ import {
 	type StorageOpRes,
 	type ThemeUpdate,
 	tEmbedRenderReq,
-	tEmbedViewLayout,
-	type Visibility
+	tEmbedViewLayout
 } from './types.js'
 
 // ============================================
@@ -153,7 +153,7 @@ export interface MediaPickOptions {
 	/**
 	 * Explicit visibility level for comparison with selected media
 	 */
-	documentVisibility?: Visibility
+	documentVisibility?: FileVisibility
 	/**
 	 * File ID to fetch visibility from (alternative to documentVisibility)
 	 */
@@ -190,7 +190,7 @@ export interface MediaPickResult {
 	/** Image dimensions [width, height] (for images only) */
 	dim?: [number, number]
 	/** Visibility of the selected media */
-	visibility?: Visibility
+	visibility?: FileVisibility
 	/** Whether user acknowledged visibility warning */
 	visibilityAcknowledged?: boolean
 	/** Cropped variant ID if cropping was applied */
@@ -206,7 +206,7 @@ export interface MediaPickResult {
  */
 export interface DocPickOptions {
 	/** Filter by file type (CRDT, RTDB) */
-	fileTp?: string
+	fileType?: string
 	/** Filter by content type (e.g. 'cloudillo/quillo') */
 	contentType?: string
 	/** Source file ID (for creating share entries) */
@@ -235,7 +235,7 @@ export interface DocPickResult {
 	/** MIME content type */
 	contentType: string
 	/** File type (CRDT, RTDB) */
-	fileTp?: string
+	fileType?: string
 	/** App ID resolved from content type */
 	appId?: string
 	/** View chosen in the pick-view pane; absent = whole document */
@@ -623,7 +623,7 @@ export class AppMessageBus extends MessageBusBase {
 	 * `auth:init.push` grants; `undefined` removes it. Fires identity callbacks on change.
 	 *
 	 * Client-side only — the Yjs provider still holds a write-capable token, so a
-	 * local script can still write. Server enforcement: claude-docs/DOC-SCHEMA-SERVER-GATE.md.
+	 * local script can still write. Server enforcement is not implemented yet.
 	 */
 	capAccess(max: 'read' | 'comment' | undefined): void {
 		this.accessCap = max
@@ -1660,7 +1660,7 @@ export class AppMessageBus extends MessageBusBase {
 				this.sendToShell(
 					this.createRequestWithPayload('doc:pick.req', id, {
 						sessionId,
-						fileTp: options?.fileTp,
+						fileType: options?.fileType,
 						contentType: options?.contentType,
 						sourceFileId: options?.sourceFileId,
 						requirePublic: options?.requirePublic,
@@ -1712,7 +1712,7 @@ export class AppMessageBus extends MessageBusBase {
 				fileId: msg.payload.fileId,
 				fileName: msg.payload.fileName || '',
 				contentType: msg.payload.contentType || '',
-				fileTp: msg.payload.fileTp,
+				fileType: msg.payload.fileType,
 				appId: msg.payload.appId,
 				nav: msg.payload.nav
 			})

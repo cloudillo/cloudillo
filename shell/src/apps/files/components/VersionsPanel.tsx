@@ -150,12 +150,12 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 
 	async function restoreVersion(v: VersionView) {
 		// file.contentId covers a list that failed to load or a server that ignores `current`
-		const previous = current?.fileId ?? file.contentId ?? undefined
-		setVersionBusy(v.fileId)
+		const previous = current?.contentId ?? file.contentId ?? undefined
+		setVersionBusy(v.contentId)
 		try {
-			const restored = await doRestore(v.fileId, previous)
+			const restored = await doRestore(v.contentId, previous)
 			// Restore swaps contents, so the entry now points at the restored content
-			const nowCurrent = restored.contentId ?? v.fileId
+			const nowCurrent = restored.contentId ?? v.contentId
 			let toastId = ''
 			async function undo() {
 				if (!previous || busyRef.current || isFileProcessing(fileRef.current)) return
@@ -193,12 +193,12 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 
 	async function restoreVersionAsCopy(v: VersionView) {
 		const { stem, ext, date } = versionCopyParts(file.fileName, rowTime(v, file.createdAt))
-		setVersionBusy(v.fileId)
+		setVersionBusy(v.contentId)
 		try {
 			await api.files.duplicate(file.id, {
 				fileName: t('{{stem}} (as of {{date}})', { stem, date }) + ext,
 				parentId: file.parentId ?? undefined,
-				fromVersion: v.fileId
+				fromVersion: v.contentId
 			})
 			// FileOps has no list refresh, so the copy shows on the next list reload.
 			toast.success(t('Version restored as a copy'))
@@ -212,7 +212,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 
 	/** Runs a row mutation with the row busy (locks its ⋯ menu), then reloads the list */
 	async function mutate(v: VersionView, failMsg: string, fn: () => Promise<unknown>) {
-		setVersionBusy(v.fileId)
+		setVersionBusy(v.contentId)
 		try {
 			await fn()
 			reload()
@@ -233,7 +233,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 		const name = input?.trim()
 		if (!name || name === v.name) return
 		await mutate(v, t('Failed to name version'), () =>
-			api.files.nameVersion(file.id, v.fileId, name)
+			api.files.nameVersion(file.id, v.contentId, name)
 		)
 	}
 
@@ -245,7 +245,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 		)
 		if (!ok) return
 		await mutate(v, t('Failed to remove name'), () =>
-			api.files.nameVersion(file.id, v.fileId, '')
+			api.files.nameVersion(file.id, v.contentId, '')
 		)
 	}
 
@@ -257,7 +257,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 		)
 		if (!ok) return
 		await mutate(v, t('Failed to delete version'), () =>
-			api.files.deleteVersion(file.id, v.fileId)
+			api.files.deleteVersion(file.id, v.contentId)
 		)
 	}
 
@@ -280,7 +280,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 
 		return (
 			<HBox
-				key={v.fileId}
+				key={v.contentId}
 				gap={1}
 				align="center"
 				className={v.name ? 'version-row named' : 'version-row'}
@@ -323,7 +323,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 						onClick={() =>
 							triggerFileDownload(
 								api.idTag,
-								v.fileId,
+								v.contentId,
 								file.fileName,
 								() => toast.error(t('Download failed. Please try again.')),
 								file.id
@@ -341,7 +341,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 								icon={<IcMore />}
 								aria-label={moreLabel}
 								className="version-hit"
-								loading={versionBusy === v.fileId}
+								loading={versionBusy === v.contentId}
 								disabled={!!versionBusy}
 							/>
 						}

@@ -8,7 +8,9 @@ import {
 	canReadShares,
 	canWrite,
 	hasAdminGrant,
+	iconContentType,
 	isAdminPerm,
+	isNarrowerThan,
 	levelsAboveCeiling,
 	linkGrantCeiling,
 	resolveAccessLevel,
@@ -492,7 +494,7 @@ describe('toSharePerm', () => {
 })
 
 /**
- * The POST vocabulary (`Visibility` in `shell/src/apps/feed/VisibilitySelector.tsx`) is a
+ * The POST vocabulary (`PersonalVisibility` in `shell/src/apps/feed/VisibilitySelector.tsx`) is a
  * subset of the FILE ladder, and `ComposePanel` compares a document's visibility against a
  * post's on this one function. Nothing in the type system pins the two together, so this does.
  */
@@ -510,9 +512,7 @@ describe('visibilityRank', () => {
 		expect(visibilityRank('connected')).toBeGreaterThan(visibilityRank('direct'))
 	})
 
-	it('places the backend-only rungs where the backend does', () => {
-		expect(visibilityRank('secondDegree')).toBeGreaterThan(visibilityRank('followers'))
-		expect(visibilityRank('secondDegree')).toBeLessThan(visibilityRank('verified'))
+	it('places the backend-only rung where the backend does', () => {
 		expect(visibilityRank('subscribed')).toBeGreaterThan(visibilityRank('direct'))
 		expect(visibilityRank('subscribed')).toBeLessThan(visibilityRank('connected'))
 	})
@@ -522,12 +522,42 @@ describe('visibilityRank', () => {
 	})
 })
 
+describe('isNarrowerThan (media-picker visibility warning)', () => {
+	it.each([
+		['followers', 'public', true],
+		['public', 'followers', false],
+		['connected', 'connected', false],
+		['unknown', 'connected', true],
+		['public', undefined, false],
+		['direct', 'unknown', true],
+		['unknown', 'direct', false],
+		['public', 'unknown', false],
+		[undefined, 'public', true],
+		[null, 'connected', true],
+		[undefined, 'direct', false],
+		['unknown', 'unknown', true],
+		['direct', null, false]
+	])('%s into a %s document → %s', (file, doc, want) => {
+		expect(isNarrowerThan(file, doc)).toBe(want)
+	})
+})
+
+describe('iconContentType', () => {
+	it.each([
+		['image/png', 'FLDR', 'cloudillo/folder'],
+		[undefined, 'FLDR', 'cloudillo/folder'],
+		['image/png', 'BLOB', 'image/png'],
+		[undefined, undefined, undefined]
+	])('(%s, %s) → %s', (contentType, fileType, want) => {
+		expect(iconContentType(contentType, fileType)).toBe(want)
+	})
+})
+
 describe('visibility labels and picker', () => {
 	const t = ((s: string) => s) as unknown as Parameters<typeof getVisibilityLabel>[0]
 
-	it('labels subscribed and secondDegree as themselves, not Direct', () => {
+	it('labels subscribed as itself, not Direct', () => {
 		expect(getVisibilityLabel(t, 'subscribed')).toBe('Subscribers')
-		expect(getVisibilityLabel(t, 'secondDegree')).toBe('Second degree')
 		expect(getVisibilityLabel(t, 'unknown')).toBe('Direct')
 	})
 

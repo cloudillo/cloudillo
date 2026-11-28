@@ -34,6 +34,7 @@ import {
 	Toggle,
 	VBox
 } from '@cloudillo/react'
+import type { PersonalVisibility } from '@cloudillo/types'
 import * as React from 'react'
 
 import { Story, Variant } from './storybook.js'
@@ -56,7 +57,7 @@ export function FormStory() {
 	const [toggleValue, setToggleValue] = React.useState(false)
 	const [email, setEmail] = React.useState('not-an-email')
 	const [communities, setCommunities] = React.useState<string[]>(['Photography'])
-	const [visibility, setVisibility] = React.useState<'P' | 'C' | 'F'>('C')
+	const [visibility, setVisibility] = React.useState<PersonalVisibility>('connected')
 	const [view, setView] = React.useState('week')
 	const [align, setAlign] = React.useState('left')
 	const [marks, setMarks] = React.useState<string[]>(['bold'])
@@ -343,13 +344,21 @@ export function FormStory() {
 						value={visibility}
 						onChange={setVisibility}
 						options={[
-							{ value: 'P', label: 'Public', description: 'Anyone on the internet' },
 							{
-								value: 'C',
+								value: 'public',
+								label: 'Public',
+								description: 'Anyone on the internet'
+							},
+							{
+								value: 'connected',
 								label: 'Connections',
 								description: 'People you are connected to'
 							},
-							{ value: 'F', label: 'Followers', description: 'People who follow you' }
+							{
+								value: 'followers',
+								label: 'Followers',
+								description: 'People who follow you'
+							}
 						]}
 					/>
 				</Field>
@@ -364,19 +373,19 @@ export function FormStory() {
 					onChange={setVisibility}
 					options={[
 						{
-							value: 'P',
+							value: 'public',
 							label: 'Public',
 							description: 'Anyone',
 							leading: <IcPublic />
 						},
 						{
-							value: 'C',
+							value: 'connected',
 							label: 'Connections',
 							description: 'Your network',
 							leading: <IcCommunity />
 						},
 						{
-							value: 'F',
+							value: 'followers',
 							label: 'Followers',
 							description: 'Your audience',
 							leading: <IcSend />,

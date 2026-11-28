@@ -40,7 +40,7 @@ import { isPermissionError, useAppConfig } from '../../utils.js'
 import { PickerFilterBar, usePickerBrowse } from '../pickers/index.js'
 
 interface DocumentPickerBrowseTabProps {
-	fileTp?: string
+	fileType?: string
 	contentType?: string
 	sourceFileId?: string
 	/**
@@ -60,7 +60,7 @@ interface DocumentPickerBrowseTabProps {
 }
 
 export function DocumentPickerBrowseTab({
-	fileTp,
+	fileType,
 	contentType,
 	sourceFileId,
 	requirePublic,
@@ -106,7 +106,7 @@ export function DocumentPickerBrowseTab({
 
 	// Default to document file types so the server filters them out of the page,
 	// instead of returning all files and filtering to docs in the browser.
-	const docFileTp = folderOnly ? 'FLDR' : (fileTp ?? 'CRDT,RTDB')
+	const docFileType = folderOnly ? 'FLDR' : (fileType ?? 'CRDT,RTDB')
 
 	const {
 		viewMode,
@@ -131,7 +131,7 @@ export function DocumentPickerBrowseTab({
 	} = usePickerBrowse({
 		api,
 		contextFileId: sourceFileId,
-		fileTp: docFileTp,
+		fileType: docFileType,
 		contentType,
 		localOnly: true // tenant-owned files only (remote can't be embedded)
 	})
@@ -203,7 +203,7 @@ export function DocumentPickerBrowseTab({
 			fileId: openCrumb.id ?? '__root__',
 			fileName: openCrumb.name,
 			contentType: '',
-			fileTp: 'FLDR',
+			fileType: 'FLDR',
 			srcIdTag: idTag
 		})
 	}, [folderOnly, openCrumb, onSelect, idTag])
@@ -237,7 +237,7 @@ export function DocumentPickerBrowseTab({
 				entryId: file.id,
 				fileName: file.fileName,
 				contentType: file.contentType,
-				fileTp: file.fileType,
+				fileType: file.fileType,
 				appId,
 				// The node that serves the row. `localOnly: true` above means there are no
 				// mirrored rows in this listing, so the browsed node is always the answer.
@@ -268,7 +268,7 @@ export function DocumentPickerBrowseTab({
 				entryId: file.id,
 				fileName: file.fileName,
 				contentType: file.contentType,
-				fileTp: file.fileType,
+				fileType: file.fileType,
 				appId,
 				// The node that serves the row. `localOnly: true` above means there are no
 				// mirrored rows in this listing, so the browsed node is always the answer.

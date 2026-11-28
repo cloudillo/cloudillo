@@ -104,7 +104,7 @@ export function isSameDoc(
 export function isPostableHandDoc(item: FileHandItem): boolean {
 	return (
 		!!item.contentType &&
-		(item.fileTp === 'CRDT' || item.fileTp === 'RTDB') &&
+		(item.fileType === 'CRDT' || item.fileType === 'RTDB') &&
 		!item.brokenAt &&
 		!item.inTrash &&
 		item.idTag === item.sourceContext &&

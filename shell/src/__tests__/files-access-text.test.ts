@@ -62,7 +62,6 @@ describe('accessAudienceText', () => {
 			long: 'Public',
 			ownerOnly: false
 		})
-		expect(text({ kind: 'secondDegree' }).label).toBe('Connections of connections')
 	})
 })
 

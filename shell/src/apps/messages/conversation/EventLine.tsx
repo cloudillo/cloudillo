@@ -37,7 +37,7 @@ function eventText(
 					? t('{{actor}} left', { actor })
 					: t('{{actor}} removed {{member}}', { actor, member: member() })
 			if (sub === 'ROLE') {
-				// The new role is the SUBS:ROLE's own content, not `x.role` (`getActionRole`).
+				// The new role is the SUBS:ROLE's own content, not `extra.role` (`getActionRole`).
 				const role = (event.content as { role?: string } | undefined)?.role
 				const labels: Record<string, string> = {
 					admin: t('Admin'),

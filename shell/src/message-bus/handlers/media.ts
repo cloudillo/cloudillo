@@ -13,7 +13,7 @@
  * the request timing out.
  */
 
-import type { MediaPickReq } from '@cloudillo/core'
+import type { FileVisibility, MediaPickReq } from '@cloudillo/core'
 
 import { registerPendingTempId } from '../../services/file-id-resolver.js'
 import type { ShellMessageBus } from '../shell-bus.js'
@@ -24,7 +24,7 @@ import { idTagFromResId } from './resId.js'
  */
 export interface MediaPickerOpenOptions {
 	mediaType?: string
-	documentVisibility?: 'P' | 'C' | 'F'
+	documentVisibility?: FileVisibility
 	documentFileId?: string
 	requirePublic?: boolean // Site source: only Public files may be picked
 	enableCrop?: boolean
@@ -42,7 +42,7 @@ export interface MediaPickerResultData {
 	fileName: string
 	contentType: string
 	dim?: [number, number]
-	visibility?: 'P' | 'C' | 'F'
+	visibility?: FileVisibility
 	visibilityAcknowledged?: boolean
 	croppedVariantId?: string
 }

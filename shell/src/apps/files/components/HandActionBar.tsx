@@ -276,7 +276,7 @@ export function HandActionBar({
 			applies.pin,
 			async (it) => {
 				await api.files.create({
-					fileTp: it.fileTp ?? 'BLOB',
+					fileType: it.fileType ?? 'BLOB',
 					sourceFileId: it.fileId!,
 					sourceIdTag: it.idTag,
 					parentId: currentFolderId ?? undefined,
@@ -314,7 +314,7 @@ export function HandActionBar({
 
 				// Step 2: create the placement on the destination (no accessLevel).
 				await api.files.create({
-					fileTp: it.fileTp ?? 'BLOB',
+					fileType: it.fileType ?? 'BLOB',
 					sourceFileId: it.fileId!,
 					sourceIdTag: auth.idTag,
 					parentId: currentFolderId ?? undefined,
@@ -392,9 +392,9 @@ export function HandActionBar({
 
 	const placeTargets = items.filter(applies.place)
 	const placeCount = placeTargets.length
-	// Backend convention: missing fileTp defaults to BLOB (immutable).
+	// Backend convention: missing fileType defaults to BLOB (immutable).
 	// If any placed item is immutable, 'write' access is invalid for the batch.
-	const anyImmutable = placeTargets.some((it) => it.fileTp == null || it.fileTp === 'BLOB')
+	const anyImmutable = placeTargets.some((it) => it.fileType == null || it.fileType === 'BLOB')
 	const folderLabel = currentFolderName || t('the current folder')
 	const dialogTitle =
 		placeCount === 1

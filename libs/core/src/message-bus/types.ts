@@ -11,10 +11,11 @@
 
 import * as T from '@symbion/runtype'
 
+import { tFileVisibility } from '../api-types.js'
 import { MAX_RENDER_PAGES, MAX_RENDER_SVG_SIZE } from '../render-limits.js'
 
 // Protocol version - increment on breaking changes
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 // ============================================
 // BASE ENVELOPE
@@ -52,13 +53,15 @@ type MsgPayload<P extends Record<string, T.Type<any>>> = {
 function msg<T extends string, P extends Record<string, T.Type<any>>>(
 	type: T,
 	fields: P
-): T.Type<{ cloudillo: true; v: 1; type: T } & MsgPayload<P>> {
+): T.Type<{ cloudillo: true; v: typeof PROTOCOL_VERSION; type: T } & MsgPayload<P>> {
 	return T.struct({
 		cloudillo: T.trueValue,
 		v: T.literal(PROTOCOL_VERSION),
 		type: T.literal(type),
 		...fields
-	}) as unknown as T.Type<{ cloudillo: true; v: 1; type: T } & MsgPayload<P>>
+	}) as unknown as T.Type<
+		{ cloudillo: true; v: typeof PROTOCOL_VERSION; type: T } & MsgPayload<P>
+	>
 }
 
 /**
@@ -369,22 +372,6 @@ export type StorageOpRes = T.TypeOf<typeof tStorageOpRes>
 // ============================================
 
 /**
- * Visibility levels for content
- * P = Public, C = Connected, F = Followers (most restrictive)
- */
-export const tVisibility = T.literal('P', 'C', 'F')
-export type Visibility = T.TypeOf<typeof tVisibility>
-
-/**
- * Visibility hierarchy: lower number = more public
- */
-export const VISIBILITY_ORDER: Record<Visibility, number> = {
-	P: 0, // Public - most visible
-	C: 1, // Connected - medium
-	F: 2 // Followers - most restrictive
-}
-
-/**
  * Cropping aspect ratio presets
  */
 export const tCropAspect = T.literal('16:9', '4:3', '3:2', '1:1', 'circle', 'free')
@@ -403,7 +390,7 @@ export const tMediaPickReq = msg('media:pick.req', {
 		// Filter by media type (MIME pattern: 'image/*', 'video/*', 'audio/*', 'application/pdf')
 		mediaType: T.optional(T.string),
 		// Explicit visibility level for comparison
-		documentVisibility: T.optional(tVisibility),
+		documentVisibility: T.optional(tFileVisibility),
 		// Alternatively, fetch visibility from this file ID
 		documentFileId: T.optional(T.string),
 		// Site sources: only Public files may be picked at all. The picker disables
@@ -460,7 +447,7 @@ export const tMediaPickResultPush = msg('media:pick.result', {
 		// Image dimensions [width, height] (for images only)
 		dim: T.optional(T.tuple(T.number, T.number)),
 		// Visibility of selected media
-		visibility: T.optional(tVisibility),
+		visibility: T.optional(tFileVisibility),
 		// Whether user acknowledged visibility warning
 		visibilityAcknowledged: T.optional(T.boolean),
 		// Cropped variant ID if cropping was applied
@@ -499,7 +486,7 @@ export const tDocPickReq = msg('doc:pick.req', {
 	id: T.number,
 	payload: T.struct({
 		sessionId: T.string,
-		fileTp: T.optional(T.string),
+		fileType: T.optional(T.string),
 		contentType: T.optional(T.string),
 		sourceFileId: T.optional(T.string),
 		// Site sources: only Public documents may be embedded — see tMediaPickReq
@@ -539,7 +526,7 @@ export const tDocPickResultPush = msg('doc:pick.result', {
 		fileId: T.optional(T.string),
 		fileName: T.optional(T.string),
 		contentType: T.optional(T.string),
-		fileTp: T.optional(T.string),
+		fileType: T.optional(T.string),
 		appId: T.optional(T.string),
 		nav: T.optional(T.string.maxLength(1024))
 	})
@@ -972,7 +959,7 @@ export const tMediaPickRes = msg('media:pick.res', {
 			fileName: T.string,
 			contentType: T.string,
 			// Visibility of selected media
-			visibility: T.optional(tVisibility),
+			visibility: T.optional(tFileVisibility),
 			// Whether user acknowledged visibility warning
 			visibilityAcknowledged: T.optional(T.boolean),
 			// Cropped variant ID if cropping was applied

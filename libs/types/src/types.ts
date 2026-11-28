@@ -107,12 +107,12 @@ export const tSectionType = T.literal(
 export type SectionType = T.TypeOf<typeof tSectionType>
 
 // Section visibility for personal profiles
-export const tPersonalVisibility = T.literal('P', 'F', 'C')
+export const tPersonalVisibility = T.literal('public', 'followers', 'connected')
 export type PersonalVisibility = T.TypeOf<typeof tPersonalVisibility>
 
 // Section visibility for community profiles (role-based)
 export const tCommunityVisibility = T.literal(
-	'P',
+	'public',
 	'follower',
 	'supporter',
 	'contributor',
@@ -318,7 +318,7 @@ export const tProfile = T.struct({
 	hatRoles: T.optional(T.string),
 	peerHatRoles: T.optional(T.string),
 	hats: T.optional(T.array(T.string)),
-	x: T.optional(T.record(T.string))
+	extra: T.optional(T.record(T.string))
 })
 export type Profile = T.TypeOf<typeof tProfile>
 
@@ -358,7 +358,6 @@ export type ActionStatus = T.TypeOf<typeof tActionStatus>
 export const tActionVisibility = T.literal(
 	'public',
 	'verified',
-	'secondDegree',
 	'followers',
 	'connected',
 	'subscribed',
@@ -690,7 +689,7 @@ export const tConvAction = T.struct({
 })
 export type ConvAction = T.TypeOf<typeof tConvAction>
 
-// Group membership (subject = CONV id). Role lives in x.role.
+// Group membership (subject = CONV id). Role lives in extra.role.
 export const tSubsAction = T.struct({
 	type: T.literal('SUBS'),
 	subType: T.optional(T.literal('DEL')),
@@ -722,6 +721,8 @@ export type InvtAction = T.TypeOf<typeof tInvtAction>
 export const tFileShareAction = T.struct({
 	type: T.literal('FSHR'),
 	subType: T.optional(T.literal('READ', 'COMMENT', 'WRITE')),
+	// `fileTp` is the federation wire key and stays so although REST says `fileType`
+	// (mirrors cloudillo-rs crates/cloudillo-action/src/dsl/definitions.rs).
 	content: T.struct({ fileName: T.string, contentType: T.string, fileTp: T.optional(T.string) }),
 	attachments: T.undefinedValue,
 	parentId: T.undefinedValue,

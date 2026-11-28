@@ -198,7 +198,7 @@ export function ProfileAudienceCardStory() {
 }
 
 export function VisibilitySelectStory() {
-	const [personal, setPersonal] = React.useState<VisibilityCode>('F')
+	const [personal, setPersonal] = React.useState<VisibilityCode>('followers')
 	const [community, setCommunity] = React.useState<VisibilityCode>('supporter')
 	return (
 		<Story
@@ -208,7 +208,7 @@ export function VisibilitySelectStory() {
 				{
 					name: 'value',
 					type: 'VisibilityCode',
-					descr: "'P' | 'F' | 'C' | community role level",
+					descr: "'public' | 'followers' | 'connected' | community role level",
 					required: true
 				},
 				{

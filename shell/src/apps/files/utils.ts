@@ -7,7 +7,7 @@ import dayjs from 'dayjs'
 import type { TFunction } from 'i18next'
 import type { IconType } from 'react-icons'
 
-import { IcCommunityMap, IcDirect, IcFeed, IcVerified } from '../../icons.js'
+import { IcDirect, IcFeed, IcVerified } from '../../icons.js'
 import type { File, FileVisibility } from './types.js'
 
 /**
@@ -104,7 +104,6 @@ export const getVisibilityOptions = (t: TFunction): VisibilityOption[] => [
 	{ value: 'subscribed', label: t('Subscribers'), icon: IcFeed },
 	{ value: 'connected', label: t('Connected'), icon: IcConnection },
 	{ value: 'followers', label: t('Followers'), icon: IcFollowers },
-	{ value: 'secondDegree', label: t('Second degree'), icon: IcCommunityMap },
 	{ value: 'verified', label: t('Verified'), icon: IcVerified },
 	{ value: 'public', label: t('Public'), icon: IcPublic }
 ]
@@ -118,42 +117,15 @@ const VISIBILITY_ORDER: FileVisibility[] = [
 	'subscribed',
 	'connected',
 	'followers',
-	'secondDegree',
 	'verified',
 	'public'
 ]
-
-// The app↔shell bus (`Visibility` in @cloudillo/core) still speaks visibility chars.
-const VISIBILITY_CHARS: Record<string, FileVisibility> = {
-	D: 'direct',
-	C: 'connected',
-	F: 'followers',
-	V: 'verified',
-	P: 'public'
-}
-
-/** File visibility word for a visibility char; an unrecognised char reads as `'direct'`. */
-export function fileVisibilityFromChar(c: string | undefined): FileVisibility {
-	return (c && VISIBILITY_CHARS[c]) || 'direct'
-}
-
-// The subset of the ladder the bus can express.
-const BUS_CHARS: Partial<Record<string, 'P' | 'C' | 'F'>> = {
-	public: 'P',
-	connected: 'C',
-	followers: 'F'
-}
-
-/** Bus visibility char for a file visibility word; `undefined` where the bus has no such level. */
-export function busVisibility(v: string | undefined): 'P' | 'C' | 'F' | undefined {
-	return v === undefined || !Object.hasOwn(BUS_CHARS, v) ? undefined : BUS_CHARS[v]
-}
 
 /**
  * Where a visibility sits on that ladder. `-1` for `undefined` or anything unrecognised — a
  * value we cannot place must never read as "most private".
  *
- * The POST vocabulary (`Visibility` in `shell/src/apps/feed/VisibilitySelector.tsx`) is a
+ * The POST vocabulary (`PersonalVisibility` in `shell/src/apps/feed/VisibilitySelector.tsx`) is a
  * SUBSET of this file ladder, and `ComposePanel` compares a document's visibility against a
  * post's on it. A new post visibility must therefore be added to `VISIBILITY_ORDER` too, or
  * it ranks `-1` and the access notice silently stops firing.
@@ -161,6 +133,24 @@ export function busVisibility(v: string | undefined): 'P' | 'C' | 'F' | undefine
 export function visibilityRank(v: string | null | undefined): number {
 	if (v == null) return -1
 	return VISIBILITY_ORDER.indexOf(v as FileVisibility)
+}
+
+/**
+ * A file less visible than the document it goes into. Absent doc → false (no document to
+ * compare with). An unplaceable doc is assumed widest, so anything short of public warns; an
+ * unplaceable file warns unless the doc is already the most private rung. Fails closed because
+ * this only drives a warning; ComposePanel's `showAccessNotice` does the opposite (`docRank >= 0`)
+ * because it offers to widen the document, which an unplaceable value must never trigger.
+ */
+export function isNarrowerThan(
+	file: string | null | undefined,
+	doc: string | null | undefined
+): boolean {
+	if (doc == null) return false
+	const d = visibilityRank(doc)
+	const docRank = d < 0 ? VISIBILITY_ORDER.length - 1 : d
+	const f = visibilityRank(file)
+	return f < 0 ? docRank > 0 : f < docRank
 }
 
 /** Only `'unknown'` (newer-node) falls back to Direct: never show more exposure than we know. */
@@ -185,7 +175,6 @@ const VISIBILITY_ICONS: Partial<Record<FileVisibility, IconType>> = {
 	subscribed: IcFeed,
 	connected: IcConnection,
 	followers: IcFollowers,
-	secondDegree: IcCommunityMap,
 	verified: IcVerified,
 	public: IcPublic
 }
@@ -198,11 +187,11 @@ export function getVisibilityIcon(visibility: FileVisibility | 'unknown'): IconT
 }
 
 /**
- * Visibility options for the dropdown: the settable rungs only. `subscribed` and `secondDegree`
- * are display-only here (set elsewhere or by newer clients).
+ * Visibility options for the dropdown: the settable rungs only. `subscribed` is display-only
+ * here (set elsewhere or by newer clients).
  */
 export const getVisibilityDropdownOptions = (t: TFunction): VisibilityOption[] =>
-	getVisibilityOptions(t).filter((o) => o.value !== 'subscribed' && o.value !== 'secondDegree')
+	getVisibilityOptions(t).filter((o) => o.value !== 'subscribed')
 
 /** Access levels the share UI can express, as stored on `ShareEntry.permission`. */
 export type SharePermLevel = 'READ' | 'COMMENT' | 'WRITE'
@@ -620,6 +609,11 @@ export function deriveFileOwnerScope({
 		// Deliberately defined even when `scopeUnresolved`: an image host hint, not a grant.
 		profileSrcTag: scopeIdTag ?? contextIdTag ?? authIdTag
 	}
+}
+
+/** Folders carry no MIME type; FileTypeIcon knows them as `cloudillo/folder`. */
+export function iconContentType(contentType: string | undefined, fileType: string | undefined) {
+	return fileType === 'FLDR' ? 'cloudillo/folder' : contentType
 }
 
 // vim: ts=4

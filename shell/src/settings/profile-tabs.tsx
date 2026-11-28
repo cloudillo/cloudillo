@@ -10,20 +10,20 @@ import { parseTabConfig, type TabConfig } from '../profile/about/types.js'
 import { TabEditor } from '../profile/TabEditor.js'
 
 interface TabConfigEditorProps {
-	/** The profile's `x` map, where `tabConfig` lives as a JSON string */
-	x: Record<string, string>
+	/** The profile's `extra` map, where `tabConfig` lives as a JSON string */
+	extra: Record<string, string>
 	save: (patch: ProfilePatch) => Promise<unknown>
 	isCommunity?: boolean
 }
 
 /**
- * `TabEditor` over a profile's `x.tabConfig`, updated optimistically and saved debounced.
+ * `TabEditor` over a profile's `extra.tabConfig`, updated optimistically and saved debounced.
  * Shared by the personal Profile page and the community General page.
  */
-export function TabConfigEditor({ x, save, isCommunity }: TabConfigEditorProps) {
+export function TabConfigEditor({ extra, save, isCommunity }: TabConfigEditorProps) {
 	const { t } = useTranslation()
 	const { error: toastError } = useToast()
-	const [tabConfig, setTabConfig] = React.useState(() => parseTabConfig(x))
+	const [tabConfig, setTabConfig] = React.useState(() => parseTabConfig(extra))
 	const saveTimerRef = React.useRef<ReturnType<typeof setTimeout>>(undefined)
 	// The not-yet-saved config, and the latest `save` (the prop changes every render)
 	const pendingRef = React.useRef<TabConfig>(undefined)
@@ -34,7 +34,7 @@ export function TabConfigEditor({ x, save, isCommunity }: TabConfigEditorProps) 
 		const config = pendingRef.current
 		pendingRef.current = undefined
 		if (!config) return
-		saveRef.current({ x: { tabConfig: JSON.stringify(config) } }).catch((err) => {
+		saveRef.current({ extra: { tabConfig: JSON.stringify(config) } }).catch((err) => {
 			console.error('Failed to save tab config:', err)
 			toastError(friendlyError(t, err))
 		})
@@ -62,7 +62,7 @@ export function TabConfigEditor({ x, save, isCommunity }: TabConfigEditorProps) 
 export function ProfileTabSettings() {
 	const { t } = useTranslation()
 	const { api } = useApi()
-	const [x, setX] = React.useState<Record<string, string>>()
+	const [extra, setExtra] = React.useState<Record<string, string>>()
 	const [loadError, setLoadError] = React.useState<unknown>()
 
 	const load = React.useCallback(() => {
@@ -70,7 +70,7 @@ export function ProfileTabSettings() {
 		setLoadError(undefined)
 		api.profiles
 			.getOwnFull()
-			.then((p) => setX((p as { x?: Record<string, string> }).x ?? {}))
+			.then((p) => setExtra((p as { extra?: Record<string, string> }).extra ?? {}))
 			.catch((err) => {
 				console.error('Failed to load profile:', err)
 				setLoadError(err)
@@ -84,8 +84,8 @@ export function ProfileTabSettings() {
 			<LoadError error={loadError} onRetry={load} title={t("Couldn't load these settings")} />
 		)
 	if (!api) return null
-	if (!x) return <LoadingSpinner className="auto-bg" />
-	return <TabConfigEditor x={x} save={(patch) => api.profiles.updateOwn(patch)} />
+	if (!extra) return <LoadingSpinner className="auto-bg" />
+	return <TabConfigEditor extra={extra} save={(patch) => api.profiles.updateOwn(patch)} />
 }
 
 // vim: ts=4

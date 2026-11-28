@@ -16,13 +16,13 @@ import type { File, FileOps } from '../apps/files/types.js'
 import { mockCloudilloReact, mockI18n, mockRealCore } from './helpers/mocks.js'
 
 const version = {
-	fileId: 'v1',
+	contentId: 'v1',
 	replacedAt: '2026-01-02T03:04:00Z',
 	replacedBy: 'Alice',
 	size: 1024
 }
 const currentRow = {
-	fileId: 'c1',
+	contentId: 'c1',
 	replacedBy: 'Bob',
 	size: 2048,
 	current: true
@@ -395,7 +395,7 @@ describe('DetailsPanel versions', () => {
 
 	it('shows 20 rows, then all after "Show all"', async () => {
 		api.files.versions.mockResolvedValueOnce(
-			Array.from({ length: 25 }, (_, i) => ({ ...version, fileId: `v${i}` }))
+			Array.from({ length: 25 }, (_, i) => ({ ...version, contentId: `v${i}` }))
 		)
 		await renderPanel()
 		expect(screen.getAllByRole('button', { name: MORE })).toHaveLength(20)

@@ -38,13 +38,10 @@ import {
 	getSmartTimestamp,
 	getVisibilityIcon,
 	getVisibilityLabel,
+	iconContentType,
 	toAppAccess
 } from '../utils.js'
 import { LocationChip } from './LocationChip.js'
-
-function iconContentType(contentType: string | undefined, fileTp: string | undefined) {
-	return fileTp === 'FLDR' ? 'cloudillo/folder' : contentType
-}
 
 interface ItemCardProps {
 	className?: string

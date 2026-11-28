@@ -96,7 +96,7 @@ function doPickUp(opts: PickUpOpts) {
 				: f.parentId,
 		sourceChannel: f.channel ? absChannel(f.channel, ctxIdTag) : null,
 		label: f.fileName,
-		fileTp: f.fileType,
+		fileType: f.fileType,
 		contentType: f.contentType,
 		brokenAt: f.brokenAt,
 		inTrash: opts.inTrash,

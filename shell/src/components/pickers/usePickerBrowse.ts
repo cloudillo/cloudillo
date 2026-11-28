@@ -24,7 +24,7 @@ export interface UsePickerBrowseOptions {
 	/** Server-side content-type filter, e.g. 'image/*'. Undefined = no filter. */
 	contentType?: string
 	/** Server-side file-type filter, comma-separated, e.g. 'CRDT,RTDB'. Undefined = no filter. */
-	fileTp?: string
+	fileType?: string
 	/** Restrict listing to tenant-owned files (excludes remote/federated copies that can't be embedded). */
 	localOnly?: boolean
 }
@@ -70,7 +70,7 @@ export function usePickerBrowse({
 	api: apiOverride,
 	contextFileId,
 	contentType,
-	fileTp,
+	fileType,
 	localOnly
 }: UsePickerBrowseOptions = {}): UsePickerBrowseResult {
 	const { t } = useTranslation()
@@ -175,7 +175,7 @@ export function usePickerBrowse({
 						limit: CONNECTED_TREE_LIMIT
 					}
 					if (contentType) treeQuery.contentType = contentType
-					if (fileTp) treeQuery.type = fileTp
+					if (fileType) treeQuery.type = fileType
 					const treeFiles = await client.files.list(treeQuery)
 					if (treeFiles.length >= CONNECTED_TREE_LIMIT) {
 						console.warn(
@@ -213,7 +213,7 @@ export function usePickerBrowse({
 		return () => {
 			cancelled = true
 		}
-	}, [api, viewMode, connectedFileIds, contextFileId, contentType, fileTp, refreshCounter, t])
+	}, [api, viewMode, connectedFileIds, contextFileId, contentType, fileType, refreshCounter, t])
 
 	// Paginated fetch for browse/recent/starred views
 	const fetchPage = useCallback(
@@ -235,7 +235,7 @@ export function usePickerBrowse({
 			if (debouncedSearch) query.q = debouncedSearch
 			if (selectedTags.length > 0) query.tags = selectedTags
 			if (contentType) query.contentType = contentType
-			if (fileTp) query.type = fileTp
+			if (fileType) query.type = fileType
 			if (localOnly) query.localOnly = true
 
 			const result = await api.files.listPaginated(query)
@@ -251,7 +251,7 @@ export function usePickerBrowse({
 			debouncedSearch,
 			selectedTagsKey,
 			contentType,
-			fileTp,
+			fileType,
 			localOnly
 		]
 	)
@@ -274,7 +274,7 @@ export function usePickerBrowse({
 			debouncedSearch,
 			selectedTagsKey,
 			contentType,
-			fileTp,
+			fileType,
 			localOnly,
 			refreshCounter
 		],

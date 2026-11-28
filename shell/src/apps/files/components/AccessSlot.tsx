@@ -18,8 +18,8 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
-	type AudienceText,
 	AccessList,
+	type AudienceText,
 	accessAudienceText,
 	sortPeople,
 	useProfileNode

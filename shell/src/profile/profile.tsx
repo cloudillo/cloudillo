@@ -171,7 +171,7 @@ interface FullProfile {
 	type: 'community' | 'person'
 	profilePic?: string
 	coverPic?: string
-	x?: Record<string, string>
+	extra?: Record<string, string>
 	settings?: {
 		connectionMode?: 'M' | 'A' | 'I'
 		allowFollowers?: boolean
@@ -180,10 +180,6 @@ interface FullProfile {
 	/** Raw JWS tokens of the badges the owner shows, in owner order; read with `decodeBadgeTokens` */
 	badges?: unknown
 }
-
-/* Old x shape for reference:
-	x?: { category, intro, sections, tabConfig }
-*/
 
 type ProfileCmd = 'follow' | 'unfollow' | 'connect' | 'disconnect' | 'block' | 'unblock'
 
@@ -394,7 +390,7 @@ function ProfileTabs({
 	const { t } = useTranslation()
 	const [auth] = useAuth()
 	const tabLabels = React.useMemo(() => getTabLabels(t), [t])
-	const tabConfig = parseTabConfig(profile.x)
+	const tabConfig = parseTabConfig(profile.extra)
 	const tabs: TabEntry[] = getEffectiveTabs(tabConfig)
 	const pathname = useLocation().pathname.replace(/\/$/, '')
 	// The own profile is reachable as both `/me` and `/<idTag>`: link within the one in use,
@@ -1482,7 +1478,7 @@ export function ProfileConnections({
 	React.useEffect(
 		function loadBadges() {
 			if (!canAward) return
-			// Explicit: BDG is visibility 'C'; moderators list what the community issued.
+			// Explicit: BDG is visibility connected; moderators list what the community issued.
 			const client = getClientFor(profile.idTag, { explicit: true })
 			if (!client) return
 			let cancelled = false
@@ -2124,13 +2120,13 @@ function ProfileView() {
 					if (!response.ok) throw new Error(`Profile update failed: ${response.status}`)
 					res = (await response.json()).data
 				}
-				// Use response x if available, otherwise optimistic merge
+				// Use response extra if available, otherwise optimistic merge
 				const updated = res as FullProfile | undefined
-				const responseX = updated?.x
+				const responseExtra = updated?.extra
 				setProfile((prev) => ({
 					...(prev as FullProfile),
 					...updated,
-					x: responseX ?? prev?.x
+					extra: responseExtra ?? prev?.extra
 				}))
 			}
 

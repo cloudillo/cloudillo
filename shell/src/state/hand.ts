@@ -14,7 +14,7 @@ export interface FileHandItem {
 	sourceChannel?: string | null // room at pick-up time: `@tenant~name`, null = main, undefined = unknown
 	label: string // last-known fileName
 	icon?: string
-	fileTp?: string // needed for create call
+	fileType?: string // needed for create call
 	contentType?: string
 	brokenAt?: string // tombstone state
 	inTrash?: boolean // captured at pick-up time when picked from trash view

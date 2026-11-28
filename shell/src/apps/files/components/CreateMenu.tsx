@@ -82,7 +82,7 @@ export function CreateMenu({
 
 		try {
 			const res = await api.files.create({
-				fileTp: db ? 'RTDB' : 'CRDT',
+				fileType: db ? 'RTDB' : 'CRDT',
 				contentType,
 				parentId: currentFolderId || undefined,
 				channel: currentFolderId ? undefined : channel

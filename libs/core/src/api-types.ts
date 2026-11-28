@@ -37,11 +37,11 @@ import {
 // SHARED ENUMS
 // ============================================================================
 
-// File visibility words (FileView, PATCH /files/{id}); an unknown word ranks as `direct`.
+// File visibility words (FileView, PATCH /files/{id}). Read sites `.catch('unknown')`: an unknown
+// word displays as Direct and `visibilityRank()` gives it -1.
 export const tFileVisibility = T.literal(
 	'public',
 	'verified',
-	'secondDegree',
 	'followers',
 	'connected',
 	'subscribed',
@@ -634,7 +634,7 @@ export type InboundAction = T.TypeOf<typeof tInboundAction>
 
 // Request types
 export interface CreateFileRequest {
-	fileTp: string // "CRDT", "RTDB", "BLOB", "FLDR", etc.
+	fileType: string // "CRDT", "RTDB", "BLOB", "FLDR", etc.
 	contentType?: string
 	fileName?: string // File name (required for FLDR)
 	parentId?: string // Parent folder ID (null = root)
@@ -761,7 +761,7 @@ export const tFileView = T.struct({
 	accessLevel: T.optional(
 		T.literal('read', 'comment', 'write', 'admin', 'none').catch('unknown')
 	),
-	visibility: tFileVisibility.catch('unknown'), // always present; 'unknown' displays as Direct, visibilityRank() gives -1 so no comparison fires
+	visibility: tFileVisibility.catch('unknown'), // always present; 'unknown' displays as Direct and ranks -1: ComposePanel skips its widen notice, isNarrowerThan warns unless the doc is `direct`
 	parentName: T.optional(T.string), // Immediate parent folder name (when withParent=true)
 	path: T.optional(T.array(T.struct({ id: T.string, name: T.string }))), // root→parent chain (when withPath=true)
 	brokenAt: T.optional(tIsoTime),
@@ -836,7 +836,7 @@ export interface DuplicateFileRequest {
 
 // One earlier content of a BLOB entry (GET /files/:id/versions)
 export const tVersionView = T.struct({
-	fileId: T.string,
+	contentId: T.string,
 	replacedAt: T.optional(tIsoTime), // absent on the current row
 	// Older servers sent null, current ones omit absent fields
 	replacedBy: T.optional(T.nullable(T.string)), // idTag of whoever replaced it
@@ -960,7 +960,6 @@ export const tFileAccess = T.struct({
 			// The file's visibility level, when it has one
 			'public',
 			'verified',
-			'secondDegree',
 			'followers',
 			'connections',
 			'subscribers'
@@ -1057,7 +1056,7 @@ export type BackupStatus = T.TypeOf<typeof tBackupStatus>
 // Request types
 export interface ProfilePatch {
 	name?: string
-	x?: Record<string, string | null>
+	extra?: Record<string, string | null>
 }
 
 // Admin profile update (for role changes, status updates)
@@ -1092,7 +1091,7 @@ export const tPorchEntry = T.struct({
 	title: T.optional(T.nullable(T.string)),
 	descr: T.optional(T.nullable(T.string)),
 	status: T.string,
-	visibility: T.optional(T.union(T.string, T.nullValue)), // admin only
+	visibility: T.optional(tFileVisibility.catch('unknown')), // admin only
 	// Admins and readers with status `in`: minRole (null = public room), closed
 	minRole: T.optional(T.union(T.string, T.nullValue)),
 	closed: T.optional(T.boolean),
@@ -1104,7 +1103,7 @@ export const tChannel = T.struct({
 	name: T.string,
 	title: T.optional(T.nullable(T.string)),
 	descr: T.optional(T.nullable(T.string)),
-	visibility: T.optional(T.union(T.string, T.nullValue)), // VisibilityLevel char; absent/null = Direct
+	visibility: T.optional(tFileVisibility.catch('unknown')), // absent = Direct
 	minRole: T.optional(T.union(T.string, T.nullValue)), // absent/null = public
 	closed: T.boolean,
 	createdAt: T.string,
@@ -1116,7 +1115,7 @@ export interface CreateChannelRequest {
 	name: string
 	title?: string
 	descr?: string
-	visibility?: string | null
+	visibility?: FileVisibility // omitted = direct
 	minRole?: string | null
 	closed?: boolean
 }
@@ -1125,7 +1124,7 @@ export interface CreateChannelRequest {
 export interface PatchChannelRequest {
 	title?: string | null
 	descr?: string | null
-	visibility?: string | null
+	visibility?: FileVisibility // 'direct' clears
 	minRole?: string | null
 	closed?: boolean
 }
@@ -1202,7 +1201,7 @@ export const tProfileKeys = T.struct({
 			allowFollowers: T.optional(T.boolean)
 		})
 	),
-	x: T.optional(T.record(T.string)),
+	extra: T.optional(T.record(T.string)),
 	// A community's contracted (public) partners; decode per entry with `decodePartners`
 	partners: T.optional(T.array(T.nullable(T.unknown))),
 	// Raw JWS tokens of the badges the owner shows, in owner order; omitted when none.
@@ -1358,8 +1357,8 @@ export type SettingValue = T.TypeOf<typeof tSettingValue>
 export const tSettingResponse = T.struct({
 	key: T.string,
 	value: tSettingValue,
-	scope: T.string,
-	permission: T.string,
+	scope: T.literal('system', 'global', 'tenant').catch('unknown'),
+	permission: T.literal('system', 'admin', 'user').catch('unknown'),
 	description: T.string
 })
 export type SettingResponse = T.TypeOf<typeof tSettingResponse>

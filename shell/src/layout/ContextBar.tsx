@@ -111,7 +111,7 @@ export function ContextBar() {
 	if (!auth) {
 		if (!guestDocument) return null
 		const isAppDoc = !!guestDocument.appId // CRDT/RTDB set appId; BLOB/FLDR set ''
-		const DocIcon = getFileIcon(guestDocument.contentType, guestDocument.fileTp)
+		const DocIcon = getFileIcon(guestDocument.contentType, guestDocument.fileType)
 		return (
 			<HBox gap={1} className="c-ctx-bar sm-hide md-hide" aria-label={t('Context')}>
 				<ContextChip

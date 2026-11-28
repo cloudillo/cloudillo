@@ -15,7 +15,12 @@
  * `feed-post-gate.test.ts`) and `handlers/lifecycle.ts` carry the same guard.
  */
 
-import { EMBED_ERR_CYCLE, EMBED_ERR_DEPTH, EMBED_ERR_TRUST } from '@cloudillo/core'
+import {
+	EMBED_ERR_CYCLE,
+	EMBED_ERR_DEPTH,
+	EMBED_ERR_TRUST,
+	PROTOCOL_VERSION
+} from '@cloudillo/core'
 import { jest } from '@jest/globals'
 
 import { getAppTracker, resetAppTracker } from '../message-bus/app-tracker.js'
@@ -943,7 +948,7 @@ describe('the dispatch gate on an embed connection', () => {
 
 	const publishReq = {
 		cloudillo: true,
-		v: 1,
+		v: PROTOCOL_VERSION,
 		type: 'site:publish.req',
 		id: 1,
 		// `T.unknown` on `blob` refuses null, so a placeholder object it is — the
@@ -992,7 +997,7 @@ describe('the dispatch gate on an embed connection', () => {
 
 		bus.deliver({
 			cloudillo: true,
-			v: 1,
+			v: PROTOCOL_VERSION,
 			type: 'crdt:clientid.req',
 			id: 1,
 			payload: { docId: 'f1~abc' }
@@ -1008,7 +1013,7 @@ describe('the dispatch gate on an embed connection', () => {
 
 		bus.deliver({
 			cloudillo: true,
-			v: 1,
+			v: PROTOCOL_VERSION,
 			type: 'settings:list.req',
 			id: 1,
 			payload: {}

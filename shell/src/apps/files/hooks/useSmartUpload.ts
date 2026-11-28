@@ -106,9 +106,9 @@ export function useSmartUpload(options?: UseUploadQueueOptions) {
 
 			try {
 				// Create document (RTDB for apps like notillo, CRDT for others)
-				const fileTp = handler.manifest.capabilities?.includes('rtdb') ? 'RTDB' : 'CRDT'
+				const fileType = handler.manifest.capabilities?.includes('rtdb') ? 'RTDB' : 'CRDT'
 				const res = await api.files.create({
-					fileTp,
+					fileType,
 					contentType: handler.targetMimeType,
 					parentId: options?.parentId || undefined,
 					channel: options?.parentId ? undefined : options?.channel

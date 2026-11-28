@@ -41,7 +41,6 @@ export type { UseFeedPostsOptions } from './useFeedPosts.js'
 export { useFeedPosts } from './useFeedPosts.js'
 export type { UseUnreadPostsOptions } from './useUnreadPosts.js'
 export { useUnreadPosts } from './useUnreadPosts.js'
-export type { Visibility } from './VisibilitySelector.js'
 export { VisibilitySelector } from './VisibilitySelector.js'
 
 // vim: ts=4

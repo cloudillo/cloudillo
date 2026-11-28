@@ -239,8 +239,8 @@ export interface UnknownMessage {
 }
 
 /**
- * A v1 Cloudillo frame whose `type` is not in the registry (a newer peer's message).
- * `validateMessage` returns undefined for it just as for an invalid frame; this tells the two
+ * A Cloudillo frame of the current `PROTOCOL_VERSION` whose `type` is not in the registry (a newer
+ * peer's message). `validateMessage` returns undefined for it just as for an invalid frame; this tells the two
  * apart, so the receiver can answer an unknown request or settle the pending one it answers
  * instead of letting it wait out its timeout. A registered type never matches here, however
  * malformed: that stays "invalid".

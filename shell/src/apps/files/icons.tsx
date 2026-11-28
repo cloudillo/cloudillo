@@ -38,9 +38,9 @@ export const fileIcons: Record<string, React.ComponentType<React.SVGProps<SVGSVG
 
 export function getFileIcon(
 	contentType: string,
-	fileTp?: string
+	fileType?: string
 ): React.ComponentType<React.SVGProps<SVGSVGElement>> {
-	if (fileTp === 'FLDR') {
+	if (fileType === 'FLDR') {
 		return fileIcons['cloudillo/folder'] || IcFolder
 	}
 	// Own-property check: `contentType` comes off federated file metadata, and a plain

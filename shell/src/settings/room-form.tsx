@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { ApiClient, PorchEntry } from '@cloudillo/core'
+import type { ApiClient, FileVisibility, PorchEntry } from '@cloudillo/core'
 import {
 	ActionBar,
 	Button,
@@ -20,11 +20,15 @@ import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { getVisibilityLabel } from '../apps/files/utils.js'
 import { useActiveCommunity } from '../context/index.js'
 import { roleFloorLabels } from '../profile/role-labels.js'
 
 /** The room settings `describeRoom` reads — a porch entry as moderators receive it. */
 export type RoomSettings = Pick<PorchEntry, 'minRole' | 'visibility' | 'closed'>
+
+// The levels the visibility select offers; any other current value gets its own option.
+const CURATED_VISIBILITIES = new Set<string>(['public', 'verified', 'followers', 'direct'])
 
 export const ROOM_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 
@@ -40,14 +44,18 @@ function slugify(title: string): string {
 		.replace(/-+$/, '')
 }
 
-function seenText(t: TFunction, visibility: string | null | undefined): string {
+function seenText(t: TFunction, visibility: FileVisibility | 'unknown' | undefined): string {
 	switch (visibility) {
-		case 'P':
+		case 'public':
 			return t('visible to everyone')
-		case 'V':
+		case 'verified':
 			return t('visible to signed-in people')
-		case 'F':
+		case 'followers':
 			return t('visible to followers')
+		case 'connected':
+			return t('visible to connections')
+		case 'subscribed':
+			return t('visible to subscribers')
 		default:
 			return t('hidden from people who cannot enter')
 	}
@@ -129,7 +137,9 @@ export function RoomForm({ client, room, onSaved, onCancel }: RoomFormProps) {
 	const [descr, setDescr] = React.useState(room?.descr ?? '')
 	const [minRole, setMinRole] = React.useState(room ? (room.minRole ?? '') : 'follower')
 	const [closed, setClosed] = React.useState(room?.closed ?? false)
-	const [visibility, setVisibility] = React.useState(room ? (room.visibility ?? '') : 'P')
+	const [visibility, setVisibility] = React.useState<FileVisibility | 'unknown'>(
+		room ? (room.visibility ?? 'direct') : 'public'
+	)
 	const [saving, setSaving] = React.useState(false)
 	const audience = usePersonAudience(client)
 	const reachCount =
@@ -153,7 +163,12 @@ export function RoomForm({ client, room, onSaved, onCancel }: RoomFormProps) {
 			title: title.trim(),
 			descr: descr.trim() || null,
 			minRole: minRole || null,
-			visibility: visibility || null,
+			// Sent only when changed: an unknown (newer-server) word, or the value the room already has,
+			// is left as it is rather than written back
+			visibility:
+				visibility === 'unknown' || (room && visibility === (room.visibility ?? 'direct'))
+					? undefined
+					: visibility,
 			closed
 		}
 		try {
@@ -236,20 +251,24 @@ export function RoomForm({ client, room, onSaved, onCancel }: RoomFormProps) {
 				<Field label={t('Who can see this room exists')}>
 					<NativeSelect
 						value={visibility}
-						onChange={(e) => setVisibility(e.target.value)}
+						onChange={(e) => setVisibility(e.target.value as FileVisibility)}
 					>
-						<option value="P">{t('Everyone')}</option>
-						<option value="V">{t('Signed-in people')}</option>
-						<option value="F">{t('Followers')}</option>
-						<option value="">{t('Only people who can enter')}</option>
+						{!CURATED_VISIBILITIES.has(visibility) && (
+							<option value={visibility}>
+								{visibility === 'unknown'
+									? t('Current setting')
+									: getVisibilityLabel(t, visibility)}
+							</option>
+						)}
+						<option value="public">{t('Everyone')}</option>
+						<option value="verified">{t('Signed-in people')}</option>
+						<option value="followers">{t('Followers')}</option>
+						<option value="direct">{t('Only people who can enter')}</option>
 					</NativeSelect>
 				</Field>
 
 				<Text as="p" emphasis="muted">
-					{describeRoom(
-						{ minRole: minRole || null, visibility: visibility || null, closed },
-						t
-					)}
+					{describeRoom({ minRole: minRole || null, visibility, closed }, t)}
 				</Text>
 
 				<ActionBar>

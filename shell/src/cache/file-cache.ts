@@ -32,6 +32,8 @@ export function extractFileIndexFields(f: FileView): Record<string, unknown> {
 		entryId: f.id,
 		fileId: f.contentId,
 		parentId: f.parentId ?? '__root__',
+		// `fileTp` is the persisted IDB index field (by-owner-type keyPath), not the REST name;
+		// renaming needs an IDB schema bump.
 		fileTp: f.fileType ?? 'BLOB',
 		contentType: f.contentType,
 		starred: f.userData?.starred ? 1 : 0,

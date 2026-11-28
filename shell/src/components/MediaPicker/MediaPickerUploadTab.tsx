@@ -8,7 +8,7 @@
  * Allows users to upload new files with optional image cropping.
  */
 
-import { type CropAspect, DEFAULT_UPLOAD_PROFILE, type Visibility } from '@cloudillo/core'
+import { type CropAspect, DEFAULT_UPLOAD_PROFILE } from '@cloudillo/core'
 import {
 	ActionBar,
 	Alert,
@@ -25,10 +25,10 @@ import {
 	VBox,
 	VisibilitySelect
 } from '@cloudillo/react'
+import type { PersonalVisibility } from '@cloudillo/types'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { fileVisibilityFromChar } from '../../apps/files/utils.js'
 import { useApiContext } from '../../context/index.js'
 import type { MediaPickerResult } from '../../context/media-picker-atom.js'
 import { type Aspect, ImageUpload } from '../../image.js'
@@ -85,8 +85,10 @@ export function MediaPickerUploadTab({
 	const [cropImageSrc, setCropImageSrc] = useState<string | null>(null)
 	const [originalFile, setOriginalFile] = useState<globalThis.File | null>(null)
 
-	// Visibility state: default to 'P' (Public) for external context, 'F' (Followers) otherwise
-	const [visibility, setVisibility] = useState<Visibility>(isExternalContext ? 'P' : 'F')
+	// Public for external context (embeds must be visible to every viewer), Followers otherwise.
+	const [visibility, setVisibility] = useState<PersonalVisibility>(
+		isExternalContext ? 'public' : 'followers'
+	)
 
 	// Notify parent when cropping state changes
 	useEffect(() => {
@@ -183,9 +185,7 @@ export function MediaPickerUploadTab({
 
 				if (result?.contentId) {
 					// Apply visibility setting to the uploaded file
-					await api.files.update(result.id, {
-						visibility: fileVisibilityFromChar(visibility)
-					})
+					await api.files.update(result.id, { visibility })
 
 					setUploadState('complete')
 					onUploadComplete({
@@ -193,7 +193,7 @@ export function MediaPickerUploadTab({
 						fileName: name,
 						contentType: contentType,
 						dim: result.extra?.dim,
-						visibility: visibility
+						visibility
 					})
 				} else {
 					throw new Error('No file ID returned')
@@ -281,7 +281,7 @@ export function MediaPickerUploadTab({
 	}
 
 	// Check if non-public visibility is selected in external context
-	const showNonPublicWarning = isExternalContext && visibility !== 'P'
+	const showNonPublicWarning = isExternalContext && visibility !== 'public'
 
 	return (
 		<VBox gap={3} fill>
@@ -302,7 +302,7 @@ export function MediaPickerUploadTab({
 					<Field label={t('Visibility')} orientation="horizontal" size="sm">
 						<VisibilitySelect
 							value={visibility}
-							onChange={(v) => setVisibility(v as Visibility)}
+							onChange={(v) => setVisibility(v as PersonalVisibility)}
 							options={PERSONAL_VISIBILITY}
 						/>
 					</Field>

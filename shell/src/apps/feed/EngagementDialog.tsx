@@ -9,6 +9,7 @@
  * every row for a guest, get a Verify button (a guest verifies in the browser).
  */
 
+import type { VerifyTokenResult } from '@cloudillo/core'
 import {
 	actionContextTag,
 	Badge,
@@ -32,7 +33,6 @@ import {
 	useApi,
 	useAuth
 } from '@cloudillo/react'
-import type { VerifyTokenResult } from '@cloudillo/core'
 import type { ActionView } from '@cloudillo/types'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'

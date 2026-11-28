@@ -7,6 +7,7 @@
  * State management atoms for the media picker modal.
  */
 
+import type { FileVisibility } from '@cloudillo/core'
 import { atom } from 'jotai'
 
 /**
@@ -16,7 +17,7 @@ export interface MediaPickerOptions {
 	/** Filter by media type (MIME pattern: 'image/*', 'video/*', etc.) */
 	mediaType?: string
 	/** Explicit visibility level for comparison */
-	documentVisibility?: 'P' | 'C' | 'F'
+	documentVisibility?: FileVisibility
 	/** File ID to fetch visibility from */
 	documentFileId?: string
 	/** Site source: only Public files may be picked, and the fix is "Make public" */
@@ -46,7 +47,7 @@ export interface MediaPickerResult {
 	/** Image dimensions [width, height] (for images only) */
 	dim?: [number, number]
 	/** Visibility of the selected media */
-	visibility?: 'P' | 'C' | 'F'
+	visibility?: FileVisibility
 	/** Whether user acknowledged visibility warning */
 	visibilityAcknowledged?: boolean
 	/** Cropped variant ID if cropping was applied */

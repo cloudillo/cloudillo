@@ -852,10 +852,10 @@ export class ApiClient {
 		 * @param fileName - File name
 		 * @param fileData - File data (Blob, File, or ArrayBuffer)
 		 * @param contentType - Content type of the file
-		 * @param options.visibility - ABAC level the new file row is created with:
-		 *   `P` Public (readable unauthenticated), `V` Verified, `F` Follower,
-		 *   `C` Connected. Omit for the server's default — Direct for a personal
-		 *   tenant, Connected for a community one. Site containers upload as `P`;
+		 * @param options.visibility - ABAC level the new file row is created with
+		 *   (`public` = readable unauthenticated, `verified`, `followers`, `connected`, …).
+		 *   Omit (or `direct`) for the server's default — Direct for a personal
+		 *   tenant, Connected for a community one. Site containers upload as `public`;
 		 *   nothing else may be read without a token.
 		 * @returns Upload result with file ID and optional thumbnail variant ID
 		 */
@@ -868,7 +868,7 @@ export class ApiClient {
 				rootId?: string
 				parentId?: string
 				as?: 'managed'
-				visibility?: 'P' | 'V' | 'F' | 'C'
+				visibility?: Types.FileVisibility
 				channel?: string
 				onProgress?: (pct: number) => void
 				signal?: AbortSignal

@@ -34,7 +34,7 @@ import { fileIdFromResId, idTagFromResId } from './resId.js'
  * Document picker options passed to the component
  */
 export interface DocPickerOpenOptions {
-	fileTp?: string
+	fileType?: string
 	contentType?: string
 	sourceFileId?: string
 	requirePublic?: boolean // Site source: only Public documents may be embedded
@@ -57,7 +57,7 @@ export interface DocPickerResultData {
 	entryId?: string
 	fileName: string
 	contentType: string
-	fileTp?: string
+	fileType?: string
 	appId?: string
 	nav?: string
 }
@@ -346,7 +346,7 @@ export function initDocumentHandlers(bus: ShellMessageBus): void {
 		// Open the modal and wait for result
 		openDocPickerCallback(
 			{
-				fileTp: msg.payload.fileTp,
+				fileType: msg.payload.fileType,
 				contentType: preset?.contentType ?? msg.payload.contentType,
 				sourceFileId,
 				requirePublic: msg.payload.requirePublic,
@@ -375,7 +375,7 @@ export function initDocumentHandlers(bus: ShellMessageBus): void {
 						fileId: preset?.fileId ?? result.fileId,
 						fileName: preset?.fileName ?? result.fileName,
 						contentType: preset?.contentType ?? result.contentType,
-						fileTp: result.fileTp,
+						fileType: result.fileType,
 						appId: result.appId,
 						nav: result.nav
 					})

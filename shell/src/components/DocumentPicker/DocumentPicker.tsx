@@ -323,7 +323,7 @@ export function DocumentPicker() {
 			}
 		>
 			<DocumentPickerBrowseTab
-				fileTp={state.options?.fileTp}
+				fileType={state.options?.fileType}
 				contentType={state.options?.contentType}
 				sourceFileId={state.options?.sourceFileId}
 				requirePublic={state.options?.requirePublic}

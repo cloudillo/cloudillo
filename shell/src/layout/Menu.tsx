@@ -149,7 +149,7 @@ export function Menu({
 	const guestDocMenuItem = guestDocument
 		? {
 				id: 'guest-doc',
-				icon: getFileIcon(guestDocument.contentType, guestDocument.fileTp),
+				icon: getFileIcon(guestDocument.contentType, guestDocument.fileType),
 				label: truncateFileName(guestDocument.fileName),
 				trans: {} as Record<string, string>,
 				// Absolute, and pinned to the owner's own context: a guest browsing a

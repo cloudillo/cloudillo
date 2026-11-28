@@ -54,6 +54,7 @@ import { type FileOwnerScopeOverride, useFileOwnerScope } from '../hooks/useFile
 import type { File } from '../types.js'
 import {
 	hasAdminGrant,
+	iconContentType,
 	isAdminPerm,
 	levelsAboveCeiling,
 	levelToPerm,
@@ -71,11 +72,6 @@ import { useProfileNode } from './AccessList.js'
 type PermLevel = SharePermLevel
 /** A share link's level. Never 'admin' — the backend rejects it on refs. */
 type LinkLevel = 'read' | 'comment' | 'write'
-
-/** Folders carry no MIME type; FileTypeIcon knows them as `cloudillo/folder`. */
-function iconContentType(contentType: string | undefined, fileTp: string | undefined) {
-	return fileTp === 'FLDR' ? 'cloudillo/folder' : contentType
-}
 
 export interface ShareDialogProps {
 	open: boolean
@@ -200,7 +196,7 @@ export function ShareDialog({
 		onPermissionsChanged?.()
 	}
 
-	// Backend convention: missing fileTp defaults to BLOB (immutable)
+	// Backend convention: missing fileType defaults to BLOB (immutable)
 	const isImmutable = file.fileType === 'BLOB' || file.fileType == null
 	/*
 	 * The backend caps every mint and widen at the caller's own access (`ensure_grant_within`), so a

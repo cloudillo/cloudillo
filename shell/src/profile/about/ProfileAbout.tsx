@@ -40,15 +40,15 @@ import {
 // Types
 // ============================================================================
 
-type XMap = Record<string, string>
+type ExtraMap = Record<string, string>
 
 interface ProfileAboutProps {
 	profile: {
 		idTag: string
 		type: 'community' | 'person'
-		x?: XMap
+		extra?: ExtraMap
 	}
-	updateProfile?: (patch: { x: Record<string, string | null> }) => Promise<void>
+	updateProfile?: (patch: { extra: Record<string, string | null> }) => Promise<void>
 }
 
 // ============================================================================
@@ -286,7 +286,7 @@ function AboutEditMode({
 			id: getSectionId(type, existingIds),
 			type,
 			content: getDefaultContent(type),
-			visibility: 'P'
+			visibility: 'public'
 		}
 		if (type === 'custom') {
 			newSection.title = ''
@@ -452,7 +452,7 @@ export function ProfileAbout({ profile, updateProfile }: ProfileAboutProps) {
 	const toast = useToast()
 	const [editing, setEditing] = React.useState(false)
 	const [saving, setSaving] = React.useState(false)
-	const { layout, sections } = parseSections(profile.x)
+	const { layout, sections } = parseSections(profile.extra)
 	const isOwner = !!updateProfile
 	const isCommunity = profile.type === 'community'
 
@@ -463,10 +463,10 @@ export function ProfileAbout({ profile, updateProfile }: ProfileAboutProps) {
 	) {
 		if (!updateProfile || saving) return
 
-		const xPatch = buildSavePatch(newLayout, newSections, deletedIds)
+		const extraPatch = buildSavePatch(newLayout, newSections, deletedIds)
 		setSaving(true)
 		try {
-			await updateProfile({ x: xPatch })
+			await updateProfile({ extra: extraPatch })
 			setEditing(false)
 			toast.success(t('Profile saved'))
 		} catch (err) {

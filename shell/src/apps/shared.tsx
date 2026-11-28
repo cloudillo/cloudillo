@@ -83,10 +83,10 @@ export function SharedResourceView() {
 					}
 
 					const file = files[0]
-					const fileTp = file.fileType || 'BLOB'
+					const fileType = file.fileType || 'BLOB'
 
 					// For CRDT/RTDB files, always show guest name dialog
-					if (fileTp === 'CRDT' || fileTp === 'RTDB') {
+					if (fileType === 'CRDT' || fileType === 'RTDB') {
 						setState({ status: 'awaiting-name', tokenResult, file })
 					} else {
 						// BLOB / FLDR files don't need guest name
@@ -124,7 +124,7 @@ export function SharedResourceView() {
 			if (state.status !== 'ready' || !api?.idTag) return
 
 			const { tokenResult, file } = state
-			const fileTp = file.fileType || 'BLOB'
+			const fileType = file.fileType || 'BLOB'
 			// A folder has no content id; a FLDR share never opens in an app (appId stays ''),
 			// so its entry id only stands in as the menu item's key.
 			const contentId = file.contentId ?? file.id
@@ -133,13 +133,13 @@ export function SharedResourceView() {
 			// Only CRDT/RTDB files open in a microfrontend app, so only they
 			// resolve an appId. BLOB/FLDR shares render inside this view and must
 			// keep appId='' so the menu item routes to /s/{refId} (layout.tsx).
-			const isAppDoc = fileTp === 'CRDT' || fileTp === 'RTDB'
+			const isAppDoc = fileType === 'CRDT' || fileType === 'RTDB'
 			const appPath = isAppDoc ? appConfig?.mime[file.contentType] : undefined
 			const appId = appPath ? appPath.replace('/app/', '') : ''
 
 			// CRDT/RTDB documents open in microfrontend apps — require a registered app.
 			// BLOB/FLDR shares render inside this view, so they need no app mapping.
-			if (fileTp === 'CRDT' || fileTp === 'RTDB') {
+			if (fileType === 'CRDT' || fileType === 'RTDB') {
 				if (!appConfig || !appId) return
 			}
 
@@ -156,7 +156,7 @@ export function SharedResourceView() {
 				ownerIdTag: api.idTag,
 				guestName,
 				refId,
-				fileTp: fileTp as GuestFileType
+				fileType: fileType as GuestFileType
 			})
 		},
 		[state, appConfig, api?.idTag, setGuestDocument, guestName, refId]
@@ -213,11 +213,11 @@ export function SharedResourceView() {
 	const idTag = api?.idTag || ''
 
 	// Determine display mode based on file type
-	const fileTp = file.fileType || 'BLOB'
+	const fileType = file.fileType || 'BLOB'
 	const contentType = file.contentType
 
 	// CRDT/RTDB files: open in microfrontend app
-	if (fileTp === 'CRDT' || fileTp === 'RTDB') {
+	if (fileType === 'CRDT' || fileType === 'RTDB') {
 		// Merge ref-stored params with URL query params (URL wins)
 		const refParams = new URLSearchParams(tokenResult.params || '')
 		const urlParams = new URLSearchParams(location.search)
@@ -254,7 +254,7 @@ export function SharedResourceView() {
 	}
 
 	// Directory: browsable folder listing
-	if (fileTp === 'FLDR') {
+	if (fileType === 'FLDR') {
 		return (
 			<SharedFolderView
 				rootFile={file}

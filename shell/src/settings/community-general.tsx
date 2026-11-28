@@ -36,7 +36,7 @@ export function CommunityGeneralSettings() {
 	const canEdit = !!community && canAdminContext(community, auth?.idTag, 'general')
 
 	const [settings, setSettings] = React.useState<Record<string, string | number | boolean>>({})
-	const [x, setX] = React.useState<Record<string, string>>()
+	const [extra, setExtra] = React.useState<Record<string, string>>()
 	const [loading, setLoading] = React.useState(true)
 	const pending = React.useRef<
 		Record<string, { timer: ReturnType<typeof setTimeout>; run: () => Promise<void> }>
@@ -50,7 +50,7 @@ export function CommunityGeneralSettings() {
 				return
 			}
 			setLoading(true)
-			setX(undefined)
+			setExtra(undefined)
 			let cancelled = false
 
 			;(async function () {
@@ -90,7 +90,7 @@ export function CommunityGeneralSettings() {
 					}
 					if (cancelled) return
 					setSettings(Object.fromEntries(loaded))
-					setX((profile as { x?: Record<string, string> }).x ?? {})
+					setExtra((profile as { extra?: Record<string, string> }).extra ?? {})
 				} catch (err) {
 					console.error('Failed to load community settings:', err)
 				} finally {
@@ -221,7 +221,9 @@ export function CommunityGeneralSettings() {
 
 	return (
 		<>
-			{x && <TabConfigEditor key={idTag} x={x} save={updateProfile} isCommunity />}
+			{extra && (
+				<TabConfigEditor key={idTag} extra={extra} save={updateProfile} isCommunity />
+			)}
 
 			<Panel padding={3} className="mb-2" title={t('Connections')} headingLevel={4}>
 				<VBox gap={3}>
@@ -279,12 +281,12 @@ export function CommunityGeneralSettings() {
 				>
 					<NativeSelect
 						name="profile.visibility_cap"
-						value={(settings['profile.visibility_cap'] as string) ?? 'P'}
+						value={(settings['profile.visibility_cap'] as string) ?? 'public'}
 						onChange={onSettingChange}
 					>
-						<option value="P">{t('Public (no limit)')}</option>
-						<option value="F">{t('Followers')}</option>
-						<option value="C">{t('Connected')}</option>
+						<option value="public">{t('Public (no limit)')}</option>
+						<option value="followers">{t('Followers')}</option>
+						<option value="connected">{t('Connected')}</option>
 					</NativeSelect>
 				</Field>
 			</Panel>

@@ -438,14 +438,14 @@ export function SharedFolderView({
 	}
 
 	function handleOpen(file: FileView) {
-		const fileTp = file.fileType || 'BLOB'
-		if (fileTp === 'FLDR') {
+		const fileType = file.fileType || 'BLOB'
+		if (fileType === 'FLDR') {
 			navigateToFolder(file.id)
 			return
 		}
 		// Collaborative docs need a guest name for awareness; prompt lazily if
 		// we don't have one yet (folder shares skip the top-level prompt).
-		if ((fileTp === 'CRDT' || fileTp === 'RTDB') && !folderGuestName) {
+		if ((fileType === 'CRDT' || fileType === 'RTDB') && !folderGuestName) {
 			setPendingAppFile(file)
 			return
 		}
@@ -475,8 +475,8 @@ export function SharedFolderView({
 
 	// Opened a child file: render the viewer / app with a back action to the listing.
 	if (openFile) {
-		const fileTp = openFile.fileType || 'BLOB'
-		if (fileTp === 'CRDT' || fileTp === 'RTDB') {
+		const fileType = openFile.fileType || 'BLOB'
+		if (fileType === 'CRDT' || fileType === 'RTDB') {
 			const appEl = renderSharedApp(openFile, {
 				token: scopedToken,
 				idTag,
@@ -650,8 +650,8 @@ function FolderItem({
 }: FolderItemProps) {
 	const { t } = useTranslation()
 	const isImage = file.contentType.startsWith('image/')
-	const fileTp = file.fileType || 'BLOB'
-	const isBlob = fileTp === 'BLOB'
+	const fileType = file.fileType || 'BLOB'
+	const isBlob = fileType === 'BLOB'
 	// Normally no ?token= — the SW injects the installed scoped token on this img
 	// GET. Only build the URL once the SW holds the token, so the <img> never
 	// fires before the install resolves (first-paint race). When the SW install
@@ -671,7 +671,7 @@ function FolderItem({
 			name={file.fileName}
 			src={thumbUrl}
 			alt={file.fileName}
-			contentType={fileTp === 'FLDR' ? 'cloudillo/folder' : file.contentType}
+			contentType={fileType === 'FLDR' ? 'cloudillo/folder' : file.contentType}
 			onClick={onOpen}
 			actions={
 				<>

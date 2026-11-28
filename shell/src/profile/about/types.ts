@@ -42,7 +42,7 @@ export interface ColsLayout {
 export type LayoutItem = string | ColsLayout
 
 // ============================================================================
-// Runtime section with content (assembled from flat x keys)
+// Runtime section with content (assembled from flat extra keys)
 // ============================================================================
 
 export interface SectionWithContent {
@@ -50,7 +50,7 @@ export interface SectionWithContent {
 	type: SectionType
 	content: string
 	title?: string
-	visibility: string // 'P' | 'F' | 'C' | role name
+	visibility: string // 'public' | 'followers' | 'connected' | role name
 }
 
 // ============================================================================
@@ -282,18 +282,26 @@ export function isColsLayout(item: LayoutItem): item is ColsLayout {
 }
 
 // ============================================================================
-// Parse: read flat x keys into SectionWithContent[] + layout
+// Parse: read flat extra keys into SectionWithContent[] + layout
 // ============================================================================
 
-type XMap = Record<string, string>
+type ExtraMap = Record<string, string>
 
-export function parseSections(x?: XMap): {
+/** Profiles saved before the wire rename still carry the old one-letter section visibility. */
+const LEGACY_VIS: Record<string, string> = { P: 'public', F: 'followers', C: 'connected' }
+
+function normalizeSectionVis(raw: string | undefined): string {
+	if (raw == null) return 'public'
+	return Object.hasOwn(LEGACY_VIS, raw) ? LEGACY_VIS[raw] : raw
+}
+
+export function parseSections(extra?: ExtraMap): {
 	layout: LayoutItem[]
 	sections: SectionWithContent[]
 } {
-	if (!x) return { layout: [], sections: [] }
+	if (!extra) return { layout: [], sections: [] }
 
-	const layout = parseLayout(x.sections ?? '')
+	const layout = parseLayout(extra.sections ?? '')
 
 	// Extract section data from flat keys
 	const ids = flattenLayoutItems(layout)
@@ -309,9 +317,9 @@ export function parseSections(x?: XMap): {
 		sections.push({
 			id,
 			type,
-			content: x[id] ?? '',
-			title: x[`${id}.title`],
-			visibility: x[`${id}.vis`] ?? 'P'
+			content: extra[id] ?? '',
+			title: extra[`${id}.title`],
+			visibility: normalizeSectionVis(extra[`${id}.vis`])
 		})
 	}
 
@@ -319,7 +327,7 @@ export function parseSections(x?: XMap): {
 }
 
 // ============================================================================
-// Save: convert sections + layout back to flat x keys for PATCH
+// Save: convert sections + layout back to flat extra keys for PATCH
 // ============================================================================
 
 export function buildSavePatch(
@@ -337,7 +345,7 @@ export function buildSavePatch(
 		patch[section.id] = section.content
 		patch[`${section.id}.title`] = section.title || null
 		patch[`${section.id}.vis`] =
-			section.visibility && section.visibility !== 'P' ? section.visibility : null
+			section.visibility && section.visibility !== 'public' ? section.visibility : null
 	}
 
 	// Clean up deleted sections
@@ -354,10 +362,10 @@ export function buildSavePatch(
 // Tab config helpers
 // ============================================================================
 
-export function parseTabConfig(x?: XMap): TabConfig | undefined {
-	if (!x?.tabConfig) return undefined
+export function parseTabConfig(extra?: ExtraMap): TabConfig | undefined {
+	if (!extra?.tabConfig) return undefined
 	try {
-		const result = T.decode(tTabConfig, JSON.parse(x.tabConfig), { unknownFields: 'drop' })
+		const result = T.decode(tTabConfig, JSON.parse(extra.tabConfig), { unknownFields: 'drop' })
 		return T.isOk(result) ? result.ok : undefined
 	} catch {
 		return undefined

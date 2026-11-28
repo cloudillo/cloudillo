@@ -35,7 +35,7 @@ import {
 	useToast,
 	VBox
 } from '@cloudillo/react'
-import type { ActionView, CommunityRole, NewAction } from '@cloudillo/types'
+import type { ActionView, CommunityRole, NewAction, PersonalVisibility } from '@cloudillo/types'
 import data from '@emoji-mart/data'
 import Picker from '@emoji-mart/react'
 import { useAtomValue } from 'jotai'
@@ -53,7 +53,7 @@ import { ImageUpload } from '../../image.js'
 import { roleLabels } from '../../profile/role-labels.js'
 import { handAtom } from '../../state/hand.js'
 import { fetchRow } from '../doc-info.js'
-import { canManageFile, fileVisibilityFromChar, visibilityRank } from '../files/utils.js'
+import { canManageFile, visibilityRank } from '../files/utils.js'
 import { RoomPicker, useEnterableRooms } from '../shared/RoomPicker.js'
 import { AudienceSelector, type AudienceTarget } from './AudienceSelector.js'
 import type { DocPostIntent } from './doc-post-intent.js'
@@ -67,7 +67,7 @@ import {
 	parseLiveDocContent
 } from './live-doc.js'
 import { SchedulePicker } from './SchedulePicker.js'
-import { postAudienceSummary, type Visibility, VisibilitySelector } from './VisibilitySelector.js'
+import { isPostVisibility, postAudienceSummary, VisibilitySelector } from './VisibilitySelector.js'
 
 export interface ComposePanelProps {
 	open: boolean
@@ -218,7 +218,7 @@ export function ComposePanel({
 	const isQuote = !!quotedAction
 	const hatFor = useHatFor()
 	const [content, setContent] = React.useState('')
-	const [visibility, setVisibility] = React.useState<Visibility>('followers')
+	const [visibility, setVisibility] = React.useState<PersonalVisibility>('followers')
 	const [attachedDoc, setAttachedDoc] = React.useState<LiveDocRef | undefined>()
 	const [docRow, setDocRow] = React.useState<FileView | undefined>()
 
@@ -353,12 +353,8 @@ export function ComposePanel({
 			} else if (typeof draft.content === 'string') {
 				setContent(draft.content)
 			}
-			if (
-				draft.visibility &&
-				['public', 'connected', 'followers'].includes(draft.visibility)
-			) {
-				setVisibility(draft.visibility as Visibility)
-			}
+			if (draft.visibility && isPostVisibility(draft.visibility))
+				setVisibility(draft.visibility)
 			if (draft.status === 'scheduled') {
 				// For scheduled drafts, the backend stores publish_at in created_at
 				setScheduleDate(new Date(draft.createdAt))
@@ -392,7 +388,7 @@ export function ComposePanel({
 		if (!open) setAttachedDoc(undefined)
 	}, [open])
 
-	// Re-arm on a wider post: dismissing the notice for 'F' says nothing about 'P'.
+	// Re-arm on a wider post: dismissing the notice for followers says nothing about public.
 	React.useEffect(() => {
 		setNoticeDismissed(false)
 	}, [attachedDoc, visibility])
@@ -424,10 +420,8 @@ export function ComposePanel({
 			try {
 				const setting = await api.settings.get('profile.default_visibility')
 				const value = setting?.value
-				// The setting is stored as a char ('P' | 'C' | 'F').
-				const word = typeof value === 'string' ? fileVisibilityFromChar(value) : undefined
-				if (word === 'public' || word === 'connected' || word === 'followers') {
-					setVisibility(word)
+				if (typeof value === 'string' && isPostVisibility(value)) {
+					setVisibility(value)
 				}
 			} catch (_e) {
 				// Use default 'followers' if setting not found
@@ -579,7 +573,7 @@ export function ComposePanel({
 	async function attachDocument() {
 		// The picker already defaults to these; spelled out so the composer's
 		// intent is readable. It returns `null` — not `undefined` — on cancel.
-		const res = await pickDocument({ fileTp: 'CRDT,RTDB', title: t('Share a document') })
+		const res = await pickDocument({ fileType: 'CRDT,RTDB', title: t('Share a document') })
 		if (!res) return // cancelled
 		// `srcIdTag` is the node that actually serves the document — the resId's own grammar.
 		// `auth.idTag` would be wrong for a mirrored row, whose CRDT content lives upstream.

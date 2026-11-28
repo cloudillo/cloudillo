@@ -39,6 +39,7 @@ import {
 	getVisibilityDropdownOptions,
 	getVisibilityIcon,
 	getVisibilityLabel,
+	iconContentType,
 	toAppAccess
 } from '../utils.js'
 import { AccessList } from './AccessList.js'
@@ -46,19 +47,14 @@ import { LocationChip } from './LocationChip.js'
 import { TagsCell } from './TagsCell.js'
 import { VersionsPanel } from './VersionsPanel.js'
 
-/** Folders carry no MIME type; FileTypeIcon knows them as `cloudillo/folder`. */
-function iconContentType(contentType: string | undefined, fileTp: string | undefined) {
-	return fileTp === 'FLDR' ? 'cloudillo/folder' : contentType
-}
-
 /** Human label for a content type ("Quillo document", "Folder", "PDF document"), shown
  *  instead of the raw MIME type. Unknown types fall back to the MIME type itself. */
 export function contentTypeLabel(
 	t: TFunction,
 	contentType: string | undefined,
-	fileTp?: string
+	fileType?: string
 ): string | undefined {
-	const ct = iconContentType(contentType, fileTp)
+	const ct = iconContentType(contentType, fileType)
 	if (!ct) return undefined
 	if (ct === 'cloudillo/folder') return t('Folder')
 	if (ct.startsWith('cloudillo/')) {

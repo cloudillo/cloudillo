@@ -182,7 +182,7 @@ export function PrivacySettings() {
 						<VisibilitySelect
 							value={
 								((settings['profile.default_visibility'] as string) ||
-									'F') as VisibilityCode
+									'followers') as VisibilityCode
 							}
 							onChange={onVisibilityChange}
 						/>

@@ -8,23 +8,20 @@ import {
 	type VisibilityCode,
 	VisibilitySelect
 } from '@cloudillo/react'
+import { type PersonalVisibility, tPersonalVisibility } from '@cloudillo/types'
+import * as T from '@symbion/runtype'
 import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { busVisibility, fileVisibilityFromChar } from '../files/utils.js'
+const FEED_VISIBILITY: VisibilityCode[] = ['followers', 'connected', 'public']
 
-export type Visibility = 'public' | 'connected' | 'followers'
-
-// `VisibilitySelect` speaks the profile-section chars; posts speak words.
-const FEED_VISIBILITY: VisibilityCode[] = ['F', 'C', 'P']
-
-function isPostVisibility(v: string): v is Visibility {
-	return v === 'public' || v === 'connected' || v === 'followers'
+export function isPostVisibility(v: string): v is PersonalVisibility {
+	return T.isOk(T.decode(tPersonalVisibility, v, { unknownFields: 'drop' }))
 }
 
 interface VisibilityOption {
-	value: Visibility
+	value: PersonalVisibility
 	label: string
 	icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>
 	color: string
@@ -48,7 +45,7 @@ export function getVisibilityMeta(
 export function postAudienceSummary(
 	t: TFunction,
 	target: { kind: 'me' | 'community'; name?: string; idTag: string },
-	visibility: Visibility
+	visibility: PersonalVisibility
 ): string {
 	if (visibility === 'public') return t('Visible to anyone')
 	if (target.kind === 'me') {
@@ -63,11 +60,11 @@ export function postAudienceSummary(
 }
 
 interface VisibilitySelectorProps {
-	value: Visibility
-	onChange: (value: Visibility) => void
+	value: PersonalVisibility
+	onChange: (value: PersonalVisibility) => void
 }
 
-/** Post visibility picker; keeps the feed's F → C → P order. */
+/** Post visibility picker; keeps the feed's followers → connected → public order. */
 export const VisibilitySelector = React.memo(function VisibilitySelector({
 	value,
 	onChange
@@ -75,10 +72,9 @@ export const VisibilitySelector = React.memo(function VisibilitySelector({
 	const { t } = useTranslation()
 	return (
 		<VisibilitySelect
-			value={busVisibility(value) as VisibilityCode}
+			value={value}
 			onChange={(v) => {
-				const w = fileVisibilityFromChar(v)
-				if (isPostVisibility(w)) onChange(w)
+				if (isPostVisibility(v)) onChange(v)
 			}}
 			options={FEED_VISIBILITY}
 			aria-label={t('Visibility')}

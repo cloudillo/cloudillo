@@ -11,12 +11,12 @@ import { FieldContext, useFieldControl } from '../Form/Field.js'
 import { Menu, MenuItem } from '../Menu/Menu.js'
 import type { Size } from '../types.js'
 
-/** Platform visibility codes: personal (`P`/`F`/`C`) and community role levels */
+/** Platform visibility codes: personal (`public`/`followers`/`connected`) and community role levels */
 export type VisibilityCode = PersonalVisibility | CommunityVisibility
 
-export const PERSONAL_VISIBILITY: VisibilityCode[] = ['P', 'F', 'C']
+export const PERSONAL_VISIBILITY: VisibilityCode[] = ['public', 'followers', 'connected']
 export const COMMUNITY_VISIBILITY: VisibilityCode[] = [
-	'P',
+	'public',
 	'follower',
 	'supporter',
 	'contributor',
@@ -25,9 +25,9 @@ export const COMMUNITY_VISIBILITY: VisibilityCode[] = [
 ]
 
 const META: Record<VisibilityCode, { label: string; icon: React.ElementType; color: string }> = {
-	P: { label: 'Public', icon: IcPublic, color: 'text-success' },
-	F: { label: 'Followers', icon: IcFollowers, color: 'text-primary' },
-	C: { label: 'Connected', icon: IcConnection, color: 'text-warning' },
+	public: { label: 'Public', icon: IcPublic, color: 'text-success' },
+	followers: { label: 'Followers', icon: IcFollowers, color: 'text-primary' },
+	connected: { label: 'Connected', icon: IcConnection, color: 'text-warning' },
 	follower: { label: 'Follower+', icon: IcFollowers, color: 'text-primary' },
 	supporter: { label: 'Supporter+', icon: IcRole, color: 'text-secondary' },
 	contributor: { label: 'Contributor+', icon: IcRole, color: 'text-secondary' },

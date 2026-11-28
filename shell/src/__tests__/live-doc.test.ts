@@ -169,7 +169,7 @@ describe('isPostableHandDoc', () => {
 		idTag: 'alice.org',
 		sourceContext: 'alice.org',
 		label: 'Notes',
-		fileTp: 'CRDT',
+		fileType: 'CRDT',
 		contentType: 'cloudillo/quillo',
 		writable: true,
 		...over
@@ -177,7 +177,7 @@ describe('isPostableHandDoc', () => {
 
 	it('accepts a local writable live document', () => {
 		expect(isPostableHandDoc(item())).toBe(true)
-		expect(isPostableHandDoc(item({ fileTp: 'RTDB' }))).toBe(true)
+		expect(isPostableHandDoc(item({ fileType: 'RTDB' }))).toBe(true)
 	})
 
 	// `idTag` is the upstream node for a mirror. The author cannot widen a copy that
@@ -199,7 +199,7 @@ describe('isPostableHandDoc', () => {
 	})
 
 	it.each([
-		['a plain file', { fileTp: 'BLOB' }],
+		['a plain file', { fileType: 'BLOB' }],
 		['a row with no contentType', { contentType: undefined }],
 		['a tombstone', { brokenAt: '2026-01-01' }],
 		['a trashed row', { inTrash: true }]

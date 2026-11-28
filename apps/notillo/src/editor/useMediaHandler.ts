@@ -169,8 +169,8 @@ export function useMediaHandler({
 								mediaType,
 								documentFileId,
 								// A published page is served to an anonymous reader, so
-								// the document's own visibility is not the bar — 'P' is.
-								documentVisibility: isSiteSource ? 'P' : undefined,
+								// the document's own visibility is not the bar — 'public' is.
+								documentVisibility: isSiteSource ? 'public' : undefined,
 								requirePublic: isSiteSource,
 								title: t('Insert {{title}}', { title })
 							})

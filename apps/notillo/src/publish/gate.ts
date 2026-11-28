@@ -168,7 +168,7 @@ export interface PublishReport {
 export interface PublishFileInfo {
 	/**
 	 * `FileVisibility`, not `string`. This is the blocking half of the gate — a
-	 * reference that is not `'P'` refuses the publish — and `api.files.getMetadata`
+	 * reference that is not `'public'` refuses the publish — and `api.files.getMetadata`
 	 * already returns the field decoded against `tFileVisibility`. Typing it
 	 * `string` here widened an already-checked value back out again, so a typo in
 	 * the comparison would have compiled and quietly published private media.

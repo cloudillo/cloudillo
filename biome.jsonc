@@ -32,7 +32,8 @@
 			"!**/*.svg",
 			// Build template with a /*ATLAS_DATA*/ placeholder, not valid HTML until rendered.
 			"!scripts/**/*.html",
-			"!claude-docs/icons.html",
+			// Working docs (scratch HTML/JSON), not shipped code.
+			"!claude-docs/**",
 			"!local/**"
 		],
 		"rules": {

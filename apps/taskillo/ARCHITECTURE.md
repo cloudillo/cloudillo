@@ -393,7 +393,6 @@ await subtasks.create({ title: 'Subtask...' })
 - [README.md](./README.md) - Feature overview and usage
 - [TESTING.md](./TESTING.md) - Testing guide and checklist
 - [@cloudillo/rtdb](../../libs/rtdb/README.md) - RTDB library documentation
-- [TODOLLO-APP-PLAN.md](../../claude-docs/TODOLLO-APP-PLAN.md) - Implementation plan
 
 ---
 

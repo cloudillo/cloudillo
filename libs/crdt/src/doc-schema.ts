@@ -7,8 +7,7 @@
  * Apps keep their schema number in the meta map (`m`), key `schema`. A document stamped
  * by a newer client than this one understands opens read-only, so this client does not
  * write content it cannot interpret. The gate is client-side only: older clients and scripts
- * holding a write token still can. Server enforcement is tracked in
- * claude-docs/DOC-SCHEMA-SERVER-GATE.md.
+ * holding a write token still can. Server enforcement is not implemented yet.
  */
 
 import type * as Y from 'yjs'

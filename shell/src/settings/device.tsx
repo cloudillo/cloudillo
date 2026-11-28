@@ -38,7 +38,7 @@ import { profileLabel, UPLOAD_PROFILES, type UploadProfile } from '../upload-pro
 import { formatBytes } from '../utils.js'
 import { SwitchRow } from './settings.js'
 
-type T = (key: string, opts?: Record<string, unknown>) => string
+type T = (key: string, ...rest: [opts: Record<string, unknown>] | []) => string
 
 function presetDescription(t: T, preset: UploadProfile): string {
 	switch (preset) {

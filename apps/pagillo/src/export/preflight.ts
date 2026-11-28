@@ -57,7 +57,7 @@ function findTag(tags: TagNode[], id: number): TagNode | undefined {
 	}
 }
 
-export type Translate = (key: string, opts?: { n: number }) => string
+export type Translate = (key: string, ...rest: [opts: { n: number }] | []) => string
 
 export interface PreflightInput {
 	layout: LayoutState

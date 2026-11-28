@@ -20,3 +20,4 @@ allowBuilds:
     unrs-resolver: false
 minimumReleaseAgeExclude:
     - "@symbion/opalui@0.16.2"
+    - react-svg-canvas@0.2.0

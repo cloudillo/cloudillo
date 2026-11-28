@@ -61,7 +61,7 @@ function getNotificationTitle(t: (key: string) => string, actionType: string): s
 }
 
 function getNotificationMessage(
-	t: (key: string, options?: Record<string, string>) => string,
+	t: (key: string, ...rest: [options: Record<string, string>] | []) => string,
 	action: ActionView
 ): string {
 	const name = action.issuer?.name || action.issuer?.idTag || t('Someone')

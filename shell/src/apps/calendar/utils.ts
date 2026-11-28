@@ -329,7 +329,7 @@ function parseIcalDateTime(s: string): Date | null {
 export function rruleToHuman(
 	rrule: string | undefined,
 	locale: string,
-	t: (key: string, opts?: Record<string, unknown>) => string
+	t: (key: string, ...rest: [opts: Record<string, unknown>] | []) => string
 ): string | null {
 	if (!rrule) return null
 	const parts = parseRrulePairs(rrule)

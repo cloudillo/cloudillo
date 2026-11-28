@@ -18,7 +18,7 @@ export interface EventLineProps {
 // (a status flip, no action row), so it draws nothing.
 function eventText(
 	{ event, convId, memberOf }: EventLineProps,
-	t: (key: string, opts?: Record<string, string>) => string
+	t: (key: string, ...rest: [opts: Record<string, string>] | []) => string
 ): string | undefined {
 	const actor = event.issuer.name || event.issuer.idTag
 	const fallback = t('a member')

@@ -125,11 +125,9 @@ export function MapView({ darkMode, settings, onSettingsChange, bus, tileLayers 
 		map.on('dragend', onDragEnd)
 
 		bus.subscribeCompass((heading) => {
-			// maplibre-gl v6 moved the transform and easing state onto the camera
-			if (userDragging || map._camera.isEasing()) return
-			// Write directly to transform to avoid stop() cancelling drag/animations
-			map._camera.transform.setBearing(heading)
-			map.triggerRepaint()
+			// Skip while the user or an animation moves the map: setBearing() would interrupt it
+			if (userDragging || map.isMoving()) return
+			map.setBearing(heading)
 			setBearing(heading)
 		}).catch((err) => {
 			console.warn('[Mapillo] Compass subscription failed:', err)

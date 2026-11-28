@@ -39,7 +39,7 @@ export function initAppI18n(hu: Record<string, string>): typeof i18n {
 /** Marks a string for l-scan; translate it later with t() */
 export const N_ = (key: string): string => key
 
-export type TFunction = (key: string, options?: Record<string, unknown>) => string
+export type TFunction = (key: string, ...rest: [options: Record<string, unknown>] | []) => string
 
 /**
  * A wrapper around useTranslation that falls back to returning the key

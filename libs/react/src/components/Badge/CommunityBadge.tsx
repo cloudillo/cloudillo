@@ -17,7 +17,7 @@ import { ProfilePicture } from '../Profile/ProfilePicture.js'
 import { Tooltip } from '../Tooltip/index.js'
 import { mergeClasses } from '../utils.js'
 
-type TFn = (key: string, options?: Record<string, unknown>) => string
+type TFn = (key: string, ...rest: [options: Record<string, unknown>] | []) => string
 
 /** English label of a badge. Literal `t()` calls so `l-scan` extracts them. */
 export function badgeLabel(slot: BadgeSlot, level: BadgeLevel, t: TFn): string {

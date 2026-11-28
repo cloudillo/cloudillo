@@ -25,7 +25,7 @@ function toLocalTimeString(d: Date): string {
 
 function formatRelativeTime(
 	date: Date,
-	t: (key: string, opts?: Record<string, unknown>) => string
+	t: (key: string, ...rest: [opts: Record<string, unknown>] | []) => string
 ): string {
 	const now = new Date()
 	const diffMs = date.getTime() - now.getTime()

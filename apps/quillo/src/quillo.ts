@@ -4,7 +4,7 @@
 const _APP_NAME = 'quillo'
 
 // Only call after `bus.init` has applied the shell's language — never at module top level.
-const t = (key: string, o?: Record<string, string>): string => i18n.t(key, o)
+const t = (key: string, o?: Record<string, string>): string => (o ? i18n.t(key, o) : i18n.t(key))
 
 import * as Y from 'yjs'
 

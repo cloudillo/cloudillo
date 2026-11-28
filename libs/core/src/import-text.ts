@@ -13,7 +13,7 @@ const LIST_OPENER = /^(?:[\w-]+:\s*|\s*-\s.*)$/
 /** Larger text would be parsed on the main thread and written as one CRDT update. */
 export const MAX_IMPORT_TEXT_SIZE = 5 * 1024 * 1024
 
-type Translate = (key: string, opts?: Record<string, string>) => string
+type Translate = (key: string, ...rest: [opts: Record<string, string>] | []) => string
 
 /**
  * Tells the shell a pushed import is refused, if it must be; true = handled.

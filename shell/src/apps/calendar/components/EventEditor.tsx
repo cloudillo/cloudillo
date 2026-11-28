@@ -56,7 +56,7 @@ function durationLabel(
 	min: number,
 	start: string,
 	locale: string,
-	t: (key: string, opts?: Record<string, unknown>) => string
+	t: (key: string, ...rest: [opts: Record<string, unknown>] | []) => string
 ): string {
 	const base =
 		min < 60

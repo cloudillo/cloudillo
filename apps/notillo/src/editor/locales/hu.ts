@@ -12,6 +12,11 @@ export const huIndexAliases = ['lista', 'aloldal']
  * accents; the accented form is already in the title.
  */
 export const hu: Dictionary = {
+	emoji_picker: {
+		search: 'Keresés',
+		search_no_results: 'Nincs találat',
+		loading: 'Betöltés…'
+	},
 	slash_menu: {
 		heading: {
 			title: 'Címsor 1',

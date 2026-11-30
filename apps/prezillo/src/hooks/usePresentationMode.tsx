@@ -31,7 +31,13 @@ interface CastRequest {
 function castRequest(): CastRequest | null {
 	const Ctor = (window as Window & { PresentationRequest?: new (urls: string[]) => CastRequest })
 		.PresentationRequest
-	return Ctor ? new Ctor([new URL('receiver.html', location.href).href]) : null
+	if (!Ctor) return null
+	try {
+		return new Ctor([new URL('receiver.html', location.href).href])
+	} catch {
+		// SecurityError: sandboxed frame without 'allow-presentation' (embeds, untrusted frames)
+		return null
+	}
 }
 
 /** Per document: the tab may open another deck, whose reload must not reattach this one's receiver */

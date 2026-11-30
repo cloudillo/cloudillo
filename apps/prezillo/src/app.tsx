@@ -1641,6 +1641,7 @@ export function PrezilloApp() {
 						ref={canvasRef}
 						className="w-100 h-100"
 						tabIndex={0}
+						spacePan={!isPresentationMode && !isFullscreenFollowing}
 						onToolStart={handleCanvasToolStart}
 						onToolMove={handleCanvasToolMove}
 						onToolEnd={handleCanvasToolEnd}

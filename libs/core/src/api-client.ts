@@ -544,9 +544,9 @@ export class ApiClient {
 		listWebAuthnCredentials: () =>
 			this.request('GET', '/auth/passkeys', Types.tWebAuthnCredentialList),
 
-		/** POST /auth/passkey-challenges - Get WebAuthn registration challenge */
+		/** POST /auth/passkeys/challenge - Get WebAuthn registration challenge */
 		getWebAuthnRegChallenge: () =>
-			this.request('POST', '/auth/passkey-challenges', Types.tWebAuthnRegChallengeResult, {
+			this.request('POST', '/auth/passkeys/challenge', Types.tWebAuthnRegChallengeResult, {
 				data: {}
 			}),
 
@@ -601,9 +601,8 @@ export class ApiClient {
 		/** GET /auth/signing-keys - All profile signing keys, revoked ones too */
 		listSigningKeys: () => this.request('GET', '/auth/signing-keys', Types.tSigningKeyList),
 
-		/** POST /auth/signing-keys/rotations - New active key; the old one becomes verify-only */
-		rotateSigningKey: () =>
-			this.request('POST', '/auth/signing-keys/rotations', Types.tAuthKey),
+		/** POST /auth/signing-keys/rotate - New active key; the old one becomes verify-only */
+		rotateSigningKey: () => this.request('POST', '/auth/signing-keys/rotate', Types.tAuthKey),
 
 		/** POST /auth/signing-keys/{keyId}/revoke - 409 when it is the last active key */
 		revokeSigningKey: (keyId: string) =>
@@ -757,9 +756,9 @@ export class ApiClient {
 		create: (data: Types.NewAction) =>
 			this.request('POST', '/actions', Types.tActionView, { data }),
 
-		/** POST /action-verifications - Verify action tokens with the home node's cached issuer keys */
+		/** POST /actions/verify - Verify action tokens with the home node's cached issuer keys */
 		verify: (tokens: string[], opts?: { sync?: boolean }) =>
-			this.request('POST', '/action-verifications', T.array(Types.tVerifyTokenResult), {
+			this.request('POST', '/actions/verify', T.array(Types.tVerifyTokenResult), {
 				data: { tokens, ...opts }
 			}),
 
@@ -1235,9 +1234,9 @@ export class ApiClient {
 		/** GET /profiles/:idTag - Get profile by ID tag (local relationship state) */
 		get: (idTag: string) => this.request('GET', `/profiles/${idTag}`, Types.tOptionalProfile),
 
-		/** GET /profile-lookups?idTags=a,b,c - Resolve several profiles at once, in */
+		/** GET /profiles/batch?idTags=a,b,c - Resolve several profiles at once (public projection) */
 		getBatch: (idTags: string[], opts?: { signal?: AbortSignal }) =>
-			this.request('GET', '/profile-lookups', Types.tPublicProfileList, {
+			this.request('GET', '/profiles/batch', Types.tPublicProfileList, {
 				query: { idTags },
 				signal: opts?.signal
 			}),
@@ -1246,9 +1245,9 @@ export class ApiClient {
 		refresh: (idTag: string) =>
 			this.request('POST', `/profiles/${idTag}/refresh`, Types.tProfileRefreshResult),
 
-		/** POST /profile-resyncs - Re-sync every related profile of the tenant in the
+		/** POST /profiles/resync - Re-sync every related profile of the tenant in the
 		 *  background (leader only; 429 `E-RATE-LIMITED` inside the cooldown) */
-		resync: () => this.request('POST', '/profile-resyncs', Types.tProfileResyncResult),
+		resync: () => this.request('POST', '/profiles/resync', Types.tProfileResyncResult),
 
 		/** PATCH /profiles/:idTag - Update profile connection/relationship */
 		updateConnection: (idTag: string, data: Types.PatchProfileConnection) =>
@@ -1709,9 +1708,9 @@ export class ApiClient {
 				type: Types.tIdpInfo
 			}),
 
-		/** POST /idp/activations - Activate an identity using a ref token */
+		/** POST /idp/activate - Activate an identity using a ref token */
 		activate: (data: Types.IdpActivateRequest) =>
-			this.request('POST', '/idp/activations', Types.tIdpActivateResult, { data })
+			this.request('POST', '/idp/activate', Types.tIdpActivateResult, { data })
 	}
 
 	// ========================================================================

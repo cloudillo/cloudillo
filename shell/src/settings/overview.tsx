@@ -128,7 +128,7 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 		'Notification' in window && window.Notification?.permission !== 'denied' && pushAllowed
 	// Only a successful load may prompt for a passkey; unknown or failed reads as "has one".
 	const hasPasskeys = !passkeys || passkeys.length > 0
-	// Mirrors the backend's leader gate on POST /api/search/reindex and /api/profile-resyncs.
+	// Mirrors the backend's leader gate on POST /api/search/reindex and /api/profiles/resync.
 	const isLeader = isContextLeader(activeContext, auth?.idTag)
 
 	// Handlers

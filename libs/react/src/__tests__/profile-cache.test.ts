@@ -17,7 +17,7 @@ const nodeProfiles = new Map<string, NodeProfile>()
 const answerFromNode = async (idTags: string[]): Promise<NodeProfile[]> =>
 	idTags.map((tag) => nodeProfiles.get(tag)).filter((p): p is NodeProfile => !!p)
 
-/** Every chunk `GET /profile-lookups` was asked for, oldest first. */
+/** Every chunk `GET /profiles/batch` was asked for, oldest first. */
 const batchCalls: string[][] = []
 
 let getBatchImpl: (idTags: string[]) => Promise<NodeProfile[]> = answerFromNode

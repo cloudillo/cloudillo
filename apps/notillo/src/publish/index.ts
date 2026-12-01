@@ -71,7 +71,7 @@ export interface PublishSiteResult {
 }
 
 /**
- * `GET /profile-lookups` rejects more than this many distinct idTags outright
+ * `GET /profiles/batch` rejects more than this many distinct idTags outright
  * rather than truncating, so the caller batches. A document with more than 64
  * distinct bylines is unlikely, but silently losing every byline past the cap
  * would be invisible until someone read the published page.
@@ -137,7 +137,7 @@ export async function publishSite(opts: PublishSiteOptions): Promise<PublishSite
 	const bus = getAppBus()
 	const api = createApiClient({ idTag: opts.ownerIdTag, authToken: bus.accessToken })
 
-	// `/profile-lookups` is the one profile route that accepts a file-scoped
+	// `/profiles/batch` is the one profile route that accepts a file-scoped
 	// token, which is all Notillo has — see its doc comment in `api-client.ts`.
 	const fetchProfiles = async (idTags: string[]): Promise<PublicProfile[]> => {
 		const batches: Promise<PublicProfile[]>[] = []

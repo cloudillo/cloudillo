@@ -1036,7 +1036,7 @@ export type DbMaintenanceResult = T.TypeOf<typeof tDbMaintenanceResult>
 export const tGcResult = T.struct({ taskId: T.number })
 export type GcResult = T.TypeOf<typeof tGcResult>
 
-/** Response of POST /profile-resyncs: fire-and-forget, the outcome arrives as a
+/** Response of POST /profiles/resync: fire-and-forget, the outcome arrives as a
  *  `profileResyncDone` WS bus message. */
 export const tProfileResyncResult = T.struct({ taskId: T.number })
 export type ProfileResyncResult = T.TypeOf<typeof tProfileResyncResult>
@@ -1224,7 +1224,7 @@ export function decodeBadgeTokens(v: unknown): string[] {
 	return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []
 }
 
-/** One `POST /action-verifications` result, in request order. `status`: `verified | invalid | error |
+/** One `POST /actions/verify` result, in request order. `status`: `verified | invalid | error |
  * unknown` (issuer not known on the home node, no `sync`); anything else counts as `error`. */
 export const tVerifyTokenResult = T.struct({
 	status: T.string,
@@ -1275,7 +1275,7 @@ export type ProfileRefreshResult = T.TypeOf<typeof tProfileRefreshResult>
  * The reduced, non-sensitive profile projection an app may display.
  *
  * Every field here is already readable without authentication at that profile's
- * own node (`GET /api/me`), which is what lets `GET /profile-lookups` serve it to
+ * own node (`GET /api/me`), which is what lets `GET /profiles/batch` serve it to
  * a file-scoped token. Deliberately carries none of the tenant's relationship
  * state (`status`, `connected`, `following`, `follower`, `trust`, read
  * watermarks) — see the batch route's doc comment in `cloudillo-rs`.
@@ -1329,7 +1329,7 @@ export function decodeBadges(v: unknown): ProfileBadge[] {
 	})
 }
 
-/** Result of GET /profile-lookups — only the idTags this node has mirrored. */
+/** Result of GET /profiles/batch — only the idTags this node has mirrored. */
 export const tPublicProfileList = T.array(tPublicProfile).skipInvalid()
 export type PublicProfileList = T.TypeOf<typeof tPublicProfileList>
 

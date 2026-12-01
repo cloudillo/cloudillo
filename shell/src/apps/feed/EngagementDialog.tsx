@@ -5,7 +5,7 @@
  * Unified engagement dialog: lists the individual users behind a post's
  * reaction chips and repost counter, loaded from the audience tenant. Each row
  * shows a signature-verification status. Logged in, the home node verifies every
- * row whose issuer it already knows in one batch (`POST /action-verifications`); the rest, and
+ * row whose issuer it already knows in one batch (`POST /actions/verify`); the rest, and
  * every row for a guest, get a Verify button (a guest verifies in the browser).
  */
 
@@ -64,7 +64,7 @@ import {
 // the rest mirror VerifyStatus.
 type RowStatus = 'unavailable' | 'unchecked' | 'pending' | VerifyStatus
 
-/** Most tokens per `POST /action-verifications` (backend cap). */
+/** Most tokens per `POST /actions/verify` (backend cap). */
 const VERIFY_CHUNK = 100
 
 /**

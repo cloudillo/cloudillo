@@ -243,7 +243,7 @@ export interface VerifiedBadges {
  * Verified, unexpired badges of `ownerIdTag`, in token (owner) order; invalid tokens are dropped.
  *
  * Logged in: the home node verifies the signatures with its cached issuer keys and profiles
- * (`POST /action-verifications`), in one batch. Issuers it doesn't know yet wait for `verifyAll`,
+ * (`POST /actions/verify`), in one batch. Issuers it doesn't know yet wait for `verifyAll`,
  * which syncs them one token at a time — the owner picks the issuer hosts.
  *
  * Guest: every issuer waits for `verifyAll`, which fetches its keys, name and picture with an

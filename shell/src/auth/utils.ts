@@ -31,6 +31,13 @@ export function rateLimitMessage(err: unknown, t: TFunction): string | undefined
 	return undefined
 }
 
+/** Whole minutes (≥ 1) until a 429 `E-RATE-LIMITED` with `retryAfter` (seconds) clears; undefined otherwise. */
+export function retryAfterMinutes(err: unknown): number | undefined {
+	if (!(err instanceof FetchError) || !err.is('E-RATE-LIMITED')) return undefined
+	const secs = (err.details as RateLimitErrorDetails | undefined)?.retryAfter
+	return Math.max(1, Math.ceil((typeof secs === 'number' ? secs : 0) / 60))
+}
+
 export function validIdTag(idTag: string) {
 	return idTag.match(/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*$/)
 }

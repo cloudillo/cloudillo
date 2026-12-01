@@ -17,7 +17,11 @@ const resources = {
 			'Too many attempts. Please try again in about {{count}} minute_one':
 				'Too many attempts. Please try again in about {{count}} minute',
 			'Too many attempts. Please try again in about {{count}} minute_other':
-				'Too many attempts. Please try again in about {{count}} minutes'
+				'Too many attempts. Please try again in about {{count}} minutes',
+			'Profiles were re-synced recently. Please try again in {{count}} minute_one':
+				'Profiles were re-synced recently. Please try again in {{count}} minute',
+			'Profiles were re-synced recently. Please try again in {{count}} minute_other':
+				'Profiles were re-synced recently. Please try again in {{count}} minutes'
 		}
 	},
 	hu: {

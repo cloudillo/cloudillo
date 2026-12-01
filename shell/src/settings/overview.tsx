@@ -24,16 +24,18 @@ import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { retryAfterMinutes } from '../auth/utils.js'
 import { activeContextAtom, isContextLeader, useContextAwareApi, useCtx } from '../context/index.js'
 import {
-	IcDatabase,
 	IcDevice,
 	IcInstall,
 	IcNotifications,
 	IcPasskey,
 	IcReindex,
-	IcServer
+	IcServer,
+	IcSync
 } from '../icons.js'
+import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import { resetAppCache, type UsePWA } from '../pwa.js'
 import { settingsPath, siteAdminPath } from '../routes.js'
 import { subscribeNotifications } from './notifications.js'
@@ -46,7 +48,7 @@ interface SettingsOverviewProps {
 export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 	const { t } = useTranslation()
 	const dialog = useDialog()
-	const { toast, error: toastError } = useToast()
+	const { error: toastError } = useToast()
 	const { api } = useApi()
 	const [auth] = useAuth()
 	const activeContext = useAtomValue(activeContextAtom)
@@ -54,9 +56,9 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 	// In a community the overview is the community's: the passkey/device/install/SADM blocks
 	// are the signed-in user's own and would read as the community's.
 	const isCommunity = activeContext?.type === 'community'
-	// The reindex sweeps the tenant the request authenticates as, so it must go through
-	// the active context's proxy token — `useApi()` above is bound to the user's own
-	// idTag and would rebuild the wrong tenant in a community.
+	// The reindex and the profile re-sync both act on the tenant the request authenticates
+	// as, so they must go through the active context's proxy token — `useApi()` above is
+	// bound to the user's own idTag and would hit the wrong tenant in a community.
 	const { api: contextApi } = useContextAwareApi()
 	const basePath = settingsPath(useCtx().base)
 
@@ -67,8 +69,8 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 	const [notificationSubscription, setNotificationSubscription] = React.useState<
 		PushSubscription | undefined
 	>()
-	const [reindexing, setReindexing] = React.useState(false)
-	const [optimizing, setOptimizing] = React.useState(false)
+	const reindex = useBackgroundTask()
+	const resync = useBackgroundTask()
 
 	// Feature detection
 	const isInstalled = React.useMemo(
@@ -126,8 +128,8 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 		'Notification' in window && window.Notification?.permission !== 'denied' && pushAllowed
 	// Only a successful load may prompt for a passkey; unknown or failed reads as "has one".
 	const hasPasskeys = !passkeys || passkeys.length > 0
-	// Mirrors the backend's `require_leader` on POST /api/search/reindex.
-	const canReindex = isContextLeader(activeContext, auth?.idTag)
+	// Mirrors the backend's leader gate on POST /api/search/reindex and /api/profile-resyncs.
+	const isLeader = isContextLeader(activeContext, auth?.idTag)
 
 	// Handlers
 	async function handleInstall() {
@@ -151,53 +153,40 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 	// The 202 only says the sweep was scheduled; the outcome arrives over the WS bus,
 	// which `useSearchReindexNotifications` toasts globally. The spinner therefore
 	// covers the request, not the minutes-long sweep behind it.
-	async function handleReindex() {
-		const confirmed = await dialog.confirm(
-			t('Rebuild Search Index'),
-			t(
+	function handleReindex() {
+		if (!contextApi) return
+		return reindex.run({
+			title: t('Rebuild Search Index'),
+			confirm: t(
 				'This re-scans all files, documents, profiles and posts to rebuild the search index. It runs in the background and may take several minutes. Continue?'
-			)
-		)
-		if (!confirmed || !contextApi) return
-		setReindexing(true)
-		try {
-			await contextApi.search.reindex()
-			toast({
-				variant: 'info',
-				title: t('Rebuilding search index'),
-				message: t('This runs in the background. You will be notified when it finishes.')
-			})
-		} catch (err: unknown) {
-			if (err instanceof Error) await dialog.tell(t('Error'), err.message)
-		} finally {
-			setReindexing(false)
-		}
+			),
+			started: t('Rebuilding search index'),
+			notify: !isCommunity,
+			call: () => contextApi.search.reindex()
+		})
 	}
 
-	// Server-wide, so it goes through the plain `api` rather than `contextApi`: the
-	// metadata database is one file shared by every tenant. Same fire-and-forget shape
-	// as the reindex — the outcome arrives on the WS bus.
-	async function handleOptimizeDb() {
-		const confirmed = await dialog.confirm(
-			t('Optimize Database'),
-			t(
-				'This merges search index segments and reclaims unused disk space across the whole server. It runs in the background and may briefly slow down writes. Continue?'
-			)
-		)
-		if (!confirmed || !api) return
-		setOptimizing(true)
-		try {
-			await api.admin.dbMaintenance()
-			toast({
-				variant: 'info',
-				title: t('Optimizing database'),
-				message: t('This runs in the background. You will be notified when it finishes.')
-			})
-		} catch (err: unknown) {
-			if (err instanceof Error) await dialog.tell(t('Error'), err.message)
-		} finally {
-			setOptimizing(false)
-		}
+	// Through `contextApi` so a community re-syncs its own mirrors. The server allows one
+	// run per hour and answers 429 with `retryAfter` inside that window.
+	function handleResyncProfiles() {
+		if (!contextApi) return
+		return resync.run({
+			title: t('Re-sync Profiles'),
+			confirm: t(
+				'This fetches every profile you are connected to or follow again, including pictures. It runs in the background and may take several minutes. Continue?'
+			),
+			started: t('Re-syncing profiles'),
+			notify: !isCommunity,
+			call: () => contextApi.profiles.resync(),
+			errorMessage: (err) => {
+				const count = retryAfterMinutes(err)
+				return count === undefined
+					? undefined
+					: t('Profiles were re-synced recently. Please try again in {{count}} minute', {
+							count
+						})
+			}
+		})
 	}
 
 	async function handleEnableNotifications() {
@@ -319,7 +308,7 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 							</Button>
 						}
 					/>
-					{canReindex && (
+					{isLeader && (
 						<ListItem
 							leading={<IcReindex size={24} />}
 							title={t('Rebuild Search Index')}
@@ -327,26 +316,30 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 								'Re-scan your files and posts. Use if search results are missing or stale.'
 							)}
 							trailing={
-								<Button variant="soft" onClick={handleReindex} loading={reindexing}>
+								<Button
+									variant="soft"
+									onClick={handleReindex}
+									loading={reindex.busy}
+								>
 									{t('Rebuild')}
 								</Button>
 							}
 						/>
 					)}
-					{isSiteAdmin && (
+					{isLeader && (
 						<ListItem
-							leading={<IcDatabase size={24} />}
-							title={t('Optimize Database')}
+							leading={<IcSync size={24} />}
+							title={t('Re-sync Profiles')}
 							subtitle={t(
-								'Compact the search index and reclaim unused disk space. Affects the whole server.'
+								'Fetch all connected and followed profiles again. Use if names or pictures are outdated.'
 							)}
 							trailing={
 								<Button
 									variant="soft"
-									onClick={handleOptimizeDb}
-									loading={optimizing}
+									onClick={handleResyncProfiles}
+									loading={resync.busy}
 								>
-									{t('Optimize')}
+									{t('Re-sync')}
 								</Button>
 							}
 						/>

@@ -13,8 +13,7 @@ import {
 	Panel,
 	Text,
 	useAuth,
-	useDialog,
-	useToast
+	useDialog
 } from '@cloudillo/react'
 import type { TFunction } from 'i18next'
 import { useAtomValue } from 'jotai'
@@ -22,6 +21,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { activeContextAtom, isContextLeader, useContextAwareApi } from '../context/index.js'
+import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import { SwitchRow, useSettings } from './settings.js'
 
 const getVariantOptions = (t: TFunction) => [
@@ -52,7 +52,7 @@ export function FilesSettings() {
 	const activeContext = useAtomValue(activeContextAtom)
 	const { api: contextApi } = useContextAwareApi()
 	const dialog = useDialog()
-	const { toast } = useToast()
+	const reindexTask = useBackgroundTask()
 	const [storeText, setStoreText] = React.useState<boolean | undefined>()
 	// The GET is the only way in: without a surfaced failure and a retry, one offline
 	// moment leaves the leader looking at a panel that never arrives.
@@ -111,23 +111,15 @@ export function FilesSettings() {
 		} finally {
 			setBusy(false)
 		}
-		const confirmed = await dialog.confirm(
-			t('Rebuild search index?'),
-			t(
+		await reindexTask.run({
+			title: t('Rebuild search index?'),
+			confirm: t(
 				'Search results will be incomplete until the index is rebuilt. This runs in the background and may take several minutes. Rebuild now?'
-			)
-		)
-		if (!confirmed) return
-		try {
-			await contextApi.search.reindex()
-			toast({
-				variant: 'info',
-				title: t('Rebuilding search index'),
-				message: t('This runs in the background. You will be notified when it finishes.')
-			})
-		} catch (err: unknown) {
-			if (err instanceof Error) await dialog.tell(t('Error'), err.message)
-		}
+			),
+			started: t('Rebuilding search index'),
+			notify: activeContext?.type !== 'community',
+			call: () => contextApi.search.reindex()
+		})
 	}
 
 	if (error)

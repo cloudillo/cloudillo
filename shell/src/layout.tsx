@@ -83,6 +83,8 @@ import { Notifications } from './notifications/notifications.js'
 import { useNotifications } from './notifications/state'
 import { useActionNotifications } from './notifications/useActionNotifications.js'
 import { useDbMaintenanceNotifications } from './notifications/useDbMaintenanceNotifications.js'
+import { useGcNotifications } from './notifications/useGcNotifications.js'
+import { useProfileResyncNotifications } from './notifications/useProfileResyncNotifications.js'
 import { useSearchReindexNotifications } from './notifications/useSearchReindexNotifications.js'
 import { DocumentTitleSync, Omnibox } from './omnibox.js'
 import { onboardingRoutes } from './onboarding/index.js'
@@ -642,6 +644,8 @@ export function Layout() {
 	useActionNotifications() // Sound and toast notifications for incoming actions
 	useSearchReindexNotifications() // Toast when a search index rebuild finishes
 	useDbMaintenanceNotifications() // Toast when a database optimization finishes
+	useGcNotifications() // Toast when an admin-triggered garbage collection finishes
+	useProfileResyncNotifications() // Toast when a profile re-sync finishes
 	useGlobalUnreadProbe() // App-wide feed-unread counts for nav/sidebar dots
 	useGlobalMessageUnreadProbe() // App-wide message-unread counts for nav badge
 	useNativeBridge(auth) // Android app: device-key handoff and downloads (no-op in a browser)

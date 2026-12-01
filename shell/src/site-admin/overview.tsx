@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { fetchAll, type TenantView } from '@cloudillo/core'
+import { FetchError, fetchAll, type TenantView } from '@cloudillo/core'
 import {
 	Alert,
 	Button,
@@ -12,6 +12,8 @@ import {
 	IcGoTo,
 	IcPerson,
 	IcSettings,
+	List,
+	ListItem,
 	Panel,
 	Text,
 	useApi,
@@ -21,7 +23,16 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IcAvailable, IcInvitation, IcMail, IcPeople, IcUnavailable } from '../icons.js'
+import {
+	IcAvailable,
+	IcDatabase,
+	IcInvitation,
+	IcMail,
+	IcPeople,
+	IcTrash,
+	IcUnavailable
+} from '../icons.js'
+import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import { HOME_BASE, settingsPath, siteAdminPath } from '../routes.js'
 import { useSettings } from '../settings/settings.js'
 
@@ -38,6 +49,8 @@ export function AdminOverview() {
 	const { t } = useTranslation()
 	const { api } = useApi()
 	const [auth] = useAuth()
+	const gc = useBackgroundTask()
+	const db = useBackgroundTask()
 
 	// Settings
 	const { settings: emailSettings } = useSettings('email')
@@ -88,6 +101,38 @@ export function AdminOverview() {
 	)
 	const personalProfiles = tenants.filter((t) => t.type !== 'community')
 	const communityProfiles = tenants.filter((t) => t.type === 'community')
+
+	// Server-wide and fire-and-forget: the outcome arrives on the WS bus, toasted by
+	// `useGcNotifications` / `useDbMaintenanceNotifications`.
+	// The backend answers 409 `E-CORE-CONFLICT` while any sweep runs, the nightly one included.
+	function handleRunGc() {
+		if (!api) return
+		return gc.run({
+			title: t('Run Garbage Collection'),
+			confirm: t(
+				'This deletes unreferenced files, blobs and scratch data across the whole server. It runs in the background and may take several minutes. Continue?'
+			),
+			started: t('Running garbage collection'),
+			call: () => api.admin.runGc(),
+			errorMessage: (err) =>
+				err instanceof FetchError && err.is('E-CORE-CONFLICT')
+					? t('Another garbage collection is in progress. Try again when it finishes.')
+					: undefined
+		})
+	}
+
+	// The metadata database is one file shared by every tenant.
+	function handleOptimizeDb() {
+		if (!api) return
+		return db.run({
+			title: t('Optimize Database'),
+			confirm: t(
+				'This merges search index segments and reclaims unused disk space across the whole server. It runs in the background and may briefly slow down writes. Continue?'
+			),
+			started: t('Optimizing database'),
+			call: () => api.admin.dbMaintenance()
+		})
+	}
 
 	return (
 		<>
@@ -148,9 +193,38 @@ export function AdminOverview() {
 				</Grid>
 			</Panel>
 
+			<Panel title={t('Troubleshooting')} className="animate-fade-slide-up stagger-2">
+				<List variant="divided">
+					<ListItem
+						leading={<IcTrash size={24} />}
+						title={t('Run Garbage Collection')}
+						subtitle={t(
+							'Delete unreferenced files and reclaim storage. Affects the whole server.'
+						)}
+						trailing={
+							<Button variant="soft" onClick={handleRunGc} loading={gc.busy}>
+								{t('Run')}
+							</Button>
+						}
+					/>
+					<ListItem
+						leading={<IcDatabase size={24} />}
+						title={t('Optimize Database')}
+						subtitle={t(
+							'Compact the search index and reclaim unused disk space. Affects the whole server.'
+						)}
+						trailing={
+							<Button variant="soft" onClick={handleOptimizeDb} loading={db.busy}>
+								{t('Optimize')}
+							</Button>
+						}
+					/>
+				</List>
+			</Panel>
+
 			{/* Personal Settings Link */}
 			<Card
-				className="animate-fade-slide-up stagger-2"
+				className="animate-fade-slide-up stagger-3"
 				// `AdminOverview` only ever renders under `~` — the SiteAdmin chrome
 				// redirects any other context.
 				href={settingsPath(HOME_BASE)}

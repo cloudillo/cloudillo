@@ -1,11 +1,8 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { useToast } from '@cloudillo/react'
-import { useTranslation } from 'react-i18next'
-
 import { formatBytes } from '../utils.js'
-import { useWsBus, type WsBusMsg } from '../ws-bus.js'
+import { useTaskDoneToast } from './useTaskDoneToast.js'
 
 interface DbMaintenanceDoneData {
 	ok?: boolean
@@ -15,10 +12,6 @@ interface DbMaintenanceDoneData {
 	freelistCount?: number
 }
 
-// Module-level, not a ref: `useWsBus` replays `lastMsg` to every subscriber on mount,
-// so a remount of Layout would re-toast a run that finished before it.
-let lastHandled: WsBusMsg | undefined
-
 /**
  * Toast the outcome of an admin-triggered database optimization.
  *
@@ -27,24 +20,17 @@ let lastHandled: WsBusMsg | undefined
  * Call once, in Layout.
  */
 export function useDbMaintenanceNotifications() {
-	const { t } = useTranslation()
-	const { toast } = useToast()
-
-	useWsBus({ types: ['dbMaintenanceDone'] }, (msg) => {
-		if (msg === lastHandled) return
-		lastHandled = msg
-		const data = (msg.data ?? {}) as DbMaintenanceDoneData
+	useTaskDoneToast<DbMaintenanceDoneData>('dbMaintenanceDone', (data, t) => {
 		if (!data.ok) {
-			toast({
+			return {
 				variant: 'error',
 				title: t('Database optimization failed'),
 				message: t('The optimization could not be completed.'),
 				duration: 8000
-			})
-			return
+			}
 		}
 		const size = (data.pageSize ?? 0) * (data.pageCount ?? 0)
-		toast({
+		return {
 			variant: 'success',
 			title: t('Database optimized'),
 			message: data.vacuumed
@@ -54,7 +40,7 @@ export function useDbMaintenanceNotifications() {
 				: t(
 						'Search index compacted; the file had too little free space to be worth rewriting.'
 					)
-		})
+		}
 	})
 }
 

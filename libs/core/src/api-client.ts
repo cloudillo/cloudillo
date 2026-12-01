@@ -1246,6 +1246,10 @@ export class ApiClient {
 		refresh: (idTag: string) =>
 			this.request('POST', `/profiles/${idTag}/refresh`, Types.tProfileRefreshResult),
 
+		/** POST /profile-resyncs - Re-sync every related profile of the tenant in the
+		 *  background (leader only; 429 `E-RATE-LIMITED` inside the cooldown) */
+		resync: () => this.request('POST', '/profile-resyncs', Types.tProfileResyncResult),
+
 		/** PATCH /profiles/:idTag - Update profile connection/relationship */
 		updateConnection: (idTag: string, data: Types.PatchProfileConnection) =>
 			this.request('PATCH', `/profiles/${idTag}`, T.struct({}), { data }),
@@ -1940,6 +1944,9 @@ export class ApiClient {
 		/** POST /admin/db/maintenance - Compact the search index and reclaim */
 		dbMaintenance: () =>
 			this.request('POST', '/admin/db/maintenance', Types.tDbMaintenanceResult),
+
+		/** POST /admin/gc - Run a server-wide garbage collection in the background */
+		runGc: () => this.request('POST', '/admin/gc', Types.tGcResult),
 
 		/** GET /admin/proxy-sites - List all proxy sites */
 		listProxySites: () =>

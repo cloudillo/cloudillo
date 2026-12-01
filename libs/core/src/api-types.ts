@@ -1032,6 +1032,15 @@ export type ReindexResult = T.TypeOf<typeof tReindexResult>
 export const tDbMaintenanceResult = T.struct({ taskId: T.number })
 export type DbMaintenanceResult = T.TypeOf<typeof tDbMaintenanceResult>
 
+/** Response of POST /admin/gc: fire-and-forget, the outcome arrives as a `gcDone` WS bus message. */
+export const tGcResult = T.struct({ taskId: T.number })
+export type GcResult = T.TypeOf<typeof tGcResult>
+
+/** Response of POST /profile-resyncs: fire-and-forget, the outcome arrives as a
+ *  `profileResyncDone` WS bus message. */
+export const tProfileResyncResult = T.struct({ taskId: T.number })
+export type ProfileResyncResult = T.TypeOf<typeof tProfileResyncResult>
+
 /** Response of GET /admin/backup. Times are ISO; `last` is null before the first
  *  run since the server started; `snapshots` are newest first. */
 export const tBackupStatus = T.struct({

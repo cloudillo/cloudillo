@@ -4,6 +4,7 @@
 import {
 	Button,
 	ChatBubble,
+	HatVia,
 	HBox,
 	IcError,
 	Icon,
@@ -38,6 +39,8 @@ export interface MessageBubbleProps {
 	local: boolean
 	/** Render the sender card (start of a visual group) */
 	showSender: boolean
+	/** Reserve the leading avatar column (others' messages in a group chat) */
+	gutter?: boolean
 	/** Render the timestamp (end of a visual group) */
 	showTimestamp: boolean
 	/** Jump target: ring for 2 s */
@@ -62,6 +65,7 @@ function MessageBubbleComponent({
 	action,
 	local,
 	showSender,
+	gutter,
 	showTimestamp,
 	highlighted,
 	replyTarget,
@@ -105,6 +109,20 @@ function MessageBubbleComponent({
 		<ChatBubble
 			ref={register}
 			side={local ? 'end' : 'start'}
+			gutter={gutter}
+			leading={
+				showSender ? (
+					<PersonHover idTag={action.issuer.idTag}>
+						<Link
+							href={profilePath(urlContext, action.issuer.idTag)}
+							tabIndex={-1}
+							aria-hidden="true"
+						>
+							<ProfilePicture profile={action.issuer} size="sm" hat={action.hat} />
+						</Link>
+					</PersonHover>
+				) : undefined
+			}
 			data-read-ts={createdAtToSeconds(action.createdAt)}
 			tabIndex={actionable ? 0 : undefined}
 			className={[showSender ? 'mt-2 mb-1' : 'mb-1', highlighted && 'ring-primary']
@@ -144,15 +162,15 @@ function MessageBubbleComponent({
 				/>
 			)}
 			{showSender && (
-				// One Link holds avatar and name, so the card hangs off both here
+				// The avatar sits in the gutter; this Link holds the name and "via" text
 				<PersonHover idTag={action.issuer.idTag}>
 					<Link href={profilePath(urlContext, action.issuer.idTag)} className="mb-1">
-						<HBox align="center" gap={1}>
-							<ProfilePicture profile={action.issuer} size="xs" />
-							<Text size="sm" weight="semibold" truncate>
-								{senderName}
-							</Text>
-						</HBox>
+						<Text size="sm">
+							<HatVia
+								name={<Text weight="semibold">{senderName}</Text>}
+								hat={action.hat}
+							/>
+						</Text>
 					</Link>
 				</PersonHover>
 			)}

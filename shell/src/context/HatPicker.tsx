@@ -10,7 +10,6 @@
 import {
 	Button,
 	Dialog,
-	hatRingClass,
 	IcRemove,
 	List,
 	ListItem,
@@ -74,18 +73,22 @@ export function HatPicker() {
 	function row(hat: string, selected: boolean, removable: boolean) {
 		const c = hat ? communities.find((c) => c.idTag === hat) : undefined
 		const profile = hat
-			? { idTag: hat, name: c?.name ?? hat, profilePic: c?.profilePic }
-			: { idTag: auth?.idTag, name: auth?.name, profilePic: auth?.profilePic }
+			? {
+					idTag: hat,
+					name: c?.name ?? hat,
+					profilePic: c?.profilePic,
+					type: 'community' as const
+				}
+			: {
+					idTag: auth?.idTag,
+					name: auth?.name,
+					profilePic: auth?.profilePic,
+					type: 'person' as const
+				}
 		return (
 			<ListItem
 				key={hat || '-'}
-				leading={
-					<ProfilePicture
-						className={hatRingClass(hat)}
-						profile={profile}
-						srcTag={profile.idTag}
-					/>
-				}
+				leading={<ProfilePicture profile={profile} srcTag={profile.idTag} />}
 				title={hat ? t('Via {{name}}', { name: profile.name }) : t('As yourself')}
 				subtitle={hat || t('Shows your own identity')}
 				selected={selected}

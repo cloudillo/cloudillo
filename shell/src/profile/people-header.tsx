@@ -31,7 +31,11 @@ export function PeopleHeader({
 			actions={actions}
 			leading={
 				variant === 'community' ? (
-					<ProfilePicture profile={{ profilePic }} srcTag={srcTag} size="sm" />
+					<ProfilePicture
+						profile={{ profilePic, type: 'community' }}
+						srcTag={srcTag}
+						size="sm"
+					/>
 				) : (
 					<Avatar size="sm" fallback={<IcPeople />} />
 				)

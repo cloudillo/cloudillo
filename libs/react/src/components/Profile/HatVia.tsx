@@ -20,9 +20,6 @@ export interface HatViaProps {
 	srcTag?: string
 }
 
-/** The avatar ring class marking an actor who wears a hat. */
-export const hatRingClass = (hat: unknown) => (hat ? 'c-hat-ring' : undefined)
-
 /** The hat attribution of an actor: "via ▣ Community", one translatable sentence.
  *  Without a hat it is just `name`. */
 export function HatVia({ className, hat, name, srcTag }: HatViaProps) {
@@ -36,6 +33,7 @@ export function HatVia({ className, hat, name, srcTag }: HatViaProps) {
 				className="c-hat-via__avatar"
 				profile={profile}
 				size="xs"
+				shape="squircle"
 				srcTag={srcTag}
 			/>
 			<span className="c-hat-via__name">{profile.name ?? profile.idTag}</span>

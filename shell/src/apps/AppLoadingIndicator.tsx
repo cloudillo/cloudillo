@@ -48,6 +48,8 @@ function getErrorText(
 			return t('Access denied')
 		case 4404:
 			return t('Document not found')
+		case 4413:
+			return t('Document too large to sync')
 		default:
 			return fallback || t('app.loading.error', 'Failed to load app')
 	}

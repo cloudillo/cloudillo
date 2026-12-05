@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { Button, ChatBubble, IcSend, RichText, RichTextInput, VBox } from '@cloudillo/react'
+import {
+	Button,
+	ChatBubble,
+	IcSend,
+	ProfilePicture,
+	RichText,
+	RichTextInput,
+	VBox
+} from '@cloudillo/react'
 import * as React from 'react'
 
 import { Story, Variant } from './storybook.js'
@@ -84,7 +92,13 @@ export function ChatBubbleStory() {
 			description="A message bubble aligned to its side; own messages at the end."
 			props={[
 				{ name: 'side', type: "'start' | 'end'", descr: 'end = own message' },
-				{ name: 'color', type: 'ColorVariant', descr: 'Default primary / secondary' }
+				{ name: 'color', type: 'ColorVariant', descr: 'Default primary / secondary' },
+				{ name: 'gutter', type: 'boolean', descr: 'Reserve a 2rem leading column' },
+				{
+					name: 'leading',
+					type: 'ReactNode',
+					descr: 'Gutter content; ignored without gutter'
+				}
 			]}
 		>
 			<Variant name="Conversation">
@@ -94,6 +108,28 @@ export function ChatBubbleStory() {
 					</ChatBubble>
 					<ChatBubble side="end">
 						<RichText text={'Yes :D\nLooks great.'} />
+					</ChatBubble>
+				</VBox>
+			</Variant>
+			<Variant name="Group chat (gutter)">
+				<VBox gap={1}>
+					<ChatBubble
+						side="start"
+						gutter
+						leading={
+							<ProfilePicture
+								profile={{ idTag: 'alice.example', name: 'Alice' }}
+								size="sm"
+							/>
+						}
+					>
+						<RichText text="Meeting moved to 3pm." />
+					</ChatBubble>
+					<ChatBubble side="start" gutter>
+						<RichText text="Same room." />
+					</ChatBubble>
+					<ChatBubble side="end">
+						<RichText text="Thanks!" />
 					</ChatBubble>
 				</VBox>
 			</Variant>

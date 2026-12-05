@@ -5,7 +5,6 @@ import {
 	COMMUNITY_VISIBILITY,
 	Field,
 	IdentityTag,
-	ProfileAudienceCard,
 	ProfileCard,
 	ProfilePicture,
 	UnknownProfilePicture,
@@ -53,7 +52,12 @@ export function ProfilePictureStory() {
 					type: 'boolean',
 					descr: 'Render tiny version (smaller than small)'
 				},
-				{ name: 'srcTag', type: 'string', descr: 'Source tag for fetching image' }
+				{ name: 'srcTag', type: 'string', descr: 'Source tag for fetching image' },
+				{
+					name: 'hat',
+					type: '{ idTag?: string; name?: string; profilePic?: string }',
+					descr: 'Community the person speaks for; drawn as a squircle badge (not at xs)'
+				}
 			]}
 		>
 			<Variant name="Profile Picture (Regular)">
@@ -73,6 +77,15 @@ export function ProfilePictureStory() {
 					<ProfilePicture profile={{ idTag: 'alice.example.com', name: 'Alice' }} />
 					<ProfilePicture profile={{ idTag: 'bob.example.com', name: 'Bob' }} size="xl" />
 					<ProfilePicture profile={{ name: 'Carol Danvers' }} size="3xl" />
+				</div>
+			</Variant>
+
+			<Variant name="Profile Picture (With hat)">
+				<div className="c-hbox g-2 align-items-end">
+					<ProfilePicture profile={mockProfile} size="xs" hat={mockAudience} />
+					<ProfilePicture profile={mockProfile} size="sm" hat={mockAudience} />
+					<ProfilePicture profile={mockProfile} size="md" hat={mockAudience} />
+					<ProfilePicture profile={mockProfile} size="xl" hat={mockAudience} />
 				</div>
 			</Variant>
 
@@ -158,38 +171,6 @@ export function ProfileCardStory() {
 					profile={{
 						idTag: 'charlie.dev',
 						name: 'Charlie Developer'
-					}}
-				/>
-			</Variant>
-		</Story>
-	)
-}
-
-export function ProfileAudienceCardStory() {
-	return (
-		<Story
-			name="ProfileAudienceCard"
-			description="Profile card showing both audience and profile with overlapping pictures."
-			props={[
-				{ name: 'className', type: 'string', descr: 'Additional CSS classes' },
-				{ name: 'audience', type: 'Profile', descr: 'Audience profile', required: true },
-				{ name: 'profile', type: 'Profile', descr: 'User profile', required: true },
-				{ name: 'srcTag', type: 'string', descr: 'Source tag for fetching image' }
-			]}
-		>
-			<Variant name="Profile Audience Card">
-				<ProfileAudienceCard audience={mockAudience} profile={mockProfile} />
-			</Variant>
-
-			<Variant name="Profile Audience Card with Different Profiles">
-				<ProfileAudienceCard
-					audience={{
-						idTag: 'team.engineering',
-						name: 'Engineering Team'
-					}}
-					profile={{
-						idTag: 'dana.engineer',
-						name: 'Dana Engineer'
 					}}
 				/>
 			</Variant>

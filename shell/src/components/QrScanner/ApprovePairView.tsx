@@ -128,11 +128,17 @@ export function ApprovePairView({ sessionId, code, onDone }: ApprovePairViewProp
 	const selectedIdTag = contextIdTag ?? ownIdTag
 	const contexts = ownIdTag
 		? [
-				{ idTag: ownIdTag, name: auth?.name ?? ownIdTag, profilePic: auth?.profilePic },
+				{
+					idTag: ownIdTag,
+					name: auth?.name ?? ownIdTag,
+					profilePic: auth?.profilePic,
+					type: 'person' as const
+				},
 				...communities.map((c) => ({
 					idTag: c.idTag,
 					name: c.name,
-					profilePic: c.profilePic
+					profilePic: c.profilePic,
+					type: 'community' as const
 				}))
 			]
 		: []

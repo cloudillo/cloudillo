@@ -11,6 +11,7 @@ import {
 	useApi,
 	useAuth
 } from '@cloudillo/react'
+import type { Profile } from '@cloudillo/types'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -47,6 +48,7 @@ export function GuestOwnerBanner() {
 	const siteRouteActive = useAtomValue(siteRouteActiveAtom)
 	const [name, setName] = React.useState<string | undefined>(undefined)
 	const [profilePic, setProfilePic] = React.useState<string | undefined>(undefined)
+	const [type, setType] = React.useState<Profile['type']>(undefined)
 
 	const idTag = api?.idTag
 	// `auth === undefined` is the boot phase, not "logged out" — see the render guard below.
@@ -64,6 +66,7 @@ export function GuestOwnerBanner() {
 				if (cancelled || !profile) return
 				setName(profile.name)
 				setProfilePic(profile.profilePic)
+				setType(profile.type)
 			} catch (err) {
 				console.error('[GuestOwnerBanner] Failed to load owner profile:', err)
 			}
@@ -80,6 +83,7 @@ export function GuestOwnerBanner() {
 
 	const ownerName = seeded?.name ?? name
 	const ownerPic = seeded?.profilePic ?? profilePic
+	const ownerType = seeded?.type ?? type
 
 	// This browser signed in to this very node before: most likely its owner, signed out.
 	const ownNode = wasSignedInHere(idTag)
@@ -94,7 +98,11 @@ export function GuestOwnerBanner() {
 			to={profilePath(HOME_BASE, 'me')}
 			title={idTag}
 		>
-			<ProfilePicture profile={{ profilePic: ownerPic }} srcTag={idTag} tiny />
+			<ProfilePicture
+				profile={{ profilePic: ownerPic, type: ownerType }}
+				srcTag={idTag}
+				tiny
+			/>
 			<Text weight="semibold" truncate>
 				{ownerName || idTag}
 			</Text>
@@ -138,7 +146,11 @@ export function GuestOwnerBanner() {
 						to={profilePath(HOME_BASE, 'me')}
 						title={idTag}
 					>
-						<ProfilePicture profile={{ profilePic: ownerPic }} srcTag={idTag} tiny />
+						<ProfilePicture
+							profile={{ profilePic: ownerPic, type: ownerType }}
+							srcTag={idTag}
+							tiny
+						/>
 						<Text truncate>
 							{t("You're not signed in · viewing {{name}}'s public page", {
 								name: ownerName || idTag

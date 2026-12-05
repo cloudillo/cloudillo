@@ -88,6 +88,7 @@ function CommunityCard({
 				<ContextAvatar
 					idTag={idTag}
 					profilePic={community.profilePic}
+					type="community"
 					pending={isPending}
 					unread={!!unreadCounts[idTag]}
 				/>
@@ -179,6 +180,7 @@ function PinnedRow({ onDone }: { onDone: () => void }) {
 						orientation="vertical"
 						idTag={entry.idTag}
 						profilePic={entry.profilePic}
+						type={entry.type}
 						pending={entry.isPending}
 						unread={!!unreadCounts[entry.idTag]}
 						count={entry.unreadCount || undefined}

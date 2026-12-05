@@ -18,7 +18,6 @@ import {
 	EmptyState,
 	HatVia,
 	HBox,
-	hatRingClass,
 	Icon,
 	List,
 	ListItem,
@@ -351,10 +350,10 @@ function EngagementRow({
 				<PersonHover idTag={issuer.idTag}>
 					<HBox>
 						<ProfilePicture
-							className={hatRingClass(action.hat)}
 							profile={issuer}
 							srcTag={picIdTag}
 							size="sm"
+							hat={action.hat}
 						/>
 					</HBox>
 				</PersonHover>

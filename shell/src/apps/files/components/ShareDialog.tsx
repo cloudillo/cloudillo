@@ -578,14 +578,14 @@ export function ShareDialog({
 
 	if (!open) return null
 
-	// file.owner is a structural subset of Profile (idTag, name?, profilePic?).
-	const ownerProfile: Profile | null = file.owner
-		? { idTag: file.owner.idTag, name: file.owner.name, profilePic: file.owner.profilePic }
-		: !ownerIdTag
+	// file.owner is a structural subset of Profile, so it is used as-is.
+	const ownerProfile: Profile | null =
+		file.owner ??
+		(!ownerIdTag
 			? null
 			: ownerIdTag === auth?.idTag
 				? { idTag: ownerIdTag, name: auth.name, profilePic: auth.profilePic }
-				: profiles[ownerIdTag]
+				: profiles[ownerIdTag])
 
 	// Shared by the editable and the read-only people list below, so the two cannot drift
 	const ownerRow = ownerIdTag ? (

@@ -293,7 +293,7 @@ describe('resolveDocInfo', () => {
 			type: 'community'
 		})
 		// An unrecognised type is dropped rather than passed through
-		const odd = resolve({ localRow: row({ owner: { idTag: ME, type: 'robot' } }) })
+		const odd = resolve({ localRow: row({ owner: { idTag: ME, type: 'robot' as never } }) })
 		expect(odd.owner?.type).toBeUndefined()
 	})
 })

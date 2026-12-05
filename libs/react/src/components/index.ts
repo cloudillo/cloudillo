@@ -390,7 +390,6 @@ export type {
 	HatViaProps,
 	IdentityTagProps,
 	Profile,
-	ProfileAudienceCardProps,
 	ProfileCardProps,
 	ProfilePictureProps,
 	UnknownProfilePictureProps,
@@ -401,12 +400,11 @@ export type {
 export {
 	COMMUNITY_VISIBILITY,
 	HatVia,
-	hatRingClass,
 	IdentityTag,
 	PERSONAL_VISIBILITY,
-	ProfileAudienceCard,
 	ProfileCard,
 	ProfilePicture,
+	shapeForType,
 	UnknownProfilePicture,
 	VisibilitySelect
 } from './Profile/index.js'

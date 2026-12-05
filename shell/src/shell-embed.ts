@@ -109,7 +109,7 @@ export interface ShellEmbedState {
 	trusted: boolean
 	/** Fallback error text (malformed resId, or the app's own message). */
 	error?: string
-	/** App error code — 4401/4403/4404 — for `<AppLoadingIndicator errorCode>`. */
+	/** App error code — 4401/4403/4404/4413 — for `<AppLoadingIndicator errorCode>`. */
 	errorCode?: number
 	/** Pass to `<DocumentEmbedIframe onAppReady>`. Stable identity. */
 	onAppReady: (stage?: string) => void

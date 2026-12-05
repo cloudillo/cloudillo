@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { getFileUrl } from '@cloudillo/core'
+import type { Profile } from '@cloudillo/types'
 import * as React from 'react'
 
 import { useLibTranslation } from '../../i18n.js'
 import { IcSeparator } from '../../icons.js'
 import { Avatar, InitialsAvatar, monogramFor } from '../Avatar/index.js'
 import { InlineEditForm } from '../InlineEdit/index.js'
+import { shapeForType } from '../Profile/ProfilePicture.js'
 import { mergeClasses } from '../utils.js'
 
 export interface DocBarSubItem {
@@ -25,7 +27,7 @@ export interface DocBarSubItem {
 export interface DocBarTitleProps {
 	className?: string
 	/** The tenant owning the CONTENT. Shown only when `showOwner`. */
-	owner?: { idTag?: string; name?: string; profilePic?: string }
+	owner?: { idTag?: string; name?: string; profilePic?: string; type?: Profile['type'] }
 	/** Driven by `DocInfo.isCrossOwner` — a document whose owner is not the signed-in viewer. */
 	showOwner?: boolean
 	title?: string
@@ -216,6 +218,7 @@ export function DocBarTitle({
 					{owner.profilePic && owner.idTag ? (
 						<Avatar
 							size="xs"
+							shape={shapeForType(owner.type)}
 							src={getFileUrl(owner.idTag, owner.profilePic, 'vis.pf')}
 							alt={owner.name || owner.idTag}
 							fallback={monogramFor(owner.idTag, owner.name)}
@@ -223,6 +226,7 @@ export function DocBarTitle({
 					) : (
 						<InitialsAvatar
 							size="xs"
+							shape={shapeForType(owner.type)}
 							name={owner.name || owner.idTag}
 							idTag={owner.idTag}
 							seed={owner.idTag}

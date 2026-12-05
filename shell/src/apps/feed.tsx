@@ -17,7 +17,6 @@ import {
 	friendlyError,
 	HatVia,
 	HBox,
-	hatRingClass,
 	IcAll,
 	IcCamera,
 	IcClose,
@@ -62,7 +61,7 @@ import type { TFunction } from 'i18next'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { selectAtom } from 'jotai/utils'
 import * as React from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import '@cloudillo/react/components.css'
 
@@ -158,10 +157,10 @@ function Comment({ className, action, srcTag }: CommentProps) {
 			<PersonHover idTag={action.issuer.idTag}>
 				<Link to={to}>
 					<ProfilePicture
-						className={hatRingClass(action.hat)}
 						profile={action.issuer}
 						srcTag={srcTag}
 						size="sm"
+						hat={action.hat}
 					/>
 				</Link>
 			</PersonHover>
@@ -734,9 +733,10 @@ function Post({
 		<RoomChip channel={action.channel} contextTag={ctxTag} />
 	) : undefined
 	const issuerName = action.issuer.name || action.issuer.idTag
-	// A post shown outside its community's own feed names the community in the header.
+	// A post shown outside its community's own feed names the community in a strip above the header.
 	const communityAudience =
 		action.audience &&
+		action.audience.type !== 'person' &&
 		action.audience.idTag !== action.issuer.idTag &&
 		action.audience.idTag !== hideAudience
 			? action.audience
@@ -775,68 +775,43 @@ function Post({
 				className={className}
 			>
 				<VBox gap={2}>
+					{communityAudience && (
+						<Text as="div" size="sm" emphasis="muted">
+							<PersonHover idTag={communityAudience.idTag}>
+								<Link
+									to={profilePath(urlContext, communityAudience.idTag)}
+									aria-label={t('Posted in {{name}}', {
+										name: communityAudience.name || communityAudience.idTag
+									})}
+								>
+									<HBox align="center" gap={1}>
+										<ProfilePicture
+											profile={communityAudience}
+											srcTag={fileIdTag}
+											size="xs"
+										/>
+										{communityAudience.name || communityAudience.idTag}
+									</HBox>
+								</Link>
+							</PersonHover>
+						</Text>
+					)}
 					<HBox align="start" gap={2}>
-						<PersonHover idTag={(communityAudience ?? action.issuer).idTag}>
-							<Link
-								to={
-									communityAudience
-										? profilePath(urlContext, communityAudience.idTag)
-										: issuerTo
-								}
-								className="c-audience-badge-host"
-							>
+						<PersonHover idTag={action.issuer.idTag}>
+							<Link to={issuerTo}>
 								<ProfilePicture
-									className={
-										communityAudience ? undefined : hatRingClass(action.hat)
-									}
-									profile={communityAudience ?? action.issuer}
+									profile={action.issuer}
 									srcTag={fileIdTag}
 									size="md"
+									hat={action.hat}
 								/>
-								{communityAudience && (
-									<ProfilePicture
-										className={
-											action.hat ? 'c-audience-badge hat' : 'c-audience-badge'
-										}
-										profile={action.issuer}
-										srcTag={fileIdTag}
-										size="xs"
-									/>
-								)}
 							</Link>
 						</PersonHover>
 						<VBox className="flex-fill w-min-0">
 							<Text as="div">
-								{communityAudience ? (
-									<Trans
-										i18nKey="<0>{{name}}</0> in <1>{{community}}</1>"
-										values={{
-											name: issuerName,
-											community:
-												communityAudience.name || communityAudience.idTag
-										}}
-										components={[
-											<Link
-												key="issuer"
-												to={issuerTo}
-												className="font-semibold"
-											/>,
-											<Link
-												key="community"
-												to={profilePath(
-													urlContext,
-													communityAudience.idTag
-												)}
-												className="font-semibold"
-											/>
-										]}
-									/>
-								) : (
-									<Link to={issuerTo} className="font-semibold">
-										{issuerName}
-									</Link>
-								)}{' '}
-								{/* The issuer's, even when the hover card targets the community */}
+								<Link to={issuerTo} className="font-semibold">
+									{issuerName}
+								</Link>{' '}
 								<CommunityBadgeRow
 									badges={issuerBadges}
 									max={3}
@@ -850,7 +825,7 @@ function Post({
 							</Text>
 							{/* Flex: the icon chips would otherwise each sit on their own baseline */}
 							<Meta className="d-flex flex-wrap align-items-center">
-								{!communityAudience && <Text>@{action.issuer.idTag}</Text>}
+								<Text>@{action.issuer.idTag}</Text>
 								{action.hat && <HatVia hat={action.hat} srcTag={fileIdTag} />}
 								{vis && VisIcon && (
 									<IconText icon={<VisIcon style={{ color: vis.color }} />}>
@@ -1228,7 +1203,10 @@ const FilterBar = React.memo(function FilterBar({
 										depth={1}
 										icon={
 											<ProfilePicture
-												profile={{ profilePic: c.profilePic }}
+												profile={{
+													profilePic: c.profilePic,
+													type: 'community'
+												}}
 												srcTag={c.idTag}
 												small
 											/>
@@ -2124,7 +2102,7 @@ export function FeedApp() {
 						<>
 							{contextCommunity && (
 								<ProfilePicture
-									profile={contextCommunity}
+									profile={{ ...contextCommunity, type: 'community' }}
 									srcTag={contextCommunity.idTag}
 									size="sm"
 								/>

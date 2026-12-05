@@ -11,6 +11,7 @@ import {
 	Heading,
 	IcClose,
 	IcConnection,
+	IdentityTag,
 	invalidateProfile,
 	Link,
 	List,
@@ -19,8 +20,8 @@ import {
 	Nav,
 	NavItem,
 	PageHeader,
-	ProfileAudienceCard,
 	ProfileCard,
+	ProfilePicture,
 	RichText,
 	Text,
 	TimeFormat,
@@ -473,16 +474,6 @@ function InviteNotification({
 			action={action}
 			actionable={actionable}
 			className={className}
-			header={
-				action.subjectProfile && (
-					<ProfileAudienceCard
-						audience={action.subjectProfile}
-						profile={action.issuer}
-						hat={action.hat}
-						profileBasePath={profilePath(urlContext)}
-					/>
-				)
-			}
 			title={
 				isCommunityInvite
 					? t('Invited you to join this community')
@@ -490,6 +481,21 @@ function InviteNotification({
 			}
 			actions={actionable && <AcceptRejectActions onAccept={onAccept} onReject={onReject} />}
 		>
+			{action.subjectProfile && (
+				<Link href={profilePath(urlContext, action.subjectProfile.idTag)}>
+					<HBox align="center" gap={3}>
+						<ProfilePicture profile={action.subjectProfile} size="xl" />
+						<VBox>
+							<Text weight="semibold">
+								{action.subjectProfile.name || action.subjectProfile.idTag}
+							</Text>
+							<Text size="sm" emphasis="muted">
+								<IdentityTag idTag={action.subjectProfile.idTag} />
+							</Text>
+						</VBox>
+					</HBox>
+				</Link>
+			)}
 			{!action.subjectProfile && content?.groupName && (
 				<Text as="div" emphasis="muted">
 					{isCommunityInvite ? t('Community') : t('Group')}:{' '}

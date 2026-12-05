@@ -318,7 +318,13 @@ function Invites() {
 					<VBox gap={2}>
 						<Checkbox
 							variant="card"
-							leading={<ProfilePicture profile={{}} srcTag={community} small />}
+							leading={
+								<ProfilePicture
+									profile={{ type: 'community' }}
+									srcTag={community}
+									small
+								/>
+							}
 							label={community}
 							checked={!!draft.join}
 							onChange={(e) => setDraft((d) => ({ ...d, join: e.target.checked }))}

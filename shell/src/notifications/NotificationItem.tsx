@@ -124,7 +124,8 @@ export function NotificationItem({
 						<ProfilePicture
 							profile={action.issuer}
 							srcTag={action.issuer?.idTag}
-							size="xs"
+							size="sm"
+							hat={action.hat}
 						/>
 					</HBox>
 				</PersonHover>

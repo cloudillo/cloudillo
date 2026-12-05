@@ -1144,6 +1144,8 @@ export const tSearchHit = T.struct({
 	// The profile's picture file id — `'P'` hits only. Resolves against the
 	// PROFILE's own node: getFileUrl(hit.objId, hit.profilePic, 'vis.pf').
 	profilePic: T.optional(T.string),
+	// `'P'` hits only; drives the avatar shape (community = squircle).
+	profileType: T.optional(T.literal('person', 'community').catch('unknown')),
 	updatedAt: T.string,
 	// Higher is more relevant.
 	score: T.number

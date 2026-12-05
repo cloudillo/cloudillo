@@ -69,7 +69,6 @@ import { NavStory } from './nav.story.js'
 import { CardStory, DividerStory, PanelStory } from './panel.story.js'
 import {
 	IdentityTagStory,
-	ProfileAudienceCardStory,
 	ProfileCardStory,
 	ProfilePictureStory,
 	VisibilitySelectStory
@@ -228,7 +227,6 @@ function Contents() {
 			<ProfilePictureStory />
 			<IdentityTagStory />
 			<ProfileCardStory />
-			<ProfileAudienceCardStory />
 			<VisibilitySelectStory />
 		</Page>
 	)

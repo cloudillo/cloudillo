@@ -167,7 +167,10 @@ export function SiteBar() {
 							title={seed.owner.idTag}
 						>
 							<ProfilePicture
-								profile={{ profilePic: seed.owner.profilePic }}
+								profile={{
+									profilePic: seed.owner.profilePic,
+									type: seed.owner.type
+								}}
 								srcTag={seed.owner.idTag}
 								tiny
 							/>

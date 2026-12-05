@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { BadgeAnchor, Button, mergeClasses, ProfilePicture } from '@cloudillo/react'
+import type { Profile } from '@cloudillo/types'
 import * as React from 'react'
 import { NavLink } from 'react-router-dom'
+
+import type { ContextType } from '../context/types.js'
 
 export interface AppDockProps {
 	'aria-label': string
@@ -137,6 +140,7 @@ export function AppDockContextToggle({
 	onToggle,
 	idTag,
 	profilePic,
+	type,
 	name,
 	'aria-label': ariaLabel
 }: {
@@ -144,6 +148,8 @@ export function AppDockContextToggle({
 	onToggle: () => void
 	idTag: string
 	profilePic?: string
+	/** Profile type of the active context (`'community'` draws a squircle) */
+	type?: Profile['type'] | ContextType
 	name: string
 	'aria-label': string
 }) {
@@ -157,7 +163,11 @@ export function AppDockContextToggle({
 			aria-expanded={open}
 			data-tour="context"
 		>
-			<ProfilePicture profile={{ profilePic }} srcTag={idTag} tiny />
+			<ProfilePicture
+				profile={{ profilePic, type: type === 'community' ? 'community' : undefined }}
+				srcTag={idTag}
+				tiny
+			/>
 			<span className="c-nav-label">{name}</span>
 		</Button>
 	)

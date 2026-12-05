@@ -138,7 +138,12 @@ export function CommunityBadge({ size = 18, srcTag, className, ...b }: Community
 					<Glyph />
 				</span>
 				<span className="c-community-badge__avatar" aria-hidden="true">
-					<ProfilePicture profile={b.community} size="xs" srcTag={srcTag} />
+					<ProfilePicture
+						profile={b.community}
+						size="xs"
+						shape="squircle"
+						srcTag={srcTag}
+					/>
 				</span>
 			</span>
 		</Tooltip>

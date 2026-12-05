@@ -31,6 +31,7 @@ function WornHat({ onDone }: { onDone: () => void }) {
 			<ContextAvatar
 				idTag={activeContext.idTag}
 				profilePic={activeContext.profilePic}
+				type={activeContext.type}
 				hat={hat}
 			/>
 			<Text size="sm" className="flex-fill">

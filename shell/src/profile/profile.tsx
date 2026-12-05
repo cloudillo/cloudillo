@@ -48,6 +48,7 @@ import {
 	Panel,
 	ProfilePicture,
 	SearchInput,
+	shapeForType,
 	Skeleton,
 	SkeletonText,
 	Tab,
@@ -844,6 +845,7 @@ export function ProfilePage({
 					avatar={
 						<Avatar
 							size="2xl"
+							shape={shapeForType(profile.type)}
 							src={
 								profile.profilePic
 									? getFileUrl(profile.idTag, profile.profilePic, 'vis.sd')

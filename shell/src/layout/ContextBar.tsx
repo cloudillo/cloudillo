@@ -17,7 +17,7 @@
  * drags along the strip, a card drags out of the popup onto a chosen strip position.
  */
 
-import { HBox, SortableGroup, Tag, useAuth, useIsDesktop } from '@cloudillo/react'
+import { HBox, SortableGroup, Tag, useAuth, useIsDesktop, useProfile } from '@cloudillo/react'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,6 +59,11 @@ export function ContextBar() {
 	const { t } = useTranslation()
 	const [auth] = useAuth()
 	const [guestDocument] = useGuestDocument()
+	// The shell has no app bus: resolve the guest document's owner on its own node.
+	const guestOwner = useProfile(guestDocument?.ownerIdTag, {
+		tag: guestDocument?.ownerIdTag,
+		token: guestDocument?.token
+	})
 	const activeContext = useAtomValue(activeContextAtom)
 	const previewCommunity = useAtomValue(previewCommunityAtom)
 	const partners = useAtomValue(partnerCommunitiesAtom)
@@ -116,6 +121,7 @@ export function ContextBar() {
 			<HBox gap={1} className="c-ctx-bar sm-hide md-hide" aria-label={t('Context')}>
 				<ContextChip
 					idTag={guestDocument.ownerIdTag}
+					type={guestOwner?.type}
 					name={guestDocument.ownerIdTag}
 					title={guestDocument.ownerIdTag}
 				/>
@@ -166,6 +172,7 @@ export function ContextBar() {
 			<ContextChip
 				idTag={community.idTag}
 				profilePic={community.profilePic}
+				type="community"
 				pending={community.isPending}
 				unread={!!unreadCounts[community.idTag]}
 				name={community.name}
@@ -238,6 +245,7 @@ export function ContextBar() {
 								<ContextChip
 									idTag={previewCommunity.idTag}
 									profilePic={previewCommunity.profilePic}
+									type="community"
 									name={previewCommunity.name}
 									hat={previewWorn?.hat}
 									preview

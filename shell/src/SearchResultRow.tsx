@@ -70,7 +70,12 @@ export const SearchResultRow = React.forwardRef<HTMLLIElement, SearchResultRowPr
 		// without growing, and the dropdown scrolls anyway.
 		let icon: React.ReactNode
 		if (isProfile) {
-			icon = <ProfilePicture profile={{ profilePic: hit.profilePic }} srcTag={hit.objId} />
+			icon = (
+				<ProfilePicture
+					profile={{ profilePic: hit.profilePic, type: hit.profileType }}
+					srcTag={hit.objId}
+				/>
+			)
 		} else if (hit.kind === 'action') {
 			icon = <IcPost width={24} height={24} />
 		} else {

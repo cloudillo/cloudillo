@@ -264,6 +264,7 @@ export function Menu({
 					onToggle={() => sidebar.toggle()}
 					idTag={contextDisplay?.idTag ?? auth.idTag}
 					profilePic={contextDisplay?.profilePic ?? auth.profilePic}
+					type={activeContext?.type}
 					name={contextDisplay?.name ?? auth.name ?? auth.idTag}
 					aria-label={t('Switch community')}
 				/>

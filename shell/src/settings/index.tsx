@@ -159,7 +159,10 @@ export function Settings({ title, children }: SettingsProps) {
 						leading={
 							community && (
 								<ProfilePicture
-									profile={{ profilePic: community.profilePic }}
+									profile={{
+										profilePic: community.profilePic,
+										type: 'community'
+									}}
 									srcTag={community.idTag}
 									size="sm"
 								/>

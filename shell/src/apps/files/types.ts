@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ApiClient, FileVisibility } from '@cloudillo/core'
+import type { Profile } from '@cloudillo/types'
 
 export interface FileUserData {
 	accessedAt?: string
@@ -26,12 +27,14 @@ export interface File {
 		idTag: string
 		name?: string
 		profilePic?: string
+		type?: Profile['type']
 	}
 	/** Where the canonical copy lives. Absent ⇒ the row originates on the serving node. */
 	upstream?: {
 		idTag: string
 		name?: string
 		profilePic?: string
+		type?: Profile['type']
 	}
 	fileType?: string
 	/** Room the file was posted in (`name` or `@tenant~name`); absent = open floor. */

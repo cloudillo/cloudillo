@@ -743,7 +743,7 @@ export const tFileView = T.struct({
 			idTag: T.string,
 			name: T.optional(T.string),
 			profilePic: T.optional(T.string),
-			type: T.optional(T.string)
+			type: T.optional(T.literal('person', 'community').catch('unknown'))
 		})
 	),
 	/** Where the canonical copy lives. Absent ⇒ the row originates on the serving node. The only
@@ -753,7 +753,7 @@ export const tFileView = T.struct({
 			idTag: T.string,
 			name: T.optional(T.string),
 			profilePic: T.optional(T.string),
-			type: T.optional(T.string)
+			type: T.optional(T.literal('person', 'community').catch('unknown'))
 		})
 	),
 	// 'admin' = write, plus share management. The file owner, a community leader and an explicit

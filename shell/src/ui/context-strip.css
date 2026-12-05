@@ -136,12 +136,12 @@
 /* Icon-only personal tile: the pill tint alone does not read as active. `outline`
    rather than `box-shadow`: it must not fight the chip's own `:focus-visible` shadow.
    On the `.c-avatar` itself so both follow its squircle radius. */
-.c-ctx-chip.active .c-ctx-chip-avatar .c-avatar {
+.c-ctx-chip.active .c-ctx-chip-avatar .c-avatar:not(.c-hat-badge) {
 	outline: 2px solid var(--col-primary);
 	outline-offset: 1px;
 }
 
-.c-ctx-chip.preview .c-ctx-chip-avatar .c-avatar {
+.c-ctx-chip.preview .c-ctx-chip-avatar .c-avatar:not(.c-hat-badge) {
 	border: 2px dashed var(--col-on-container);
 }
 
@@ -150,27 +150,13 @@
 	width: 2.25rem;
 	height: 2.25rem;
 
-	> :first-child {
+	> .c-profile-card:first-child {
 		width: 100%;
 		height: 100%;
 	}
 
 	/* ProfilePicture defaults to `md` (2.5rem), which spills out of the box.
 	   Sized directly: `--avatar-size` here would tie with `.c-avatar.md`. */
-	.c-avatar {
-		width: 100%;
-		height: 100%;
-	}
-}
-
-/* The worn hat: a ringed mini avatar on the context's corner. */
-.c-ctx-chip-avatar .c-ctx-chip-hat {
-	position: absolute;
-	inset-block-end: -0.125rem;
-	inset-inline-end: -0.125rem;
-	width: 1rem;
-	height: 1rem;
-
 	.c-avatar {
 		width: 100%;
 		height: 100%;

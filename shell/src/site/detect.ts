@@ -17,7 +17,7 @@
  */
 
 import { tAnyValue } from '@cloudillo/core'
-import { normalizeSiteNav, type SiteNavItem } from '@cloudillo/types'
+import { normalizeSiteNav, type Profile, type SiteNavItem } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
 
 /**
@@ -78,7 +78,7 @@ export type SiteSeedNavEntry = SiteNavItem
  * `tSiteBootSeed` below.
  */
 export interface SiteBootSeed {
-	owner: { idTag: string; name: string; profilePic?: string }
+	owner: { idTag: string; name: string; profilePic?: string; type?: Profile['type'] }
 	/** `docFileId` is the Notillo document behind the mount serving this page. */
 	site: { host: string; mountPath: string; docFileId: string }
 	nav: SiteSeedNavEntry[]
@@ -96,7 +96,9 @@ const tSiteBootSeed = T.struct({
 		idTag: T.string,
 		name: T.optional(T.string),
 		// `null` on the wire when the owner has no picture.
-		profilePic: T.optional(T.nullable(T.string))
+		profilePic: T.optional(T.nullable(T.string)),
+		// `"person" | "community"`; optional so an older server's seed still decodes.
+		type: T.optional(T.literal('person', 'community').catch('unknown'))
 	}),
 	site: T.struct({
 		host: T.optional(T.string),
@@ -157,7 +159,8 @@ function readSiteSeed(): SiteBootSeed | null {
 			owner: {
 				idTag: owner.idTag,
 				name: owner.name ?? owner.idTag,
-				profilePic: owner.profilePic ?? undefined
+				profilePic: owner.profilePic ?? undefined,
+				type: owner.type
 			},
 			site: {
 				host: site.host ?? window.location.host,

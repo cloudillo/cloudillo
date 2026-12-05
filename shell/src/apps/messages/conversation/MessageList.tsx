@@ -209,6 +209,7 @@ export function MessageList({
 										action={g.action}
 										local={local}
 										showSender={isGroup && g.showSender && !local}
+										gutter={isGroup && !local}
 										showTimestamp={grouped[i + 1]?.showSender ?? true}
 										highlighted={highlightId === g.action.id}
 										replyTarget={

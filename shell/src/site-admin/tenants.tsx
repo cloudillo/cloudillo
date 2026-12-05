@@ -141,7 +141,7 @@ function TenantRow({
 				<HBox gap={2} align="center">
 					<ProfilePicture
 						size="sm"
-						profile={{ profilePic: tenant.profilePic }}
+						profile={{ profilePic: tenant.profilePic, type: tenant.type }}
 						srcTag={tenant.idTag}
 					/>
 					<Link href={siteAdminPath(['tenants', tenant.idTag])}>

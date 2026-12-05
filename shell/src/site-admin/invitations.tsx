@@ -289,7 +289,7 @@ function CommunityTile({
 			leading={
 				<ProfilePicture
 					size="sm"
-					profile={{ profilePic: community.profilePic }}
+					profile={{ profilePic: community.profilePic, type: 'community' }}
 					srcTag={community.idTag}
 				/>
 			}

@@ -184,7 +184,7 @@ export function TenantDetail() {
 				<HBox gap={3} align="center">
 					<ProfilePicture
 						size="sm"
-						profile={{ profilePic: tenant?.profilePic }}
+						profile={{ profilePic: tenant?.profilePic, type: tenant?.type }}
 						srcTag={idTag}
 					/>
 					<Text as="div" className="flex-fill">

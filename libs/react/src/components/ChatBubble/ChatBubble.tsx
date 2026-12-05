@@ -12,13 +12,22 @@ export interface ChatBubbleProps extends React.HTMLAttributes<HTMLDivElement> {
 	side: 'start' | 'end'
 	/** Defaults to `primary` on `end`, `secondary` on `start` */
 	color?: ColorVariant
+	/** Reserve a leading column (2rem) beside the bubble, e.g. for the sender avatar. */
+	gutter?: boolean
+	/** Content of the leading column; ignored without `gutter`. */
+	leading?: React.ReactNode
 }
 
 /** A chat message bubble. Ref and rest props land on the outer, aligned element. */
 export const ChatBubble = createComponent<HTMLDivElement, ChatBubbleProps>(
 	'ChatBubble',
-	({ side, color, className, children, ...props }, ref) => (
-		<div ref={ref} className={mergeClasses('c-chat-bubble', side, className)} {...props}>
+	({ side, color, gutter, leading, className, children, ...props }, ref) => (
+		<div
+			ref={ref}
+			className={mergeClasses('c-chat-bubble', side, gutter && 'has-gutter', className)}
+			{...props}
+		>
+			{gutter && <div className="c-chat-bubble-gutter">{leading}</div>}
 			<Panel
 				color={color ?? (side === 'end' ? 'primary' : 'secondary')}
 				padding={2}

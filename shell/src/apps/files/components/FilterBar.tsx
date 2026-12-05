@@ -30,7 +30,7 @@ import { useAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IcBrowse, IcFilesApp, IcRecent, IcRoom, IcStar, IcUnstar } from '../../../icons.js'
+import { IcRecent, IcStar, IcUnstar } from '../../../icons.js'
 import { displayModeAtom, type FilesSortField, sortAtom } from '../atoms.js'
 import {
 	countActiveFilters,
@@ -117,17 +117,16 @@ function SheetGroup({ label, children }: { label: string; children: React.ReactN
 }
 
 /**
- * The Files filter bar: scope chip, Recent/Starred, Type, Access, pinned extras + `⋯`,
+ * The Files filter bar: Recent/Starred, Type, Access, pinned extras + `⋯`,
  * Tags, Clear; then Sort and List/Grid at the end of the row, wrapping together to a right-aligned
  * second row when they don't fit (on phones they always have their own row). All filter state is
  * in the URL (`useFilesFilters`). Below ~720px of content width the bar collapses to
- * `[scope] [Filters · n] [Tags]`, the rest moving into a Filters sheet, plus a scrolling row of
+ * `[Filters · n] [Tags]`, the rest moving into a Filters sheet, plus a scrolling row of
  * the active filters.
  */
 export function FilterBar({ roomName, folderName }: { roomName: string; folderName?: string }) {
 	const { t } = useTranslation()
-	const { filters, effectiveScope, activeCount, setFilter, setScope, clearAll } =
-		useFilesFilters()
+	const { filters, effectiveScope, activeCount, setFilter, clearAll } = useFilesFilters()
 	const [sort, setSort] = useAtom(sortAtom)
 	const [displayMode, setDisplayMode] = useAtom(displayModeAtom)
 	const isMobile = useIsMobile()
@@ -149,12 +148,6 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 				: t('Back to {{place}}', { place: folderName ?? roomName })
 		)
 	}, [effectiveScope, filters.scope, roomName, folderName, t])
-	// A finder widened the derived scope past the current folder: kept emphasized while it lasts
-	const widened = !filters.scope && effectiveScope === 'room'
-	const onlyLabel = folderName
-		? t('Only {{place}}', { place: folderName })
-		: t('Only top level of {{place}}', { place: roomName })
-	const allLabel = t('All of {{place}}', { place: roomName })
 	const canClear = activeCount > 0 || !!filters.scope
 
 	const types = typeLabels(t)
@@ -176,51 +169,6 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 		evt.preventDefault()
 		setFilter({ access: nextAccess(value) })
 	}
-
-	const scopeMenu = (
-		<>
-			{effectiveScope === 'all' ? (
-				<Tag
-					color="primary"
-					icon={<IcFilesApp />}
-					onRemove={() => setFilter({ scope: null })}
-				>
-					{t('All rooms')}
-				</Tag>
-			) : (
-				<Menu
-					trigger={
-						<Tag
-							caret
-							icon={effectiveScope === 'folder' ? <IcBrowse /> : <IcRoom />}
-							color={filters.scope ? 'primary' : widened ? 'accent' : undefined}
-						>
-							{effectiveScope === 'folder' ? (folderName ?? roomName) : allLabel}
-						</Tag>
-					}
-				>
-					<MenuItem
-						icon={<IcBrowse />}
-						label={onlyLabel}
-						selected={effectiveScope === 'folder'}
-						onClick={() => setScope('folder')}
-					/>
-					<MenuItem
-						icon={<IcRoom />}
-						label={allLabel}
-						selected={effectiveScope === 'room'}
-						onClick={() => setScope('room')}
-					/>
-				</Menu>
-			)}
-			{widened && (
-				<Tag icon={<IcBrowse />} onClick={() => setScope('folder')}>
-					{onlyLabel}
-				</Tag>
-			)}
-			<VisuallyHidden aria-live="polite">{announce}</VisuallyHidden>
-		</>
-	)
 
 	const finderToggles = (
 		<>
@@ -410,7 +358,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 					autoHide={isMobile}
 					aria-label={t('Filters')}
 				>
-					{scopeMenu}
+					<VisuallyHidden aria-live="polite">{announce}</VisuallyHidden>
 					{narrow ? (
 						<>
 							<Tag
@@ -426,7 +374,6 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 						</>
 					) : (
 						<>
-							<ToolbarDivider />
 							{finderToggles}
 							<Menu
 								trigger={

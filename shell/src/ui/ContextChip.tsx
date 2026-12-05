@@ -6,36 +6,40 @@
  * community sheet's pinned row (`orientation="vertical"` tile) and the finder cards
  * (`ContextAvatar` alone).
  *
- * Contexts are rounded squares; the account-menu avatar stays a circle and shares no class
- * with these — shape is what tells "a context" from "me, the signed-in user". State is never
- * carried by shape alone: the active chip also gets a filled pill and `aria-current`.
+ * The avatar shape follows `ProfilePicture`'s rule (pass `type`). State is never carried by
+ * shape alone: the active chip also gets a filled pill and `aria-current`.
  */
 
 import { Badge, BadgeAnchor, mergeClasses, ProfilePicture, Tag } from '@cloudillo/react'
+import type { Profile } from '@cloudillo/types'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import './context-strip.css'
 import type { ContextColor } from '../context/context-colors.js'
+import type { ContextType } from '../context/types.js'
 import { IcPending } from '../icons.js'
 
 export interface ContextAvatarProps {
 	idTag: string
 	profilePic?: string
+	/** Profile type (`'community'` draws a squircle; anything else a circle) */
+	type?: Profile['type'] | ContextType
 	/** DNS propagation still running: a clock instead of the unread badge */
 	pending?: boolean
 	unread?: boolean
 	/** Unread count; shown instead of the dot */
 	count?: number
-	/** Worn hat (the context is entered via this community): ringed mini avatar */
+	/** Worn hat (the context is entered via this community): hat badge on the avatar */
 	hat?: { idTag: string; profilePic?: string }
 	className?: string
 }
 
-/** A context's squircle avatar with its pending clock or unread badge. */
+/** A context's avatar (shape by `type`) with its pending clock or unread badge. */
 export function ContextAvatar({
 	idTag,
 	profilePic,
+	type,
 	pending,
 	unread,
 	count,
@@ -52,19 +56,14 @@ export function ContextAvatar({
 	) : undefined
 	return (
 		<BadgeAnchor className={mergeClasses('c-ctx-chip-avatar', className)} badge={badge}>
-			<ProfilePicture profile={{ profilePic }} srcTag={idTag} shape="squircle" />
+			<ProfilePicture
+				profile={{ profilePic, type: type === 'community' ? 'community' : undefined }}
+				srcTag={idTag}
+				hat={hat && { ...hat, srcTag: hat.idTag }}
+			/>
 			{pending && (
 				<span className="c-ctx-chip-pending" title={t('Setting up...')}>
 					<IcPending />
-				</span>
-			)}
-			{hat && (
-				<span className="c-ctx-chip-hat c-hat-ring">
-					<ProfilePicture
-						profile={{ profilePic: hat.profilePic }}
-						srcTag={hat.idTag}
-						size="xs"
-					/>
 				</span>
 			)}
 		</BadgeAnchor>
@@ -90,6 +89,7 @@ export interface ContextChipProps
 export function ContextChip({
 	idTag,
 	profilePic,
+	type,
 	pending,
 	unread,
 	count,
@@ -117,6 +117,7 @@ export function ContextChip({
 				<ContextAvatar
 					idTag={idTag}
 					profilePic={profilePic}
+					type={type}
 					pending={pending}
 					unread={unread}
 					count={count}

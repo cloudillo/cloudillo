@@ -5,6 +5,7 @@ import { delay } from '@cloudillo/core'
 import * as React from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 
+import { IcDropdown } from '../../icons.js'
 import { composeTriggerProps, mergeRefs, useTooltip } from '../Tooltip/Tooltip.js'
 import type { ColorVariant, Size } from '../types.js'
 import { createComponent, isCrossOrigin, isInternal, mergeClasses } from '../utils.js'
@@ -52,6 +53,8 @@ interface ButtonBaseProps extends React.ButtonHTMLAttributes<HTMLButtonElement> 
 	 * The press animation still plays; only the callback timing changes.
 	 */
 	immediate?: boolean
+	/** Trailing dropdown caret, for a Menu trigger; ignored with iconOnly (pass the caret as the icon) */
+	caret?: boolean
 }
 
 /** Button with visible content (optionally with a leading icon). */
@@ -99,6 +102,7 @@ export const Button = createComponent<HTMLButtonElement, ButtonProps>(
 			disabled,
 			disabledReason,
 			immediate,
+			caret,
 			icon,
 			children,
 			...props
@@ -180,18 +184,27 @@ export const Button = createComponent<HTMLButtonElement, ButtonProps>(
 			'aria-disabled': reason || (href && disabled) ? true : props['aria-disabled']
 		}
 
+		const label =
+			caret && !iconOnly ? (
+				<>
+					{children}
+					<IcDropdown />
+				</>
+			) : (
+				children
+			)
 		const content = loading ? (
 			<>
 				<span className="c-button-content">
 					{icon}
-					{children}
+					{label}
 				</span>
 				<span className="c-button-spinner" aria-hidden="true" />
 			</>
 		) : (
 			<>
 				{icon}
-				{children}
+				{label}
 			</>
 		)
 

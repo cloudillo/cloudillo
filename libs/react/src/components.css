@@ -2820,6 +2820,53 @@ body.dark .c-id-color {
 }
 
 /* ==========================================================================
+   SplitButton — a primary action joined with a menu caret
+
+   One pill: shared outer radius, square inner corners, a seam in the current text
+   colour so it shows on filled, soft and ghost alike. Logical properties mirror in RTL.
+   ========================================================================== */
+
+.c-split-button {
+	display: inline-flex;
+	align-items: stretch;
+	align-self: start;
+}
+
+.c-split-button > .c-button:first-child {
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+}
+
+.c-split-button > .c-button:last-child {
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
+	border-inline-start: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+	min-inline-size: 2rem;
+	padding-inline: var(--space-1);
+	aspect-ratio: auto;
+}
+
+/* Keep the focus ring above the sibling half */
+.c-split-button > .c-button:focus-visible {
+	position: relative;
+	z-index: 1;
+}
+
+.c-split-button > .c-button:last-child > svg {
+	transition: rotate 150ms ease;
+}
+
+.c-split-button > .c-button:last-child[aria-expanded='true'] > svg {
+	rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.c-split-button > .c-button:last-child > svg {
+		transition: none;
+	}
+}
+
+/* ==========================================================================
    Segmented — a settings control, not a tab bar
 
    The visual difference from `.c-tab` carries the semantic one: a recessed track

@@ -8,7 +8,6 @@ import {
 	HBox,
 	IcAdd,
 	IcDelete,
-	IcDropdown,
 	IcLink,
 	IcMoveDown,
 	IcMoveUp,
@@ -737,9 +736,9 @@ export function SiteNavPanel({
 								disabled={
 									!isLeader || saving || !!picker || items.length >= MAX_NAV_ITEMS
 								}
+								caret
 							>
 								{t('Add item')}
-								<IcDropdown />
 							</Button>
 						)}
 						<Button

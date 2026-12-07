@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 
 import { canAdminContext, useActiveCommunity, useApiContext } from '../context/index.js'
 import { coerceSettingValue } from '../utils.js'
+import { DefaultRelationField } from './default-relation-field.js'
 import { TabConfigEditor } from './profile-tabs.js'
 
 /**
@@ -267,6 +268,13 @@ export function CommunityGeneralSettings() {
 						description={t(
 							'Allow users to follow this community without becoming members.'
 						)}
+					/>
+
+					<DefaultRelationField
+						settings={settings}
+						onChange={onSettingChange}
+						connectLabel={t('Join')}
+						hint={t('Which option visitors see first on the community profile.')}
 					/>
 				</VBox>
 			</Panel>

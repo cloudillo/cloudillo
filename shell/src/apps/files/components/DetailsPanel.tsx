@@ -10,7 +10,6 @@ import {
 	FileTypeIcon,
 	HBox,
 	Heading,
-	IcDropdown,
 	IcEdit,
 	IcMore,
 	IconText,
@@ -222,9 +221,8 @@ export function DetailsPanel({
 				canManage && !isCrossOwner && fileOps.setVisibility ? (
 					<Menu
 						trigger={
-							<Button variant="soft" icon={<VisibilityIcon />}>
+							<Button variant="soft" icon={<VisibilityIcon />} caret>
 								{getVisibilityLabel(t, file.visibility ?? 'direct')}
-								<IcDropdown />
 							</Button>
 						}
 					>

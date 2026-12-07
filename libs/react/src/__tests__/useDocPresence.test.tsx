@@ -40,10 +40,6 @@ let getBatchImpl: (idTags: string[]) => Promise<NodeProfile[]> = answerFromNode
  * parts of it, and a re-export of a name the mock does not define fails to link.
  */
 jest.unstable_mockModule('@cloudillo/core', async () => {
-	const { getCrdtUrl, getFileUrl } = await import('../../../core/lib/urls.js')
-	const { idHue } = await import('../../../core/lib/utils.js')
-	const fileUtils = await import('../../../core/lib/file-utils.js')
-	const presence = await import('../../../core/lib/presence.js')
 	// Bare, no `@`: the sigil is a route/display shorthand the shell strips before the tag
 	// reaches the bus (`ctx.tsx`); with the `@`, `getFileUrl` refuses the tag as not DNS-shaped.
 	const bus = {
@@ -52,14 +48,9 @@ jest.unstable_mockModule('@cloudillo/core', async () => {
 		accessToken: undefined
 	}
 	return {
-		...presence,
-		...fileUtils,
-		getCrdtUrl,
-		getFileUrl,
-		idHue,
+		...(await (await import('./helpers.js')).coreSubmodules()),
 		// Imported by `@cloudillo/crdt`'s export utils, which `presence.tsx` pulls in.
 		docBaseName: () => undefined,
-		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges,
 		getAppBus: () => bus,
 		createApiClient: () => ({
 			profiles: {

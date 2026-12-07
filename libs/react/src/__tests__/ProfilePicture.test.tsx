@@ -10,17 +10,8 @@ import * as React from 'react'
 
 /** Stand in for `@cloudillo/core`, built from its submodules (see `community-badge.test.tsx`). */
 jest.unstable_mockModule('@cloudillo/core', async () => {
-	const urls = await import('../../../core/lib/urls.js')
-	const utils = await import('../../../core/lib/utils.js')
-	const apiRegistry = await import('../../../core/lib/api-registry.js')
-	const fileUtils = await import('../../../core/lib/file-utils.js')
-	const presence = await import('../../../core/lib/presence.js')
 	return {
-		...urls,
-		...utils,
-		...apiRegistry,
-		...fileUtils,
-		...presence,
+		...(await (await import('./helpers.js')).coreSubmodules()),
 		docBaseName: () => undefined,
 		getAppBus: () => ({ idTag: 'node.example', ownerTag: undefined, accessToken: undefined }),
 		createApiClient: () => ({ profiles: { getBatch: async () => [] } })

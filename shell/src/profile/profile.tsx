@@ -22,17 +22,17 @@ import {
 	FileButton,
 	friendlyError,
 	HBox,
-	Heading,
 	IcAdd,
 	IcCamera,
 	IcCancel,
 	IcConfirm,
 	IcCopy,
-	IcDropdown,
 	IcEdit,
-	IcFollowers,
+	IcHide,
 	IcLink,
 	IcMore,
+	Icon,
+	IcSettings,
 	IdentityTag,
 	Image,
 	Input,
@@ -48,11 +48,12 @@ import {
 	Panel,
 	ProfilePicture,
 	SearchInput,
-	shapeForType,
 	Skeleton,
 	SkeletonText,
+	shapeForType,
 	Tab,
 	Tabs,
+	Tag,
 	Text,
 	Tooltip,
 	useApi,
@@ -66,7 +67,8 @@ import {
 	type BadgeSlot,
 	type CommunityRole,
 	type NewAction,
-	ROLE_LEVELS
+	ROLE_LEVELS,
+	roleLevel
 } from '@cloudillo/types'
 import type { TFunction } from 'i18next'
 import { useAtom, useSetAtom } from 'jotai'
@@ -88,6 +90,7 @@ import { CommunityMap } from '../communities/CommunityMap.js'
 import {
 	activeContextAtom,
 	communitiesAtom,
+	fromCommunity,
 	fromPerson,
 	partnerRequestsVersionAtom,
 	useApiContext,
@@ -98,16 +101,16 @@ import {
 	usePendingConnRequests,
 	useProfileTrust
 } from '../context/index.js'
-import { IcBlock, IcConnect, IcFollow, IcMessage, IcMutual, IcRemovePerson } from '../icons.js'
+import { IcBlock, IcMute, IcRemovePerson, IcUnmute } from '../icons.js'
 import { ImageUpload } from '../image.js'
 import { usePorch } from '../lib/porch.js'
 import { buildRef } from '../refs.js'
 import type { CtxBase } from '../routes.js'
-import { ctxBase, messagesPath, profilePath, roomsPath } from '../routes.js'
-import { PartnershipChip, ProposePartnershipButton } from '../communities/partners.js'
+import { ctxBase, profilePath, roomsPath, settingsPath } from '../routes.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
 import { formatUnixTime } from '../utils.js'
 import { useWsBus } from '../ws-bus.js'
+import { AsCommunityMenu } from './AsCommunityMenu.js'
 import { AwardBadgeDialog } from './AwardBadgeDialog.js'
 import { ProfileAbout } from './about/ProfileAbout.js'
 import { getEffectiveTabs, parseTabConfig, type TabEntry } from './about/types.js'
@@ -120,7 +123,7 @@ import {
 	useVerifiedBadges
 } from './badges.js'
 import { CreateCommunity } from './community.js'
-import { InvitationsList } from './community-invitations.js'
+import { InvitationsList, listCommunityInvites } from './community-invitations.js'
 import { PendingRequestsList } from './community-requests.js'
 import {
 	CommunityListPage,
@@ -130,9 +133,20 @@ import {
 } from './identities.js'
 import { InviteMembersDialog } from './invite-members-dialog.js'
 import { ProfileHero } from './ProfileHero.js'
-import { PartnerCommunities } from './partner-communities.js'
+import { countPartnerCommunities, PartnersTab } from './partner-communities.js'
 import { PeopleHeader } from './people-header.js'
-import { describeRelationship, type LocalProfile } from './relationship.js'
+import {
+	type ProfileCmd,
+	type ProfileConnectionCmds,
+	RelationshipControl
+} from './RelationshipControl.js'
+import {
+	describeRelationship,
+	type LocalProfile,
+	type ProfileRelationSettings,
+	type RelationOptions,
+	relationOptions
+} from './relationship.js'
 import { roleLabels } from './role-labels.js'
 import { TrustBanner } from './TrustBanner.js'
 import { TrustChip } from './TrustChip.js'
@@ -173,186 +187,10 @@ interface FullProfile {
 	profilePic?: string
 	coverPic?: string
 	extra?: Record<string, string>
-	settings?: {
-		connectionMode?: 'M' | 'A' | 'I'
-		allowFollowers?: boolean
-	}
+	settings?: ProfileRelationSettings
 	partners?: unknown
 	/** Raw JWS tokens of the badges the owner shows, in owner order; read with `decodeBadgeTokens` */
 	badges?: unknown
-}
-
-type ProfileCmd = 'follow' | 'unfollow' | 'connect' | 'disconnect' | 'block' | 'unblock'
-
-interface ProfileConnectionCmds {
-	onFollow: () => void
-	onUnfollow: () => void
-	onConnect: () => void
-	onDisconnect: () => void
-	onBlock: () => void
-	onUnblock: () => void
-	/** The relationship command in flight, if any; its button shows busy, the rest disable. */
-	busy?: ProfileCmd
-}
-
-// My own relation as a read-only "You: …" Badge next to the name (a community's
-// partnership state is `PartnershipChip`). Its actions live in the Follow button and the ⋯ menu.
-function RelationshipBadge({
-	localProfile,
-	profileType
-}: {
-	localProfile?: LocalProfile
-	profileType?: 'person' | 'community'
-}) {
-	const { t } = useTranslation()
-	if (!localProfile) return null
-
-	const rel = describeRelationship({ ...localProfile, type: profileType })
-	const [label, icon, color] =
-		rel.primary === 'blocked'
-			? [t('Blocked'), <IcBlock key="i" />, 'error' as const]
-			: rel.primary === 'pending'
-				? [t('Request sent'), <IcConnect key="i" />, 'secondary' as const]
-				: rel.connected
-					? [
-							profileType === 'community' ? t('Member') : t('Connected'),
-							<IcConnect key="i" />,
-							'secondary' as const
-						]
-					: rel.mutual
-						? [t('Mutual'), <IcMutual key="i" />, 'secondary' as const]
-						: rel.followsYou
-							? [t('Follows you'), <IcFollowers key="i" />, 'secondary' as const]
-							: []
-	if (!label) return null
-	return (
-		<Badge color={color} icon={icon}>
-			{t('You: {{relation}}', { relation: label })}
-		</Badge>
-	)
-}
-
-// The primary relationship CTA: Connect (person) / Join (community) while there is
-// no link and no pending request. Disconnect / Leave / Cancel request live in the ⋯ menu.
-function ProfileConnectButton({
-	localProfile,
-	profileType,
-	cmds
-}: {
-	localProfile?: LocalProfile
-	profileType?: 'person' | 'community'
-	cmds: ProfileConnectionCmds
-}) {
-	const { t } = useTranslation()
-	if (!localProfile) return null
-
-	const rel = describeRelationship({ ...localProfile, type: profileType })
-	if (rel.primary === 'blocked' || rel.primary === 'pending' || rel.connected) return null
-
-	return (
-		<Button
-			color="primary"
-			icon={<IcConnect />}
-			loading={cmds.busy === 'connect'}
-			disabled={!!cmds.busy}
-			onClick={cmds.onConnect}
-		>
-			{profileType === 'community' ? t('Join') : t('Connect')}
-		</Button>
-	)
-}
-
-// Follow (or Follow back) while not following, a quiet Following button
-// (click to unfollow) once followed. Nothing when blocked; Unblock lives in the ⋯ menu.
-function ProfileFollowButton({
-	localProfile,
-	profileType,
-	cmds
-}: {
-	localProfile?: LocalProfile
-	profileType?: 'person' | 'community'
-	cmds: ProfileConnectionCmds
-}) {
-	const { t } = useTranslation()
-	const dialog = useDialog()
-	if (!localProfile) return null
-
-	const rel = describeRelationship({ ...localProfile, type: profileType })
-	if (rel.primary === 'blocked') return null
-
-	async function onUnfollow() {
-		if (
-			await dialog.confirm(t('Are you sure?'), t('Unfollow this person?'), {
-				color: 'error',
-				confirmLabel: t('Unfollow')
-			})
-		)
-			cmds.onUnfollow()
-	}
-
-	return rel.following ? (
-		<Button
-			icon={<IcFollowers />}
-			loading={cmds.busy === 'unfollow'}
-			disabled={!!cmds.busy}
-			onClick={onUnfollow}
-		>
-			{t('Following')}
-		</Button>
-	) : (
-		<Button
-			icon={<IcFollow />}
-			loading={cmds.busy === 'follow'}
-			disabled={!!cmds.busy}
-			onClick={cmds.onFollow}
-		>
-			{rel.followsYou ? t('Follow back') : t('Follow')}
-		</Button>
-	)
-}
-
-// Connection/membership actions for the ⋯ menu: cancel, break, or unblock —
-// whichever applies. Establishing is the visible `ProfileConnectButton`.
-function relationshipMenuItems(
-	t: TFunction,
-	localProfile: LocalProfile | undefined,
-	profileType: 'person' | 'community' | undefined,
-	cmds: ProfileConnectionCmds
-) {
-	if (!localProfile) return null
-	const isCommunity = profileType === 'community'
-	const rel = describeRelationship({ ...localProfile, type: profileType })
-
-	const disabled = !!cmds.busy
-
-	if (rel.primary === 'blocked')
-		return (
-			<MenuItem
-				icon={<IcBlock />}
-				label={t('Unblock')}
-				disabled={disabled}
-				onClick={cmds.onUnblock}
-			/>
-		)
-	if (rel.primary === 'pending')
-		return (
-			<MenuItem
-				icon={<IcConnect />}
-				label={t('Cancel request')}
-				disabled={disabled}
-				onClick={cmds.onDisconnect}
-			/>
-		)
-	if (rel.connected)
-		return (
-			<MenuItem
-				icon={<IcConnect />}
-				label={isCommunity ? t('Leave') : t('Disconnect')}
-				disabled={disabled}
-				onClick={cmds.onDisconnect}
-			/>
-		)
-	return null
 }
 
 // ============================================================================
@@ -364,7 +202,8 @@ const getTabLabels = (t: TFunction): Record<string, string> => ({
 	about: t('About'),
 	connections: t('Connections'),
 	gallery: t('Gallery'),
-	files: t('Files')
+	files: t('Files'),
+	partners: t('Partners')
 })
 
 const TAB_ROUTES: Record<string, string> = {
@@ -372,7 +211,8 @@ const TAB_ROUTES: Record<string, string> = {
 	about: 'about',
 	connections: 'connections',
 	gallery: 'gallery',
-	files: 'files'
+	files: 'files',
+	partners: 'partners'
 }
 
 function ProfileTabs({
@@ -380,19 +220,43 @@ function ProfileTabs({
 	base,
 	own,
 	isCommunity,
+	userLevel,
 	roomCount
 }: {
 	profile: FullProfile
 	base: CtxBase
 	own: boolean
 	isCommunity: boolean
+	/** `ROLE_LEVELS` of the viewer's role in the viewed community; 0 outside one */
+	userLevel: number
 	roomCount?: number
 }) {
 	const { t } = useTranslation()
 	const [auth] = useAuth()
 	const tabLabels = React.useMemo(() => getTabLabels(t), [t])
 	const tabConfig = parseTabConfig(profile.extra)
-	const tabs: TabEntry[] = getEffectiveTabs(tabConfig)
+	const tabs: TabEntry[] = getEffectiveTabs(tabConfig, isCommunity)
+	// Managers always see the tab they manage, even when visitors don't
+	const managesMembers = userLevel >= ROLE_LEVELS.moderator
+	const managesPartners = userLevel >= ROLE_LEVELS.leader
+	const memberRequests = usePendingConnRequests(
+		managesMembers ? profile.idTag : undefined,
+		fromPerson
+	)
+	const partnerRequests = usePendingConnRequests(
+		managesPartners ? profile.idTag : undefined,
+		fromCommunity
+	)
+	const hasPartners = React.useMemo(
+		() => countPartnerCommunities(profile.partners) > 0,
+		[profile.partners]
+	)
+	const manages = (id: string) =>
+		(id === 'connections' && managesMembers) || (id === 'partners' && managesPartners)
+	const counts: Record<string, number> = {
+		connections: memberRequests,
+		partners: partnerRequests
+	}
 	const pathname = useLocation().pathname.replace(/\/$/, '')
 	// The own profile is reachable as both `/me` and `/<idTag>`: link within the one in use,
 	// or no tab ever matches the URL
@@ -407,7 +271,11 @@ function ProfileTabs({
 	const tabBar = (
 		<Tabs className="flex-fill">
 			{tabs
-				.filter((tab) => tab.visible)
+				.filter(
+					(tab) =>
+						manages(tab.id) ||
+						(tab.visible && (tab.id !== 'partners' || (!!auth && hasPartners)))
+				)
 				.map((tab) => {
 					const route = TAB_ROUTES[tab.id]
 					if (!route) return null
@@ -426,6 +294,14 @@ function ProfileTabs({
 							key={tab.id}
 							href={`${basePath}/${route}`}
 							active={tab.id === 'about' && atIndex ? true : undefined}
+							count={(manages(tab.id) && counts[tab.id]) || undefined}
+							icon={
+								tab.visible ? undefined : (
+									<Tooltip content={t('Hidden from visitors')}>
+										<Icon as={IcHide} label={t('Hidden from visitors')} />
+									</Tooltip>
+								)
+							}
 						>
 							{label}
 						</Tab>
@@ -451,6 +327,12 @@ interface ProfilePageProps {
 	setProfileStatus?: React.Dispatch<React.SetStateAction<string | undefined>>
 	updateProfile?: (patch: ProfilePatch) => Promise<void>
 	profileCmds: ProfileConnectionCmds
+	/** What the owner's published settings allow (`relationOptions(profile.settings)`). */
+	relationOpts: RelationOptions
+	/** An incoming CONN request from the viewed person, awaiting my confirmation. */
+	incomingRequest?: { actionId: string }
+	/** My pending invitation (INVT) to the viewed community. */
+	pendingInvite?: { actionId: string }
 	children: React.ReactNode
 	/** User's roles in the viewed community (for non-context-switched viewing) */
 	communityRoles?: string[]
@@ -509,6 +391,9 @@ export function ProfilePage({
 	localProfile,
 	updateProfile,
 	profileCmds,
+	relationOpts,
+	incomingRequest,
+	pendingInvite,
 	children,
 	communityRoles = [],
 	getTokenFor,
@@ -560,6 +445,9 @@ export function ProfilePage({
 		? getHighestRole(activeContext?.roles)
 		: getHighestRole(communityRoles)
 	const canAccessSettings = own || (isCommunity && userRole === 'leader')
+	// ⚙ Settings: own profile, or moderator+ of the viewed community (same role source).
+	const userLevel = isCommunity && userRole ? ROLE_LEVELS[userRole] : 0
+	const canOpenSettings = own || userLevel >= ROLE_LEVELS.moderator
 
 	function onCancel() {
 		setProfileUpload(undefined)
@@ -812,26 +700,19 @@ export function ProfilePage({
 		}
 	}
 
-	const rel = localProfile
-		? describeRelationship({ ...localProfile, type: profile.type })
-		: undefined
-	const canBlock = !own && !!auth && !!localProfile && rel?.primary !== 'blocked'
+	const rel = localProfile ? describeRelationship(localProfile) : undefined
+	// Mute / Block and their undo: logged in, not own; the ⋯ item flips with the state.
+	const canBlock = !own && !!auth && !!localProfile
+	const canMute = canBlock && !rel?.blocked
 	const canEditImages = canAccessSettings && editMode
 
 	return (
 		<Fcd.Container className="g-1">
 			<Fcd.Filter collapsed />
 			<Fcd.Content>
-				{!own && auth && (
-					<>
-						{/* Only one of the two renders: the banner while no trust decision exists,
-						    the chip once one does. */}
-						<TrustBanner idTag={profile.idTag} onDecision={onTrustDecision} />
-						<HBox justify="end" className="px-2">
-							<TrustChip idTag={profile.idTag} onChanged={onTrustDecision} />
-						</HBox>
-					</>
-				)}
+				{/* Only one of banner / subtitle TrustChip renders: the banner while no trust
+				    decision exists, the chip once one does. */}
+				{!own && auth && <TrustBanner idTag={profile.idTag} onDecision={onTrustDecision} />}
 				<ProfileHero
 					cover={
 						profile.coverPic ? (
@@ -930,70 +811,92 @@ export function ProfilePage({
 										/>
 									</HBox>
 									{!own && auth && (
-										<>
-											<RelationshipBadge
-												localProfile={localProfile}
-												profileType={profile.type}
-											/>
-											{isCommunity && (
-												<PartnershipChip target={profile.idTag} />
-											)}
-										</>
+										<TrustChip
+											idTag={profile.idTag}
+											onChanged={onTrustDecision}
+										/>
+									)}
+									{rel?.blocked ? (
+										<Tag color="error" size="sm" icon={<IcBlock />}>
+											{t('Blocked')}
+										</Tag>
+									) : (
+										rel?.muted && (
+											<Tag color="secondary" size="sm" icon={<IcMute />}>
+												{t('Muted')}
+											</Tag>
+										)
+									)}
+									{isCommunity && relationOpts.inviteOnly && !pendingInvite && (
+										<Tag color="secondary" size="sm">
+											{t('Invitation only')}
+										</Tag>
 									)}
 								</HBox>
 							}
 							actions={
 								<>
-									{canAccessSettings &&
-										(editMode ? (
-											<>
-												<Button
-													variant="ghost"
-													icon={<IcCancel />}
-													onClick={cancelEditMode}
-												>
-													{t('Cancel')}
-												</Button>
-												<Button
-													color="primary"
-													icon={<IcConfirm />}
-													onClick={exitEditMode}
-												>
-													{t('Done')}
-												</Button>
-											</>
-										) : (
+									{auth?.idTag && !own && !editMode && (
+										<RelationshipControl
+											idTag={profile.idTag}
+											profileType={profile.type}
+											localProfile={localProfile}
+											options={relationOpts}
+											incomingRequest={incomingRequest}
+											pendingInvite={pendingInvite}
+											cmds={profileCmds}
+										/>
+									)}
+									{auth?.idTag &&
+										!own &&
+										!editMode &&
+										localProfile?.status !== 'blocked' && (
+											<AsCommunityMenu
+												target={{
+													idTag: profile.idTag,
+													name: profile.name
+												}}
+												isCommunity={isCommunity}
+											/>
+										)}
+									{editMode ? (
+										<>
 											<Button
 												variant="ghost"
-												icon={<IcEdit />}
-												onClick={() => setEditMode(true)}
+												icon={<IcCancel />}
+												onClick={cancelEditMode}
 											>
-												{t('Edit profile')}
+												{t('Cancel')}
 											</Button>
-										))}
-									{auth?.idTag && !own && (
+											<Button
+												color="primary"
+												icon={<IcConfirm />}
+												onClick={exitEditMode}
+											>
+												{t('Done')}
+											</Button>
+										</>
+									) : (
 										<>
-											{profile.type == 'person' &&
-												localProfile?.connected == true && (
-													<Button
-														href={messagesPath(ctx.base, profile.idTag)}
-														icon={<IcMessage />}
-													>
-														{t('Message')}
-													</Button>
-												)}
-											<ProfileConnectButton
-												localProfile={localProfile}
-												profileType={profile.type}
-												cmds={profileCmds}
-											/>
-											<ProfileFollowButton
-												localProfile={localProfile}
-												profileType={profile.type}
-												cmds={profileCmds}
-											/>
-											{isCommunity && (
-												<ProposePartnershipButton target={profile} />
+											{canAccessSettings && (
+												<Button
+													variant="ghost"
+													icon={<IcEdit />}
+													onClick={() => setEditMode(true)}
+												>
+													{t('Edit profile')}
+												</Button>
+											)}
+											{canOpenSettings && (
+												<Button
+													variant="ghost"
+													icon={<IcSettings />}
+													href={settingsPath(
+														ctxBase(profile.idTag, auth?.idTag)
+													)}
+												>
+													{t('Settings')}
+												</Button>
 											)}
 										</>
 									)}
@@ -1011,23 +914,39 @@ export function ProfilePage({
 											label={t('Copy reference')}
 											onClick={copyRef}
 										/>
-										{auth?.idTag &&
-											!own &&
-											relationshipMenuItems(
-												t,
-												localProfile,
-												profile.type,
-												profileCmds
-											)}
-										{canBlock && (
-											<MenuItem
-												icon={<IcBlock />}
-												label={t('Block')}
-												color="error"
-												disabled={!!profileCmds.busy}
-												onClick={profileCmds.onBlock}
-											/>
-										)}
+										{canMute &&
+											(rel?.muted ? (
+												<MenuItem
+													icon={<IcUnmute />}
+													label={t('Unmute')}
+													disabled={!!profileCmds.busy}
+													onClick={profileCmds.onUnmute}
+												/>
+											) : (
+												<MenuItem
+													icon={<IcMute />}
+													label={t('Mute')}
+													disabled={!!profileCmds.busy}
+													onClick={profileCmds.onMute}
+												/>
+											))}
+										{canBlock &&
+											(rel?.blocked ? (
+												<MenuItem
+													icon={<IcBlock />}
+													label={t('Unblock')}
+													disabled={!!profileCmds.busy}
+													onClick={profileCmds.onUnblock}
+												/>
+											) : (
+												<MenuItem
+													icon={<IcBlock />}
+													label={t('Block')}
+													color="error"
+													disabled={!!profileCmds.busy}
+													onClick={profileCmds.onBlock}
+												/>
+											))}
 									</Menu>
 								</>
 							}
@@ -1039,6 +958,7 @@ export function ProfilePage({
 							base={ctx.base}
 							own={own}
 							isCommunity={isCommunity}
+							userLevel={userLevel}
 							roomCount={roomCount}
 						/>
 					}
@@ -1375,9 +1295,9 @@ function MemberCard({
 									variant="soft"
 									color="secondary"
 									aria-label={roleHint && `${roleHint}: ${roleLabel}`}
+									caret
 								>
 									{roleLabel}
-									<IcDropdown />
 								</Button>
 							}
 						>
@@ -1578,19 +1498,12 @@ export function ProfileConnections({
 			const client = getClientFor(profile.idTag, { explicit: true })
 			if (!client) return
 			let cancelled = false
-			// The CONN half is `usePendingConnRequests`. Home-side INVT copies rest at 'A' (kept for
-			// the SUBS/CONN invitation lookup; acceptance never changes it), so a ['C','P'] filter
-			// under-counts: list ['C','P','A'] (revoked/declined drop out server-side) and count
-			// those whose invitee isn't a connected member yet, as the Invitations list does.
-			client.actions
-				.list({
-					type: 'INVT',
-					subject: '@' + profile.idTag,
-					status: ['confirmation', 'pending', 'active']
-				})
+			// The CONN half is `usePendingConnRequests`; count invitees not yet connected members,
+			// as the Invitations list does
+			listCommunityInvites(client, profile.idTag)
 				.then((rs) => {
 					if (cancelled) return
-					const pending = (rs as ActionView[]).filter(
+					const pending = rs.filter(
 						(a) => !(a.audience?.idTag && connectedMemberTags.has(a.audience.idTag))
 					)
 					setInvitationCount(pending.length)
@@ -1731,11 +1644,6 @@ export function ProfileConnections({
 		</VBox>
 	)
 
-	const partnersHeading = (
-		<Heading level={3} className="mt-3 mb-1">
-			{t('Partner communities')}
-		</Heading>
-	)
 	const pageHeader = (actions?: React.ReactNode) => (
 		<PeopleHeader
 			variant="community"
@@ -1819,14 +1727,7 @@ export function ProfileConnections({
 			</>
 		)
 
-		if (!showPageHeader) {
-			return (
-				<>
-					{communityContent}
-					<PartnerCommunities community={profile} title={partnersHeading} />
-				</>
-			)
-		}
+		if (!showPageHeader) return communityContent
 
 		return (
 			<>
@@ -1867,14 +1768,7 @@ export function ProfileConnections({
 
 	// For communities (non-moderators), use MemberCard with no role controls
 	if (isCommunity) {
-		if (!showPageHeader) {
-			return (
-				<>
-					{activeMembersList}
-					<PartnerCommunities community={profile} title={partnersHeading} />
-				</>
-			)
-		}
+		if (!showPageHeader) return activeMembersList
 
 		return (
 			<Fcd.Container className="g-1">
@@ -1945,6 +1839,24 @@ function ProfileView() {
 	const [loadError, setLoadError] = React.useState<unknown>()
 	// The relationship command in flight (guards re-entry, drives button/menu busy state)
 	const [busy, setBusy] = React.useState<ProfileCmd>()
+	// Incoming CONN request from the viewed person / my pending INVT to the viewed community
+	const [incomingRequest, setIncomingRequest] = React.useState<{ actionId: string }>()
+	const [pendingInvite, setPendingInvite] = React.useState<{ actionId: string }>()
+	// The routed idTag, for the Undo toast whose closure outlives this render
+	const idTagRef = React.useRef(idTag)
+	idTagRef.current = idTag
+	// The open Undo-unfollow toast: it holds this profile's `api`, so it goes with them
+	const undoToastRef = React.useRef<string | undefined>(undefined)
+	const { dismiss: dismissToast } = toast
+	React.useEffect(
+		function dismissUndoToast() {
+			return () => {
+				if (undoToastRef.current) dismissToast(undoToastRef.current)
+				undoToastRef.current = undefined
+			}
+		},
+		[profile?.idTag, api, dismissToast]
+	)
 	// User's roles in the viewed community (fetched via proxy token)
 	const [communityRoles, setCommunityRoles] = React.useState<string[]>([])
 	const porch = usePorch(idTag, communityRoles)
@@ -2053,7 +1965,12 @@ function ProfileView() {
 								.list({ idTag: idTag!, connection: 'pending' })
 								.then((rows) => {
 									if (!cancelled && rows.length) {
-										setLocalProfile({ ...p, connected: 'pending' })
+										// Functional: a connect/accept meanwhile must not be overwritten
+										setLocalProfile((cur) =>
+											cur && cur.connected !== true
+												? { ...cur, connected: 'pending' }
+												: cur
+										)
 									}
 								})
 								.catch(() => {})
@@ -2072,6 +1989,76 @@ function ProfileView() {
 			}
 		},
 		[api, idTag, profile?.idTag, auth?.idTag, trustTick, own, rememberStoredTrust, getTokenFor]
+	)
+
+	// Things waiting for my answer: an incoming connection request from this person, or an
+	// invitation to this community. Only when logged in, not own, and not already connected/member.
+	const relationLoaded = localProfile !== undefined
+	const isConnected = localProfile?.connected === true
+	const profileType = profile?.idTag === idTag ? profile?.type : undefined
+	// `api` targets the active context's node: only its moderators answer for a community
+	const answersForContext =
+		activeContext?.type !== 'community' ||
+		roleLevel(activeContext.roles) >= ROLE_LEVELS.moderator
+	// Community to community, an incoming CONN is a partnership proposal: answered only through
+	// the leader-only PartnershipMenu (AsCommunityMenu), never from the header
+	const partnership = activeContext?.type === 'community' && profileType === 'community'
+	// A community joining another community is a partnership too: leader-only, like PTNR
+	const answersInvites =
+		activeContext?.type !== 'community' || roleLevel(activeContext.roles) >= ROLE_LEVELS.leader
+	React.useEffect(
+		function clearIncoming() {
+			setIncomingRequest(undefined)
+			setPendingInvite(undefined)
+		},
+		[idTag]
+	)
+	React.useEffect(
+		function loadIncoming() {
+			const clear = () => {
+				setIncomingRequest(undefined)
+				setPendingInvite(undefined)
+			}
+			if (!api || !auth || !idTag || own || !relationLoaded || isConnected) return clear()
+			if (!answersForContext) return clear()
+			let cancelled = false
+			const firstId = (rows: { id: string; subType?: string | null }[]) => {
+				const row = rows.find((r) => !r.subType)
+				return row ? { actionId: row.id } : undefined
+			}
+			if (!partnership) {
+				api.actions
+					.list({ type: 'CONN', issuerIdTag: idTag, status: 'confirmation' })
+					.then((rows) => {
+						if (!cancelled) setIncomingRequest(firstId(rows))
+					})
+					.catch(() => {})
+			} else setIncomingRequest(undefined)
+			if (profileType === 'community' && answersInvites) {
+				api.actions
+					.list({ type: 'INVT', status: 'confirmation', subject: '@' + idTag })
+					.then((rows) => {
+						if (!cancelled) setPendingInvite(firstId(rows))
+					})
+					.catch(() => {})
+			} else setPendingInvite(undefined)
+			return () => {
+				cancelled = true
+			}
+		},
+		[
+			api,
+			auth?.idTag,
+			idTag,
+			own,
+			relationLoaded,
+			isConnected,
+			profileType,
+			trustTick,
+			answersForContext,
+			answersInvites,
+			partnership
+		]
 	)
 
 	// Listen for connection acceptance via WsBus
@@ -2133,11 +2120,17 @@ function ProfileView() {
 			}
 
 	// Every relationship write: re-entry guard, busy state, success toast (if any), friendly error.
-	async function run(cmd: ProfileCmd, fn: () => Promise<void>, successMsg?: string) {
+	// `live()` turns false once the user has navigated to another profile: gate per-profile state on it.
+	async function run(
+		cmd: ProfileCmd,
+		fn: (live: () => boolean) => Promise<void>,
+		successMsg?: string
+	) {
 		if (busy) return
 		setBusy(cmd)
+		const target = idTagRef.current
 		try {
-			await fn()
+			await fn(() => idTagRef.current === target)
 			if (successMsg) toast.success(successMsg)
 		} catch (err) {
 			console.error(`Profile: ${cmd} failed`, err)
@@ -2150,9 +2143,14 @@ function ProfileView() {
 	async function onFollow() {
 		if (!profile || localProfile?.following) return
 		const followAction: NewAction = { type: 'FLLW', audienceTag: profile.idTag }
-		await run('follow', async () => {
+		await run('follow', async (live) => {
 			await api!.actions.create(followAction)
-			setLocalProfile((p) => (p ? { ...p, following: true } : p))
+			if (live()) setLocalProfile((p) => (p ? { ...p, following: true } : p))
+			// The pending Undo-unfollow would re-create the FLLW
+			if (undoToastRef.current) {
+				toast.dismiss(undoToastRef.current)
+				undoToastRef.current = undefined
+			}
 		})
 	}
 
@@ -2163,9 +2161,40 @@ function ProfileView() {
 			subType: 'DEL',
 			audienceTag: profile.idTag
 		}
-		await run('unfollow', async () => {
+		const target = profile.idTag
+		let undone = false
+		let toastId = ''
+		// No confirm: the success toast carries an Undo that re-follows. It re-creates the FLLW
+		// directly — `onFollow`/`run` would read this render's stale `following`/`busy`.
+		async function undo() {
+			if (undone) return
+			undone = true
+			toast.dismiss(toastId)
+			try {
+				await api!.actions.create({ type: 'FLLW', audienceTag: target })
+				if (idTagRef.current === target) {
+					setLocalProfile((p) => (p ? { ...p, following: true } : p))
+				}
+			} catch (err) {
+				console.error('Profile: undo unfollow failed', err)
+				toast.error(friendlyError(t, err))
+			}
+		}
+		await run('unfollow', async (live) => {
 			await api!.actions.create(unfollowAction)
-			setLocalProfile((p) => (p ? { ...p, following: false } : p))
+			if (live()) setLocalProfile((p) => (p ? { ...p, following: false } : p))
+			// Persistent until dismissed (WCAG 2.2.1), like the VersionsPanel Undo toast
+			toastId = toast.success(t('Unfollowed {{name}}', { name: profile.name }), {
+				duration: 0,
+				dismissible: true,
+				actions: (
+					<Button size="sm" variant="ghost" onClick={undo}>
+						{t('Undo')}
+					</Button>
+				)
+			})
+			if (undoToastRef.current) toast.dismiss(undoToastRef.current)
+			undoToastRef.current = toastId
 		})
 	}
 
@@ -2205,9 +2234,12 @@ function ProfileView() {
 		}
 		await run(
 			'connect',
-			async () => {
+			async (live) => {
 				await api!.actions.create(connectAction)
-				setLocalProfile((p) => (p ? { ...p, connected: autoJoin ? true : 'pending' } : p))
+				if (live())
+					setLocalProfile((p) =>
+						p ? { ...p, connected: autoJoin ? true : 'pending' } : p
+					)
 			},
 			autoJoin ? t('Joined {{name}}', { name: profile.name }) : t('Request sent')
 		)
@@ -2215,55 +2247,106 @@ function ProfileView() {
 
 	async function onDisconnect() {
 		if (!profile || !localProfile?.connected) return
-		if (
-			!(await dialog.confirm(
-				t('Cancel connection'),
-				t('Are you sure you want to disconnect?')
-			))
-		)
-			return
+		const pending = localProfile.connected === 'pending'
+		const isComm = profile.type === 'community'
+		const [title, descr] = pending
+			? [t('Cancel request'), t('Do you want to withdraw your request?')]
+			: isComm
+				? [
+						t('Leave community'),
+						t('Are you sure you want to leave {{name}}?', { name: profile.name })
+					]
+				: [
+						t('Disconnect'),
+						t('Are you sure you want to disconnect from {{name}}?', {
+							name: profile.name
+						})
+					]
+		if (!(await dialog.confirm(title, descr))) return
 		const disconnectAction: NewAction = {
 			type: 'CONN',
 			subType: 'DEL',
 			audienceTag: profile.idTag
 		}
-		const successMsg =
-			localProfile.connected === 'pending'
-				? t('Request withdrawn')
-				: profile.type === 'community'
-					? t('You left {{name}}', { name: profile.name })
-					: t('Disconnected')
+		const successMsg = pending
+			? t('Request withdrawn')
+			: isComm
+				? t('You left {{name}}', { name: profile.name })
+				: t('Disconnected')
 		await run(
 			'disconnect',
-			async () => {
+			async (live) => {
 				await api!.actions.create(disconnectAction)
-				setLocalProfile((p) => (p ? { ...p, connected: undefined } : p))
+				if (live()) setLocalProfile((p) => (p ? { ...p, connected: undefined } : p))
 			},
 			successMsg
 		)
 	}
 
-	async function onBlock() {
-		if (!profile || localProfile?.status == 'blocked') return
+	/** Set my connection status to them; `from` limits it to undoing that status. */
+	async function setStatus(
+		cmd: ProfileCmd,
+		status: 'blocked' | 'muted' | 'active',
+		msg: string,
+		from?: 'blocked' | 'muted'
+	) {
+		if (!profile || localProfile?.status === status) return
+		if (from && localProfile?.status !== from) return
 		await run(
-			'block',
-			async () => {
-				await api!.profiles.updateConnection(profile.idTag, { status: 'blocked' })
-				setLocalProfile((p) => (p ? { ...p, status: 'blocked' } : p))
+			cmd,
+			async (live) => {
+				await api!.profiles.updateConnection(profile.idTag, { status })
+				if (live()) setLocalProfile((p) => (p ? { ...p, status } : p))
 			},
-			t('Blocked')
+			msg
 		)
 	}
 
-	async function onUnblock() {
-		if (!profile || localProfile?.status != 'blocked') return
+	async function onAcceptRequest() {
+		if (!profile || !incomingRequest) return
 		await run(
-			'unblock',
-			async () => {
-				await api!.profiles.updateConnection(profile.idTag, { status: 'active' })
-				setLocalProfile((p) => (p ? { ...p, status: 'active' } : p))
+			'acceptRequest',
+			async (live) => {
+				await api!.actions.accept(incomingRequest.actionId)
+				if (live()) {
+					setIncomingRequest(undefined)
+					setLocalProfile((p) => (p ? { ...p, connected: true } : p))
+				}
 			},
-			t('Unblocked')
+			t('Connected with {{name}}', { name: profile.name })
+		)
+	}
+
+	async function decline(kind: 'request' | 'invite') {
+		const pending = kind === 'request' ? incomingRequest : pendingInvite
+		if (!pending) return
+		const clear = kind === 'request' ? setIncomingRequest : setPendingInvite
+		await run(
+			kind === 'request' ? 'declineRequest' : 'declineInvite',
+			async (live) => {
+				await api!.actions.reject(pending.actionId)
+				if (live()) clear(undefined)
+			},
+			kind === 'request' ? t('Request declined') : t('Invitation declined')
+		)
+	}
+
+	async function onAcceptInvite() {
+		if (!profile || !pendingInvite) return
+		await run(
+			'acceptInvite',
+			async (live) => {
+				await api!.actions.accept(pendingInvite.actionId)
+				if (live()) {
+					setPendingInvite(undefined)
+					setLocalProfile((p) => (p ? { ...p, connected: true } : p))
+				}
+				// My membership changes my roles there and my communities list; a community
+				// joining as a partner changes neither
+				if (activeContext?.type !== 'community') loadCommunities()
+				setTrustTick((n) => n + 1)
+			},
+			t('Joined {{name}}', { name: profile.name })
 		)
 	}
 
@@ -2302,10 +2385,19 @@ function ProfileView() {
 				onUnfollow,
 				onConnect,
 				onDisconnect,
-				onBlock,
-				onUnblock,
+				onBlock: () => setStatus('block', 'blocked', t('Blocked')),
+				onUnblock: () => setStatus('unblock', 'active', t('Unblocked'), 'blocked'),
+				onMute: () => setStatus('mute', 'muted', t('Muted')),
+				onUnmute: () => setStatus('unmute', 'active', t('Unmuted'), 'muted'),
+				onAcceptRequest,
+				onDeclineRequest: () => decline('request'),
+				onAcceptInvite,
+				onDeclineInvite: () => decline('invite'),
 				busy
 			}}
+			relationOpts={relationOptions(profile.settings)}
+			incomingRequest={incomingRequest}
+			pendingInvite={pendingInvite}
 			communityRoles={communityRoles}
 			getTokenFor={getTokenFor}
 			onTrustDecision={() => setTrustTick((n) => n + 1)}
@@ -2333,6 +2425,14 @@ function ProfileView() {
 							communityRoles={communityRoles}
 							isCommunity={isCommunity}
 						/>
+					}
+				/>
+				<Route
+					path="/partners"
+					element={
+						isCommunity ? (
+							<PartnersTab community={profile} isLeader={userRole === 'leader'} />
+						) : null
 					}
 				/>
 				<Route

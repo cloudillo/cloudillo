@@ -377,14 +377,21 @@ export const DEFAULT_TABS: TabEntry[] = [
 	{ id: 'about', visible: true, order: 1 },
 	{ id: 'connections', visible: true, order: 2 },
 	{ id: 'gallery', visible: false, order: 3 },
-	{ id: 'files', visible: false, order: 4 }
+	{ id: 'files', visible: false, order: 4 },
+	{ id: 'partners', visible: true, order: 5 }
 ]
 
 export const LOCKED_TABS = ['feed', 'about'] // Cannot be hidden
+const COMMUNITY_TABS = ['partners']
 
-export function getEffectiveTabs(tabConfig?: TabConfig): TabEntry[] {
-	if (!tabConfig?.tabs?.length) return DEFAULT_TABS
-	return [...tabConfig.tabs].sort((a, b) => a.order - b.order)
+/** Saved order first; defaults added since the config was saved go last. */
+export function getEffectiveTabs(tabConfig?: TabConfig, isCommunity = false): TabEntry[] {
+	const saved = [...(tabConfig?.tabs ?? [])].sort((a, b) => a.order - b.order)
+	const ids = new Set(saved.map((tab) => tab.id))
+	const missing = DEFAULT_TABS.filter((tab) => !ids.has(tab.id))
+	return [...saved, ...missing]
+		.map((tab, i) => ({ ...tab, order: i }))
+		.filter((tab) => isCommunity || !COMMUNITY_TABS.includes(tab.id))
 }
 
 // ============================================================================

@@ -6,8 +6,8 @@
  * incoming and sent requests above, the partner list below, enter-first — a row click enters
  * the peer wearing this community's hat; the row's edit action opens the access editor.
  * `ProposePartnershipDialog` is the one way to propose, shared by the hub and the profile
- * page's `ProposePartnershipButton`. Everything runs through the proposing community's
- * context token.
+ * page's "As community" menu (`profile/AsCommunityMenu.tsx`). Everything runs through the
+ * proposing community's context token.
  */
 
 import type { ApiClient } from '@cloudillo/core'
@@ -33,7 +33,6 @@ import {
 	RadioGroup,
 	Segmented,
 	SegmentedItem,
-	Tag,
 	Text,
 	TextArea,
 	useApi,
@@ -49,20 +48,17 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
-	activeContextAtom,
 	type CommunityRef,
 	fromCommunity,
 	isContextLeader,
 	partnerRequestsVersionAtom,
 	useActiveCommunity,
-	useApiContext,
-	useLedCommunities
+	useApiContext
 } from '../context/index.js'
 import { IcEnter, IcPartner } from '../icons.js'
 import { PendingRequestsList } from '../profile/community-requests.js'
 import { ProfileStatusBadge } from '../profile/identities.js'
 import { roleLabels } from '../profile/role-labels.js'
-import { contextPath, ctxBase } from '../routes.js'
 import {
 	effectiveHatRoles,
 	formatHatRoles,
@@ -251,8 +247,26 @@ export function AccessPresetPicker({
 	)
 }
 
-/** Where `from` stands toward `target`, read on `from`'s node; `null` for no relation. */
-export type PartnershipState = 'partner' | 'incoming' | 'sent' | null
+/**
+ * Where `from` stands toward `target`, read on `from`'s node; `null` for no relation,
+ * `'unknown'` when the lookup failed or had no client (treated like `null` for proposing).
+ */
+export type PartnershipState = 'partner' | 'incoming' | 'sent' | 'unknown' | null
+
+/** `target`'s open partnership request to `from`, read on `from`'s node. */
+export async function incomingPartnershipRequest(
+	client: ApiClient,
+	from: string,
+	target: string
+): Promise<ActionView | undefined> {
+	const rs = (await client.actions.list({
+		type: 'CONN',
+		issuerIdTag: target,
+		audienceIdTag: from,
+		status: ['confirmation', 'pending']
+	})) as ActionView[]
+	return rs.find((a) => a.issuer.idTag === target)
+}
 
 export async function partnershipState(
 	client: ApiClient,
@@ -266,16 +280,11 @@ export async function partnershipState(
 			connection: 'connected',
 			status: ['active', 'muted', 'suspended']
 		}),
-		client.actions.list({
-			type: 'CONN',
-			issuerIdTag: target,
-			audienceIdTag: from,
-			status: ['confirmation', 'pending']
-		}),
+		incomingPartnershipRequest(client, from, target),
 		client.profiles.list({ idTag: target, connection: 'pending' })
 	])
 	if (partner?.length) return 'partner'
-	if ((incoming as ActionView[]).some((a) => a.issuer.idTag === target)) return 'incoming'
+	if (incoming) return 'incoming'
 	return sent?.length ? 'sent' : null
 }
 
@@ -285,7 +294,8 @@ export function proposeBlocked(
 	idTag: string,
 	targetTag: string | undefined
 ): boolean {
-	return (!!targetTag && !(idTag in states)) || states[idTag] != null
+	const s = states[idTag]
+	return (!!targetTag && !(idTag in states)) || (s != null && s !== 'unknown')
 }
 
 /** The preferred option unless it is blocked, else the first open one, else the preferred. */
@@ -308,6 +318,9 @@ function stateLabel(t: TFunction, state: PartnershipState): string | undefined {
 			return t('Wants to partner')
 		case 'sent':
 			return t('Request sent')
+		case 'unknown':
+		case null:
+			return undefined
 	}
 }
 
@@ -328,7 +341,7 @@ interface ProposeProps {
  * Passive token: a community the trust gate keeps anonymous reads as unknown.
  */
 // refetched per mount/version bump; an open page misses the peer's answer until then
-function usePartnershipStates(
+export function usePartnershipStates(
 	fromOptions: Pick<CommunityRef, 'idTag'>[],
 	targetTag: string | undefined
 ): Record<string, PartnershipState> {
@@ -352,7 +365,7 @@ function usePartnershipStates(
 			for (const o of fromOptions) {
 				;(async () => {
 					const client = (await getTokenFor(o.idTag)) && getClientFor(o.idTag)
-					return client ? partnershipState(client, o.idTag, targetTag) : null
+					return client ? partnershipState(client, o.idTag, targetTag) : 'unknown'
 				})()
 					.then((s) => {
 						if (!cancelled) put(o.idTag, s)
@@ -360,7 +373,7 @@ function usePartnershipStates(
 					.catch((err) => {
 						console.warn('Failed to read partnership state', err)
 						// Unknown, not blocked: a failed lookup must not lock Next forever
-						if (!cancelled) put(o.idTag, null)
+						if (!cancelled) put(o.idTag, 'unknown')
 					})
 			}
 			return () => {
@@ -579,64 +592,6 @@ function ProposeBody({ onClose, target: fixedTarget, from, fromOptions, exclude 
 	)
 }
 
-/** B's profile: propose as any community I lead (other than B). */
-export function ProposePartnershipButton({ target }: { target: Pick<Profile, 'idTag' | 'name'> }) {
-	const { t } = useTranslation()
-	const active = useAtomValue(activeContextAtom)
-	const led = useLedCommunities()
-	const [open, setOpen] = React.useState(false)
-	const options = React.useMemo(
-		() => led.filter((c) => c.idTag !== target.idTag),
-		[led, target.idTag]
-	)
-	const states = usePartnershipStates(options, target.idTag)
-	// Nothing left to propose: every community I lead is related already (partner, sent, asked)
-	const done = options.every((o) => states[o.idTag] != null)
-	if (!options.length || done) return null
-	return (
-		<>
-			<Button icon={<IcPartner />} onClick={() => setOpen(true)}>
-				{t('Propose partnership…')}
-			</Button>
-			<ProposePartnershipDialog
-				open={open}
-				onClose={() => setOpen(false)}
-				target={target}
-				from={active?.idTag}
-				fromOptions={options}
-			/>
-		</>
-	)
-}
-
-/** "A: Partner" on B's profile, while acting as a community A I lead; links to A's hub. */
-export function PartnershipChip({ target }: { target: string }) {
-	const { t } = useTranslation()
-	const [auth] = useAuth()
-	const community = useActiveCommunity()
-	const from =
-		community &&
-		community.idTag !== target &&
-		!community.hat &&
-		isContextLeader(community, auth?.idTag)
-			? community.idTag
-			: undefined
-	const fromOptions = React.useMemo(() => (from ? [{ idTag: from }] : []), [from])
-	const state = usePartnershipStates(fromOptions, target)[from ?? ''] ?? null
-
-	const label = stateLabel(t, state)
-	if (!community || !from || !label) return null
-	return (
-		<Tag
-			size="sm"
-			icon={<IcPartner />}
-			href={contextPath(ctxBase(from, auth?.idTag), 'communities')}
-		>
-			{`${community.name || from}: ${label}`}
-		</Tag>
-	)
-}
-
 /** Saves the access map we grant `peer`; logs and returns false on failure. */
 function saveHatRoles(client: ApiClient, peer: string, hatRoles: string): Promise<boolean> {
 	return client.profiles.adminUpdate(peer, { hatRoles }).then(
@@ -649,7 +604,7 @@ function saveHatRoles(client: ApiClient, peer: string, hatRoles: string): Promis
 }
 
 /** Accepting an incoming request: the access step first, since `CONN:ACC` carries our map. */
-function AcceptBody({
+export function AcceptBody({
 	client,
 	action,
 	onDone

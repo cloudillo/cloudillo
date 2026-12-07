@@ -1,5 +1,9 @@
 {
-	"Connection Error": "Kapcsolódási hiba",
+	"Connection error": "Kapcsolódási hiba",
+	"Couldn't save your changes": "Nem sikerült menteni a módosításokat",
+	"You no longer have access": "Már nincs hozzáférésed",
+	"Document not found": "Dokumentum nem található",
+	"Document too large to sync": "A dokumentum túl nagy a szinkronizáláshoz",
 	"Pagillo": "Pagillo",
 	"Pages": "Oldalak",
 	"Rail view": "Oldalsáv nézet",

@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { delay, resolveAppUrl } from '@cloudillo/core'
+import {
+	CLOSE_DENIED,
+	CLOSE_UNAUTHORIZED,
+	closeCodeError,
+	delay,
+	resolveAppUrl
+} from '@cloudillo/core'
 import { jwtRemainingSeconds } from '@cloudillo/core/jwt'
 import { EmptyState, useApi, useAuth, useDialog, useToast } from '@cloudillo/react'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -319,7 +325,10 @@ export function MicrofrontendContainer({
 							// later rejects, so this is the second chokepoint
 							// where we must reconcile via files.refresh.
 							const isAuthError =
-								code === 4401 || code === 4403 || code === 401 || code === 403
+								code === CLOSE_UNAUTHORIZED ||
+								code === CLOSE_DENIED ||
+								code === 401 ||
+								code === 403
 							if (isAuthError && fileId) {
 								// Fire-and-forget — handler will show toast/dialog/navigate.
 								void triggerAccessRefresh()
@@ -485,7 +494,7 @@ export function MicrofrontendContainer({
 		>
 			<AppLoadingIndicator
 				stage={loadingStage}
-				onRetry={handleRetry}
+				onRetry={closeCodeError(errorCode).retry ? handleRetry : undefined}
 				errorMessage={errorMessage}
 				errorCode={errorCode}
 			/>

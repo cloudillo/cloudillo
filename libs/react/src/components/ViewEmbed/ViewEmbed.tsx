@@ -6,7 +6,14 @@
  * `src` and a status; `DocViewEmbed` requests the embed for a document itself.
  */
 
-import { docRef, type EmbedViewReportPayload, getAppBus } from '@cloudillo/core'
+import {
+	CLOSE_DENIED,
+	CLOSE_NOT_FOUND,
+	CLOSE_UNAUTHORIZED,
+	docRef,
+	type EmbedViewReportPayload,
+	getAppBus
+} from '@cloudillo/core'
 import * as React from 'react'
 
 import { useCopyEmbedLink } from '../../embed-source.js'
@@ -339,7 +346,11 @@ function DocViewEmbedInner({
 			clearTimeout(bootTimer.current)
 			setStalled(false)
 			setAppStatus(
-				code === 4401 || code === 4403 ? 'no-access' : code === 4404 ? 'missing' : 'error'
+				code === CLOSE_UNAUTHORIZED || code === CLOSE_DENIED
+					? 'no-access'
+					: code === CLOSE_NOT_FOUND
+						? 'missing'
+						: 'error'
 			)
 			onAppError?.(code, message)
 		},

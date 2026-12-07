@@ -47,11 +47,6 @@ function pushDocInfo(info: DocInfo) {
  * mock does not define fails to link.
  */
 jest.unstable_mockModule('@cloudillo/core', async () => {
-	const { docRef, getCrdtUrl, getFileUrl } = await import('../../../core/lib/urls.js')
-	// `delay` for `Button`, which the Share action in `AppDocBar` pulls into the graph.
-	const { delay, idHue } = await import('../../../core/lib/utils.js')
-	const fileUtils = await import('../../../core/lib/file-utils.js')
-	const presence = await import('../../../core/lib/presence.js')
 	const bus = {
 		resId: '@node.example:doc1',
 		ownerTag: '@node.example',
@@ -68,20 +63,10 @@ jest.unstable_mockModule('@cloudillo/core', async () => {
 			titlesSet.push(title)
 		}
 	}
-	// `getApiClient`/`hasApiToken` for `hooks.tsx`, which `PersonHover`'s `ProfilePicture` pulls in.
-	const apiRegistry = await import('../../../core/lib/api-registry.js')
 	return {
-		...presence,
-		...fileUtils,
-		...apiRegistry,
-		delay,
-		docRef,
-		getCrdtUrl,
-		getFileUrl,
-		idHue,
+		...(await (await import('./helpers.js')).coreSubmodules()),
 		// Imported by `@cloudillo/crdt`'s export utils, which `presence.tsx` pulls in.
 		docBaseName: () => undefined,
-		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges,
 		getAppBus: () => bus,
 		// The bar only renders outside an embed; these tests are never embedded.
 		parseAppHash: () => ({ isEmbed: false }),

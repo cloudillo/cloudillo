@@ -12,6 +12,7 @@
 
 import { decodePartners } from '@cloudillo/core'
 import {
+	Button,
 	Center,
 	EmptyState,
 	Fcd,
@@ -29,6 +30,8 @@ import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useMapActions } from '../communities/CommunityMap.js'
+import { PartnersManager } from '../communities/partners.js'
 import { enterViaLabel } from '../context/hat-entry.js'
 import {
 	activeContextAtom,
@@ -38,17 +41,13 @@ import {
 	useCtx
 } from '../context/index.js'
 import { IcEnter } from '../icons.js'
-import { useMapActions } from '../communities/CommunityMap.js'
-import { PartnersManager } from '../communities/partners.js'
+import { contextPath, ctxBase } from '../routes.js'
 import { PeopleHeader } from './people-header.js'
 
-/** `title` renders above the list, so it disappears with it when there are no partners. */
 export function PartnerCommunities({
-	community,
-	title
+	community
 }: {
 	community: { idTag: string; name?: string; partners?: unknown }
-	title?: React.ReactNode
 }) {
 	const { t } = useTranslation()
 	const [auth] = useAuth()
@@ -80,29 +79,85 @@ export function PartnerCommunities({
 	if (!auth || !partners.length) return null
 
 	return (
+		<List variant="divided" aria-label={t('Partner communities')}>
+			{partners.map(({ p, entry }) => {
+				const name = p.name || p.idTag
+				const label = memberOfViewed
+					? t('Enter as {{name}} member', { name: viewedName })
+					: enterViaLabel(t, viewedName, name)
+				const enter = entry && (() => enterVia(entry.idTag, entry.hat))
+				return (
+					<ListItem
+						key={p.idTag}
+						leading={<ProfilePicture profile={p} srcTag={community.idTag} />}
+						title={name}
+						subtitle={<IdentityTag className="c-list-item-handle" idTag={p.idTag} />}
+						onClick={enter}
+						trailing={enter && <Icon as={IcEnter} label={label} />}
+					/>
+				)
+			})}
+		</List>
+	)
+}
+
+/** Inline management works on the active context only (`PartnersManager` takes no props). */
+function useCanManagePartners(idTag: string | undefined) {
+	const [auth] = useAuth()
+	const activeContext = useAtomValue(activeContextAtom)
+	return (
+		!!idTag &&
+		activeContext?.idTag === idTag &&
+		!activeContext.hat &&
+		isContextLeader(activeContext, auth?.idTag)
+	)
+}
+
+/** Community-type entries in a `/me/full` partners list. */
+export function countPartnerCommunities(partners: unknown): number {
+	return decodePartners(partners).filter((p) => p.type === 'community').length
+}
+
+/**
+ * Partners of `community`: `PartnersManager` for its leaders inside its context; else the
+ * public list, plus a link to the partner hub when `isLeader` (a leader viewing from elsewhere).
+ */
+export function PartnersTab({
+	community,
+	isLeader
+}: {
+	community: { idTag: string; name?: string; partners?: unknown }
+	isLeader?: boolean
+}) {
+	const { t } = useTranslation()
+	const [auth] = useAuth()
+	const canManage = useCanManagePartners(community.idTag)
+	const count = React.useMemo(
+		() => countPartnerCommunities(community.partners),
+		[community.partners]
+	)
+
+	if (canManage) return <PartnersManager />
+	return (
 		<>
-			{title}
-			<List variant="divided" aria-label={t('Partner communities')}>
-				{partners.map(({ p, entry }) => {
-					const name = p.name || p.idTag
-					const label = memberOfViewed
-						? t('Enter as {{name}} member', { name: viewedName })
-						: enterViaLabel(t, viewedName, name)
-					const enter = entry && (() => enterVia(entry.idTag, entry.hat))
-					return (
-						<ListItem
-							key={p.idTag}
-							leading={<ProfilePicture profile={p} srcTag={community.idTag} />}
-							title={name}
-							subtitle={
-								<IdentityTag className="c-list-item-handle" idTag={p.idTag} />
-							}
-							onClick={enter}
-							trailing={enter && <Icon as={IcEnter} label={label} />}
-						/>
-					)
-				})}
-			</List>
+			{isLeader && (
+				<Button
+					variant="ghost"
+					className="mb-2"
+					href={contextPath(ctxBase(community.idTag, auth?.idTag), 'communities')}
+				>
+					{t('Manage partners')}
+				</Button>
+			)}
+			{auth && count ? (
+				<PartnerCommunities community={community} />
+			) : (
+				<EmptyState
+					fill
+					icon={<IcCommunity />}
+					title={t('No partner communities shared')}
+				/>
+			)}
 		</>
 	)
 }
@@ -117,9 +172,7 @@ export function PartnerCommunities({
 export function PartnerCommunityPage() {
 	const { t } = useTranslation()
 	const { api } = useApi()
-	const [auth] = useAuth()
 	const ctx = useCtx()
-	const activeContext = useAtomValue(activeContextAtom)
 	const { getTokenFor } = useApiContext()
 	// `undefined` while loading
 	const [profile, setProfile] = React.useState<{
@@ -156,9 +209,12 @@ export function PartnerCommunityPage() {
 	)
 
 	const count = React.useMemo(
-		() => decodePartners(profile?.partners).filter((p) => p.type === 'community').length,
+		() => countPartnerCommunities(profile?.partners),
 		[profile?.partners]
 	)
+
+	// The hub reads through its own client, so a `/me/full` failure doesn't hide it
+	const canManage = useCanManagePartners(idTag)
 
 	if (!idTag || profile === undefined) {
 		return (
@@ -169,11 +225,6 @@ export function PartnerCommunityPage() {
 	}
 
 	const name = profile.name || idTag
-	// The hub reads through its own client, so a `/me/full` failure doesn't hide it
-	const canManage =
-		activeContext?.idTag === idTag &&
-		!activeContext.hat &&
-		isContextLeader(activeContext, auth?.idTag)
 
 	return (
 		<Fcd.Container className="g-1">
@@ -194,18 +245,10 @@ export function PartnerCommunityPage() {
 					/>
 				}
 			>
-				{canManage ? (
-					<PartnersManager />
-				) : error ? (
+				{error && !canManage ? (
 					<EmptyState fill icon={<IcCommunity />} title={t('Something went wrong')} />
-				) : count ? (
-					<PartnerCommunities community={{ idTag, name, partners: profile.partners }} />
 				) : (
-					<EmptyState
-						fill
-						icon={<IcCommunity />}
-						title={t('No partner communities shared')}
-					/>
+					<PartnersTab community={{ idTag, name, partners: profile.partners }} />
 				)}
 			</Fcd.Content>
 		</Fcd.Container>

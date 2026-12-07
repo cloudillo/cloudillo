@@ -1,21 +1,14 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import type { ProfileKeys } from '@cloudillo/core'
 import type { Profile } from '@cloudillo/types'
 
-/** Primary action/state shown on the relationship chip. */
-export type RelPrimary =
-	| 'blocked' // status==='blocked' (overrides everything)
-	| 'pending' // connected==='R'
-	| 'connected' // person, connected===true
-	| 'member' // community, connected===true
-	| 'following' // following && !connected
-	| 'follow-back' // person: follower && !following && !connected
-	| 'connect' // person, no relationship
-	| 'join' // community, no relationship & not following
-
 export interface RelationshipView {
-	primary: RelPrimary
+	/** I blocked them (status==='blocked'). */
+	blocked: boolean
+	/** My connection / join request awaits their answer. */
+	pending: boolean
 	/** They follow me (persons only meaningful). */
 	followsYou: boolean
 	/** Two-way follow. */
@@ -24,6 +17,8 @@ export interface RelationshipView {
 	following: boolean
 	/** Social/membership link active. */
 	connected: boolean
+	/** I muted them (status==='muted'). */
+	muted: boolean
 }
 
 /** A profile as the profile page holds it: `connected: 'pending'` is the local optimistic state
@@ -32,22 +27,49 @@ export interface RelationshipView {
 export type LocalProfile = Omit<Partial<Profile>, 'connected'> & { connected?: boolean | 'pending' }
 
 export function describeRelationship(
-	p: Pick<LocalProfile, 'type' | 'status' | 'connected' | 'following' | 'follower'>
+	p: Pick<LocalProfile, 'status' | 'connected' | 'following' | 'follower'>
 ): RelationshipView {
-	const isCommunity = p.type === 'community'
 	const following = !!p.following
 	const followsYou = !!p.follower
 	const connected = p.connected === true
 	const pending = p.connected === 'pending'
 	const mutual = following && followsYou
 
-	let primary: RelPrimary
-	if (p.status === 'blocked') primary = 'blocked'
-	else if (pending) primary = 'pending'
-	else if (connected) primary = isCommunity ? 'member' : 'connected'
-	else if (following) primary = 'following'
-	else if (!isCommunity && followsYou) primary = 'follow-back'
-	else primary = isCommunity ? 'join' : 'connect'
+	return {
+		blocked: p.status === 'blocked',
+		pending,
+		followsYou,
+		mutual,
+		following,
+		connected,
+		muted: p.status === 'muted'
+	}
+}
 
-	return { primary, followsYou, mutual, following, connected }
+/** The relation settings a profile owner publishes (`/api/me/full` `settings`). */
+export type ProfileRelationSettings = NonNullable<ProfileKeys['settings']>
+
+export interface RelationOptions {
+	/** Connect / Join may be requested (`connectionMode !== 'I'`). */
+	connectAllowed: boolean
+	/** Following is allowed (`allowFollowers !== false`). */
+	followAllowed: boolean
+	/** The form offered first; falls back to the other form when the default one is disallowed. */
+	defaultRelation: 'connect' | 'follow'
+	/** `connectionMode === 'I'`: joining only by invitation. */
+	inviteOnly: boolean
+}
+
+export function relationOptions(settings: ProfileRelationSettings | undefined): RelationOptions {
+	const inviteOnly = settings?.connectionMode === 'I'
+	const connectAllowed = !inviteOnly
+	const followAllowed = settings?.allowFollowers !== false
+	const defaultRelation = !connectAllowed
+		? 'follow'
+		: !followAllowed
+			? 'connect'
+			: settings?.defaultRelation === 'follow'
+				? 'follow'
+				: 'connect'
+	return { connectAllowed, followAllowed, defaultRelation, inviteOnly }
 }

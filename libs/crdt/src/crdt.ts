@@ -21,11 +21,25 @@
  * ```
  */
 
-import { getAppBus, getCrdtUrl } from '@cloudillo/core'
+import {
+	CLOSE_TOO_LARGE,
+	CLOSE_UNAUTHORIZED,
+	CLOSE_UPDATE_REFUSED,
+	getApiUrl,
+	getAppBus,
+	getCrdtUrl
+} from '@cloudillo/core'
 import { WebsocketProvider } from 'y-websocket'
 import type * as Y from 'yjs'
 
+import {
+	classifyClose,
+	PENDING_OVERFLOW_REASON,
+	WS_MESSAGE_TOO_BIG,
+	WS_UNSUPPORTED_DATA
+} from './close-policy.js'
 import { CrdtPersistence } from './crdt-persistence.js'
+import { largeUpdateSocket } from './large-update-socket.js'
 
 // ============================================
 // CRDT DOCUMENT FUNCTIONS
@@ -107,62 +121,108 @@ export async function openYDoc(
 	// Detect offline-with-cache: no token but we have locally cached data
 	const offlineCached = !token && hadCache
 
-	const wsProvider = new WebsocketProvider(getCrdtUrl(targetTag), resId, yDoc, { params })
+	// Stop reconnecting on an auth/resource error and tell the shell and React hooks.
+	// Only called after `wsProvider` is assigned (close events, async POST failures).
+	// `stopped` dedupes a WS 4401 and a POST 401 sharing one failed refresh.
+	let stopped = false
+	function stopWith(code: number, reason: string, event?: CloseEvent) {
+		if (stopped) return
+		stopped = true
+		console.log('[CRDT] Auth/resource error, stopping reconnection:', code, reason)
+		wsProvider.shouldConnect = false
+		wsProvider.disconnect()
+		// Notify shell about the error (send raw code + reason, shell handles i18n)
+		bus.notifyError(code, reason)
+		// Emit connection-close event for React hooks to observe
+		const closeEvent = event ?? new CloseEvent('close', { code, reason, wasClean: false })
+		wsProvider.emit('connection-close', [closeEvent, wsProvider])
+	}
+
+	let refreshing: Promise<boolean> | null = null
+	/** Fetch a fresh token from the shell into `params`; resolves false if none came. Concurrent
+	 * callers share one refresh, each continuing on its own. */
+	function refreshToken(): Promise<boolean> {
+		refreshing ??= (async () => {
+			try {
+				const newToken = await bus.refreshToken()
+				if (newToken) params.token = newToken
+				return !!newToken
+			} catch (err) {
+				console.error('[CRDT] Token refresh threw unexpectedly:', err)
+				return false
+			} finally {
+				refreshing = null
+			}
+		})()
+		return refreshing
+	}
+
+	const wsProvider = new WebsocketProvider(getCrdtUrl(targetTag), resId, yDoc, {
+		params,
+		WebSocketPolyfill: largeUpdateSocket({
+			postUrl: `${getApiUrl(targetTag)}/files/${resId}/crdt-update`,
+			params,
+			onReject: (c, r) => stopWith(c, r),
+			onRefresh: refreshToken,
+			// Lives here, not in the socket: y-websocket makes a new socket per reconnect
+			failures: { n: 0 }
+		})
+	})
 
 	// Intercept WebSocket close to handle auth errors and prevent infinite reconnection
-	let tokenRefreshInProgress = false
+	let quick1009 = false
 	const setupCloseHandler = () => {
 		const ws = wsProvider.ws
 		if (ws) {
 			const originalOnclose = ws.onclose
+			const connectedAt = Date.now()
 			ws.onclose = (event: CloseEvent) => {
 				// 4401 = Unauthorized: request a fresh token from the shell and retry
-				if (event.code === 4401) {
-					if (tokenRefreshInProgress) {
-						// Already refreshing — just ensure no further reconnects
-						wsProvider.shouldConnect = false
-						return
-					}
-					console.log('[CRDT] Token rejected (4401), requesting fresh token from shell')
-					tokenRefreshInProgress = true
+				if (event.code === CLOSE_UNAUTHORIZED) {
+					quick1009 = false
 					// Pause reconnection while we fetch a new token
 					wsProvider.shouldConnect = false
-					bus.refreshToken()
-						.then((newToken) => {
-							tokenRefreshInProgress = false
-							if (newToken) {
-								console.log('[CRDT] Got fresh token, reconnecting')
-								params.token = newToken
-								wsProvider.shouldConnect = true
-								wsProvider.connect()
-							} else {
-								console.log('[CRDT] Token refresh failed, stopping reconnection')
-								bus.notifyError(event.code, event.reason || '')
-								wsProvider.emit('connection-close', [event, wsProvider])
-							}
-						})
-						.catch((err) => {
-							tokenRefreshInProgress = false
-							console.error('[CRDT] Token refresh threw unexpectedly:', err)
-							bus.notifyError(event.code, String(err))
-							wsProvider.emit('connection-close', [event, wsProvider])
-						})
+					// Run y-websocket's own close so it clears `provider.ws`; otherwise connect()
+					// below is a no-op until the watchdog. `null` makes it a local close: the
+					// hook ignores the null `connection-close`, and its reconnect timer no-ops
+					// while shouldConnect is false.
+					originalOnclose?.call(ws, null as unknown as CloseEvent)
+					console.log('[CRDT] Token rejected (4401), requesting fresh token from shell')
+					refreshToken().then((ok) => {
+						if (ok) {
+							console.log('[CRDT] Got fresh token, reconnecting')
+							wsProvider.shouldConnect = true
+							wsProvider.connect()
+						} else {
+							stopWith(CLOSE_UNAUTHORIZED, event.reason || '', event)
+						}
+					})
 					return
 				}
-				// Check for auth/resource errors from backend:
-				// 4403 = Access denied, 4404 = Not found
-				if (event.code >= 4400 && event.code < 4500) {
-					console.log(
-						'[CRDT] Auth/resource error, stopping reconnection:',
-						event.code,
-						event.reason
-					)
-					wsProvider.shouldConnect = false
-					wsProvider.disconnect()
-					// Notify shell about the error (send raw code + reason, shell handles i18n)
-					bus.notifyError(event.code, event.reason || '')
-					// Emit connection-close event for React hooks to observe
-					wsProvider.emit('connection-close', [event, wsProvider])
+				// 1009 + this reason: the server's pending queue overflowed, fatal for the update
+				if (event.code === WS_MESSAGE_TOO_BIG && event.reason === PENDING_OVERFLOW_REASON) {
+					quick1009 = false
+					stopWith(CLOSE_UPDATE_REFUSED, event.reason)
+					return
+				}
+				// 1009: an update over the server's frame cap. Updates over WS_UPDATE_MAX go to the
+				// POST side channel; only writers without a token (anonymous share links) still
+				// send them over the socket. Such an update is resent on reconnect and 1009s at
+				// once, so two consecutive quick 1009s become 4413; any other close resets the
+				// streak. Timing heuristic: a flaky proxy 1009ing twice within QUICK_1009_MS of
+				// connect is misread as "too large".
+				const c = classifyClose(event.code, Date.now() - connectedAt, quick1009)
+				quick1009 = c.quick
+				const code = c.tooLarge ? CLOSE_TOO_LARGE : event.code
+				// 1003: the server refused the update (malformed or failed to apply). The
+				// resync would resend it, so stop instead of reconnecting.
+				if (code === WS_UNSUPPORTED_DATA) {
+					stopWith(CLOSE_UPDATE_REFUSED, event.reason || 'update refused')
+					return
+				}
+				// 4403/4404 from the server (4401 is handled above); 4413 from the 1009 streak above
+				if (code >= 4400 && code < 4500) {
+					stopWith(code, event.reason || '', code === event.code ? event : undefined)
 					// Don't call original - prevent reconnection attempt
 					return
 				}
@@ -181,12 +241,13 @@ export async function openYDoc(
 	// provider).
 	const onStatusChange = ({ status }: { status: string }) => {
 		if (status === 'connected') {
+			stopped = false
 			setupCloseHandler()
 		} else if (status === 'disconnected') {
 			// Mark persistence as offline so updates produced while
 			// reconnecting are flagged dirty.
 			persistence.markDisconnected()
-			if (!tokenRefreshInProgress) {
+			if (!refreshing) {
 				// Refresh token from bus before y-websocket schedules reconnection.
 				// Token renewal via shell push updates bus.accessToken, but the
 				// params object captured at openYDoc() time still holds the old value.

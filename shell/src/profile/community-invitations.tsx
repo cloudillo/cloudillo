@@ -17,6 +17,45 @@ import type { ActionView } from '@cloudillo/types'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+/**
+ * Open INVTs a community has issued, optionally to one invitee. The community-home INVT copy
+ * rests at 'A' and never changes on acceptance (INVT has requires_acceptance:false), so status
+ * is not a usable "accepted" signal: acceptance shows as the invitee becoming a connected member.
+ * The status filter excludes revoked/declined ('D'/'R') rows server-side.
+ */
+export async function listCommunityInvites(
+	client: ApiClient,
+	community: string,
+	audienceIdTag?: string
+): Promise<ActionView[]> {
+	return (await client.actions.list({
+		type: 'INVT',
+		subject: '@' + community,
+		...(audienceIdTag ? { audienceIdTag } : {}),
+		status: ['confirmation', 'pending', 'active']
+	})) as ActionView[]
+}
+
+/** Member invitation into `community` for `audienceTag`. */
+export function inviteToCommunity(
+	client: ApiClient,
+	audienceTag: string,
+	community: string,
+	groupName?: string,
+	message?: string
+) {
+	return client.actions.create({
+		type: 'INVT',
+		audienceTag,
+		subject: '@' + community,
+		content: {
+			role: 'member',
+			groupName: groupName || community,
+			...(message ? { message } : {})
+		}
+	})
+}
+
 interface InvitationsListProps {
 	communityIdTag: string
 	getClientFor: (
@@ -48,17 +87,8 @@ export function InvitationsList({
 			return
 		}
 		try {
-			// The community-home INVT copy rests at 'A' and never changes on
-			// acceptance (INVT has requires_acceptance:false), so status is not a
-			// usable "accepted" signal here. Acceptance is signalled by the
-			// invitee becoming a connected member. The status filter excludes
-			// revoked/declined ('D'/'R') rows server-side; the remaining
-			// client-side filter drops invitees who are already members.
-			const rs = (await client.actions.list({
-				type: 'INVT',
-				subject: '@' + communityIdTag,
-				status: ['confirmation', 'pending', 'active']
-			})) as ActionView[]
+			// Status says nothing about acceptance: drop invitees who are already members
+			const rs = await listCommunityInvites(client, communityIdTag)
 			const pending = rs.filter(
 				(a) => !(a.audience?.idTag && connectedMemberTags.has(a.audience.idTag))
 			)

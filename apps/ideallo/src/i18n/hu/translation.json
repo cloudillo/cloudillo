@@ -20,6 +20,8 @@
 	"Bullet list": "Felsorolás",
 	"Colour": "Szín",
 	"Connection error": "Kapcsolódási hiba",
+	"Couldn't save your changes": "Nem sikerült menteni a módosításokat",
+	"Document too large to sync": "A dokumentum túl nagy a szinkronizáláshoz",
 	"Connector": "Összekötő",
 	"Copy embed link": "Beágyazási link másolása",
 	"Copy embed link to {{title}}": "Beágyazási link másolása: {{title}}",

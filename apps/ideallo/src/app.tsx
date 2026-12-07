@@ -23,13 +23,13 @@ import {
 	canvasPasteOffset,
 	clipboardImageFile,
 	clipboardSource,
+	cycleIndex,
 	decodeCanvasClipboard,
 	encodeCanvasClipboard,
 	isBounds,
 	resolveForeignPaste,
-	uploadPastedImage,
-	cycleIndex,
-	selectionCycleIndex
+	selectionCycleIndex,
+	uploadPastedImage
 } from '@cloudillo/canvas-tools'
 import {
 	docRef,
@@ -41,10 +41,8 @@ import {
 import { downloadYDocExport } from '@cloudillo/crdt'
 import {
 	AppDocBar,
-	Button,
+	CloseCodeError,
 	DocBarMenu,
-	EmptyState,
-	IcError,
 	IcExport,
 	LoadingSpinner,
 	MenuItem,
@@ -80,10 +78,6 @@ import type { ConnectorEndpointPreview, GeometryOverrides } from './connectors/i
 // App version injected at build time
 declare const __APP_VERSION__: string
 
-import { isBoundConnector } from './connectors/index.js'
-import { bindEndpoint } from './connectors/lifecycle.js'
-import { objectLabel } from './components/ObjectRenderer.js'
-import type { Bounds, IdealloObject, ObjectId, StoredObject } from './crdt/index.js'
 import {
 	CLIPBOARD_APP,
 	clipboardFileRef,
@@ -91,6 +85,10 @@ import {
 	type IdealloClipboard,
 	pasteClipboard
 } from './clipboard.js'
+import { objectLabel } from './components/ObjectRenderer.js'
+import { isBoundConnector } from './connectors/index.js'
+import { bindEndpoint } from './connectors/lifecycle.js'
+import type { Bounds, IdealloObject, ObjectId, StoredObject } from './crdt/index.js'
 import {
 	addObject,
 	bringForward,
@@ -2525,21 +2523,7 @@ export function IdealloApp() {
 
 	const loadError = ideallo.cloudillo.error
 	if (loadError) {
-		return (
-			<EmptyState
-				fill
-				color="error"
-				icon={<IcError />}
-				title={
-					loadError.code === 4401 || loadError.code === 4403
-						? t('You no longer have access')
-						: loadError.code === 4404
-							? t('Document not found')
-							: t('Connection error')
-				}
-				actions={<Button onClick={() => location.reload()}>{t('Retry')}</Button>}
-			/>
-		)
+		return <CloseCodeError code={loadError.code} />
 	}
 	if (!ideallo.cloudillo.synced) return <LoadingSpinner />
 

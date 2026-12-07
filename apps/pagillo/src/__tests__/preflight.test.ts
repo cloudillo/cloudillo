@@ -43,7 +43,7 @@ describe('oversetTarget', () => {
 })
 
 describe('preflightRows', () => {
-	const t = (key: string) => key
+	const t = (key: string, ..._rest: unknown[]) => key
 	const layout = (l: Partial<LayoutState> = {}) =>
 		({
 			overset: [],

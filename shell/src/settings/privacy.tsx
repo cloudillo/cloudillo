@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { downloadBlob, errorMessage, type ExportStatus, FetchError } from '@cloudillo/core'
+import { downloadBlob, type ExportStatus, errorMessage, FetchError } from '@cloudillo/core'
 import {
 	Button,
 	Field,
@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useActiveCommunity } from '../context/index.js'
 import { formatBytes } from '../utils.js'
+import { DefaultRelationField } from './default-relation-field.js'
 import { SwitchRow, useSettings } from './settings.js'
 
 const EXPORT_POLL_MS = 5000
@@ -247,6 +248,14 @@ export function PrivacySettings() {
 						}
 					/>
 				</List>
+				{!community && (
+					<DefaultRelationField
+						settings={settings}
+						onChange={onSettingChange}
+						connectLabel={t('Connect')}
+						hint={t('Which option visitors see first on your profile.')}
+					/>
+				)}
 			</Panel>
 
 			<Panel title={t('Messages')}>

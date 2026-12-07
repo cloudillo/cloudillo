@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { PorchEntry } from '@cloudillo/core'
-import { Button, IcDropdown, Menu, MenuItem, makeChannel, Text, VBox } from '@cloudillo/react'
+import { Button, Menu, MenuItem, makeChannel, Text, VBox } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -45,10 +45,9 @@ export function RoomPicker({ tenant, value, onChange, rooms: roomsProp }: RoomPi
 		<VBox gap={0}>
 			<Menu
 				trigger={
-					<Button variant="link" aria-label={t('Room')}>
+					<Button variant="link" aria-label={t('Room')} caret>
 						<IcRoom />
 						{current ? `~${current.title || current.name}` : t('~ Open floor')}
-						<IcDropdown />
 					</Button>
 				}
 			>

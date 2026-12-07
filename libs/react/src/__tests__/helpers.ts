@@ -24,4 +24,17 @@ export function trustedClick(target: Element) {
 	}
 }
 
+/** The real `@cloudillo/core` submodules the jsdom mocks build on; spread first, override after. */
+export async function coreSubmodules() {
+	return {
+		...(await import('../../../core/lib/close-codes.js')),
+		...(await import('../../../core/lib/urls.js')),
+		...(await import('../../../core/lib/utils.js')),
+		...(await import('../../../core/lib/api-registry.js')),
+		...(await import('../../../core/lib/file-utils.js')),
+		...(await import('../../../core/lib/presence.js')),
+		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges
+	}
+}
+
 // vim: ts=4

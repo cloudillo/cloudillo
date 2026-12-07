@@ -1043,64 +1043,6 @@ h3.c-property-section-header {
 	flex: 1;
 }
 
-/* Split present button */
-.c-present-split {
-	display: flex;
-	position: relative;
-	align-items: stretch;
-	border: 1px solid var(--col-outline);
-	border-radius: var(--radius-sm);
-}
-
-.c-present-split__main {
-	border-top-right-radius: 0 !important;
-	border-bottom-right-radius: 0 !important;
-	border: none !important;
-}
-
-.c-present-split__caret {
-	border-top-left-radius: 0 !important;
-	border-bottom-left-radius: 0 !important;
-	border: none !important;
-	border-left: 1px solid var(--col-outline) !important;
-	padding: 0 4px !important;
-	font-size: 10px;
-	aspect-ratio: unset !important;
-}
-
-.c-present-split__dropdown {
-	position: absolute;
-	bottom: 100%;
-	left: 0;
-	margin-bottom: var(--space-1);
-	background: var(--col-container);
-	border: 1px solid var(--col-outline);
-	border-radius: var(--radius-sm);
-	box-shadow: var(--shadow-lg, 0 4px 12px rgba(0, 0, 0, 0.15));
-	z-index: 100;
-	min-width: 180px;
-	overflow: hidden;
-}
-
-.c-present-split__option {
-	display: flex;
-	align-items: center;
-	gap: var(--space-2);
-	width: 100%;
-	padding: var(--space-2) var(--space-3);
-	background: none;
-	border: none;
-	color: var(--col-on-container);
-	cursor: pointer;
-	font-size: 13px;
-	text-align: left;
-	white-space: nowrap;
-}
-
-.c-present-split__option:hover {
-	background: var(--col-container-secondary);
-}
-
 /* Presentation mode - following indicator */
 .c-presentation-container.following {
 	border: 4px solid var(--col-primary);
@@ -2832,11 +2774,4 @@ span.view-picker-counter {
 .c-presenter-notes__empty {
 	opacity: 0.5;
 	font-style: italic;
-}
-
-.c-present-split__hint {
-	padding: var(--space-1) var(--space-3);
-	font-size: 12px;
-	opacity: 0.75;
-	max-width: 16rem;
 }

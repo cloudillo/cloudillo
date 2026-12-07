@@ -16,6 +16,8 @@ import type { Profile } from '@cloudillo/types'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { inviteToCommunity } from './community-invitations.js'
+
 interface InviteMembersDialogProps {
 	open: boolean
 	onClose: () => void
@@ -64,16 +66,13 @@ export function InviteMembersDialog({
 		for (const invitee of selected) {
 			if (cancelledRef.current) break
 			try {
-				await api.actions.create({
-					type: 'INVT',
-					audienceTag: invitee.idTag,
-					subject: '@' + communityIdTag,
-					content: {
-						role: 'member',
-						groupName: communityName || communityIdTag,
-						...(message.trim() ? { message: message.trim() } : {})
-					}
-				})
+				await inviteToCommunity(
+					api,
+					invitee.idTag,
+					communityIdTag,
+					communityName,
+					message.trim() || undefined
+				)
 				successfulTags.add(invitee.idTag)
 			} catch (err) {
 				console.error('Failed to send invitation to', invitee.idTag, err)

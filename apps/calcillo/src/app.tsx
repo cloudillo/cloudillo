@@ -23,6 +23,7 @@ import {
 	Alert,
 	AppDocBar,
 	Button,
+	CloseCodeError,
 	DialogContainer,
 	DocBarMenu,
 	IcCopyLink,
@@ -967,6 +968,7 @@ export function CalcilloApp() {
 	)
 
 	if (renderMode) return null
+	if (cloudillo.error) return <CloseCodeError code={cloudillo.error.code} />
 
 	if (embedded) {
 		return (

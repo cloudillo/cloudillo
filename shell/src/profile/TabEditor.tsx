@@ -17,7 +17,8 @@ const TAB_LABELS: Record<string, string> = {
 	about: 'About',
 	connections: 'Connections',
 	gallery: 'Gallery',
-	files: 'Files'
+	files: 'Files',
+	partners: 'Partners'
 }
 
 // ============================================================================
@@ -32,7 +33,7 @@ interface TabEditorProps {
 
 export function TabEditor({ tabConfig, onChange, isCommunity }: TabEditorProps) {
 	const { t } = useTranslation()
-	const tabs = getEffectiveTabs(tabConfig)
+	const tabs = getEffectiveTabs(tabConfig, isCommunity)
 	const defaultTab = tabConfig?.defaultTab || tabs.find((tab) => tab.visible)?.id || 'feed'
 
 	function defaultLabel(tab: TabEntry): string {

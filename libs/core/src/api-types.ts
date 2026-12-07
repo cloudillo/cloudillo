@@ -1207,7 +1207,8 @@ export const tProfileKeys = T.struct({
 	settings: T.optional(
 		T.struct({
 			connectionMode: T.optional(T.literal('M', 'A', 'I').catch('unknown')),
-			allowFollowers: T.optional(T.boolean)
+			allowFollowers: T.optional(T.boolean),
+			defaultRelation: T.optional(T.literal('connect', 'follow').catch('unknown'))
 		})
 	),
 	extra: T.optional(T.record(T.string)),

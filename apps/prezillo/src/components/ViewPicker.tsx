@@ -17,7 +17,11 @@ import {
 	IcPrev,
 	IcShare,
 	IcSidebar,
+	MenuDivider,
+	MenuHeader,
+	MenuItem,
 	monogramFor,
+	SplitButton,
 	useDarkMode,
 	useNearSet,
 	useOutsideClick
@@ -206,14 +210,7 @@ export function ViewPicker({
 		[followingClientId, onFollow, onUnfollow]
 	)
 
-	// Present dropdown state
-	const [showPresentDropdown, setShowPresentDropdown] = React.useState(false)
-	const presentDropdownRef = React.useRef<HTMLDivElement>(null)
-	// Checked each time the dropdown opens (displays come and go)
 	const [secondScreen, setSecondScreen] = React.useState(false)
-
-	// Close present dropdown on outside click
-	useOutsideClick(presentDropdownRef, () => setShowPresentDropdown(false), showPresentDropdown)
 
 	// Handle slide picker selection
 	const handleSlideSelect = React.useCallback(
@@ -250,117 +247,67 @@ export function ViewPicker({
 					<IcStop />
 				</button>
 			) : (
-				<div ref={presentDropdownRef} className="c-present-split me-2">
-					<button
+				<SplitButton
+					className="me-2"
+					icon={<IcPlay />}
+					aria-label={t('Present in window')}
+					immediate
+					onClick={() => onPresent(false)}
+					disabled={!canPresent}
+					menuLabel={t('Presentation options')}
+					menuPlacement="top-start"
+					onMenuOpenChange={(open) => {
+						// Checked each time the menu opens (displays come and go)
+						if (open) detectExternalDisplay().then(setSecondScreen, () => {})
+					}}
+				>
+					<MenuItem
+						icon={<IcPlay />}
+						label={t('Present in window')}
 						onClick={() => onPresent(false)}
-						className="c-button icon c-present-split__main"
-						title={t('Present in window')}
-						disabled={!canPresent}
-					>
-						<IcPlay />
-					</button>
-					<button
-						onClick={() => {
-							if (!showPresentDropdown) {
-								detectExternalDisplay().then(setSecondScreen, () => {})
-							}
-							setShowPresentDropdown(!showPresentDropdown)
-						}}
-						className="c-button icon c-present-split__caret"
-						title={t('Presentation options')}
-						aria-label={t('Presentation options')}
-						aria-expanded={showPresentDropdown}
-						disabled={!canPresent}
-					>
-						<IcDropdown />
-					</button>
-					{showPresentDropdown && (
-						<div className="c-present-split__dropdown">
-							<button
-								className="c-present-split__option"
-								onClick={() => {
-									onPresent(false)
-									setShowPresentDropdown(false)
-								}}
-							>
-								<IcPlay />
-								<span>{t('Present in window')}</span>
-							</button>
-							{document.fullscreenEnabled && (
-								<button
-									className="c-present-split__option"
-									onClick={() => {
-										onPresent(true)
-										setShowPresentDropdown(false)
-									}}
-								>
-									<IcFullscreen />
-									<span>{t('Present fullscreen')}</span>
-								</button>
-							)}
-							<button
-								className="c-present-split__option"
-								onClick={() => {
-									// Opens the presenter popup: must stay synchronous in this click
-									onPresent(!!document.fullscreenEnabled, true)
-									setShowPresentDropdown(false)
-								}}
-							>
-								<IcPlay />
-								<span>{t('Present with notes')}</span>
-							</button>
-							{onPresentOn && 'PresentationRequest' in window && (
-								<button
-									className="c-present-split__option"
-									onClick={() => {
-										// Opens the browser's display picker: must stay synchronous in this click
-										onPresentOn()
-										setShowPresentDropdown(false)
-									}}
-								>
-									<IcFullscreen />
-									<span>{t('Present on…')}</span>
-								</button>
-							)}
-							{secondScreen && (
-								<div className="c-present-split__hint" role="note">
-									{t(
-										'Second screen detected — the audience view will open there'
-									)}
-								</div>
-							)}
-							{(onSharePresent || onShareFollow) && (
-								<>
-									<div className="c-present-split__divider" />
-									{onSharePresent && (
-										<button
-											className="c-present-split__option"
-											onClick={() => {
-												onSharePresent()
-												setShowPresentDropdown(false)
-											}}
-										>
-											<IcShare />
-											<span>{t('Share for presenting')}</span>
-										</button>
-									)}
-									{onShareFollow && (
-										<button
-											className="c-present-split__option"
-											onClick={() => {
-												onShareFollow()
-												setShowPresentDropdown(false)
-											}}
-										>
-											<IcAudience />
-											<span>{t('Share for following')}</span>
-										</button>
-									)}
-								</>
-							)}
-						</div>
+					/>
+					{document.fullscreenEnabled && (
+						<MenuItem
+							icon={<IcFullscreen />}
+							label={t('Present fullscreen')}
+							onClick={() => onPresent(true)}
+						/>
 					)}
-				</div>
+					<MenuItem
+						icon={<IcPlay />}
+						label={t('Present with notes')}
+						// Opens the presenter popup: must stay synchronous in this click
+						onClick={() => onPresent(!!document.fullscreenEnabled, true)}
+					/>
+					{onPresentOn && 'PresentationRequest' in window && (
+						<MenuItem
+							icon={<IcFullscreen />}
+							label={t('Present on…')}
+							// Opens the browser's display picker: must stay synchronous in this click
+							onClick={() => onPresentOn()}
+						/>
+					)}
+					{secondScreen && (
+						<MenuHeader>
+							{t('Second screen detected — the audience view will open there')}
+						</MenuHeader>
+					)}
+					{(onSharePresent || onShareFollow) && <MenuDivider />}
+					{onSharePresent && (
+						<MenuItem
+							icon={<IcShare />}
+							label={t('Share for presenting')}
+							onClick={() => onSharePresent()}
+						/>
+					)}
+					{onShareFollow && (
+						<MenuItem
+							icon={<IcAudience />}
+							label={t('Share for following')}
+							onClick={() => onShareFollow()}
+						/>
+					)}
+				</SplitButton>
 			)}
 
 			<button

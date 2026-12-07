@@ -5,6 +5,15 @@ export * from './api.js'
 export * from './api-client.js'
 export * from './api-registry.js'
 export * from './api-types.js'
+export {
+	CLOSE_DENIED,
+	CLOSE_NOT_FOUND,
+	CLOSE_TOO_LARGE,
+	CLOSE_UNAUTHORIZED,
+	CLOSE_UPDATE_REFUSED,
+	CLOSE_UPDATE_UNSENT,
+	closeCodeError
+} from './close-codes.js'
 export * from './color.js'
 export * from './embed-render.js'
 export * from './embed-view.js'

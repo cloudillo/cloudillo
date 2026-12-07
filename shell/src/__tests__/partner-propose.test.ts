@@ -24,6 +24,10 @@ describe('proposeBlocked', () => {
 	it('leaves no relation open', () => {
 		expect(proposeBlocked({ 'a.tld': null }, 'a.tld', 'b.tld')).toBe(false)
 	})
+
+	it('leaves a failed lookup open', () => {
+		expect(proposeBlocked({ 'a.tld': 'unknown' }, 'a.tld', 'b.tld')).toBe(false)
+	})
 })
 
 describe('defaultFrom', () => {

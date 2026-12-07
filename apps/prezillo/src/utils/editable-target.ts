@@ -20,7 +20,8 @@ export const POPOVER_TARGET_SELECTOR = [
 	'.c-template-selector__dropdown',
 	'.c-template-panel__menu',
 	'.c-presenter-indicator__dropdown',
-	'.c-present-split__dropdown'
+	// any open Menu (only mounted while open), incl. the present SplitButton's
+	'.c-menu'
 ].join(', ')
 
 /**

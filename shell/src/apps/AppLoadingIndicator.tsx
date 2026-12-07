@@ -12,6 +12,7 @@
  * - Respects reduced motion preferences
  */
 
+import { closeCodeError } from '@cloudillo/core'
 import { Button, EmptyState, IcError, LoadingSpinner, mergeClasses, VBox } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -41,18 +42,11 @@ function getErrorText(
 	fallback: string | undefined,
 	t: ReturnType<typeof useTranslation>['t']
 ): string {
-	switch (code) {
-		case 4401:
-			return t('Authentication failed')
-		case 4403:
-			return t('Access denied')
-		case 4404:
-			return t('Document not found')
-		case 4413:
-			return t('Document too large to sync')
-		default:
-			return fallback || t('app.loading.error', 'Failed to load app')
+	if (code !== undefined && code >= 4400 && code < 4500) {
+		const title = closeCodeError(code, '').title
+		if (title) return t(title)
 	}
+	return fallback || t('app.loading.error', 'Failed to load app')
 }
 
 /**

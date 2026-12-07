@@ -1,4 +1,10 @@
 {
+	"Connection error": "Kapcsolódási hiba",
+	"Couldn't save your changes": "Nem sikerült menteni a módosításokat",
+	"Document too large to sync": "A dokumentum túl nagy a szinkronizáláshoz",
+	"You no longer have access": "Már nincs hozzáférésed",
+	"Document not found": "Dokumentum nem található",
+	"Retry": "Újrapróbálkozás",
 	"Select a range first": "Előbb jelölj ki egy tartományt",
 	"Name selection": "Kijelölés elnevezése",
 	"Range name": "Tartomány neve",

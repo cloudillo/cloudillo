@@ -89,6 +89,7 @@ import { QRCodeStory } from './qr-code.story.js'
 import { ComboboxStory, SkipLinkStory } from './combobox.story.js'
 import { SidebarStory } from './sidebar.story.js'
 import { SortableListStory } from './sortable-list.story.js'
+import { SplitButtonStory } from './split-button.story.js'
 import { TabStory } from './tab.story.js'
 import { TableStory } from './table.story.js'
 import { TagStory } from './tag.story.js'
@@ -169,6 +170,7 @@ function Contents() {
 			<DropdownStory />
 			<ToolbarStory />
 			<MenuStory />
+			<SplitButtonStory />
 			<ActionSheetStory />
 			<BottomSheetStory />
 			<AccordionStory />

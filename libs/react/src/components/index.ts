@@ -167,6 +167,9 @@ export type {
 } from './DropZone/index.js'
 // DropZone Component
 export { DropZone, FileButton, pickFiles, useFilePicker } from './DropZone/index.js'
+export type { CloseCodeErrorProps } from './CloseCodeError/index.js'
+// CloseCodeError Component
+export { CloseCodeError } from './CloseCodeError/index.js'
 export type { EmptyStateProps, EmptyStateSize } from './EmptyState/index.js'
 // EmptyState Component
 export { EmptyState } from './EmptyState/index.js'
@@ -477,6 +480,9 @@ export type {
 } from './SortableList/index.js'
 // SortableList Component
 export { SortableGroup, SortableList } from './SortableList/index.js'
+export type { SplitButtonProps } from './SplitButton/index.js'
+// SplitButton Component
+export { SplitButton } from './SplitButton/index.js'
 export type { SpotlightOverlayProps } from './SpotlightOverlay/index.js'
 // SpotlightOverlay Component
 export { SpotlightOverlay } from './SpotlightOverlay/index.js'

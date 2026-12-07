@@ -9,6 +9,27 @@ has the same version number `X.Y.Z`. The format follows
 Every release has a **Security** section: security fixes and hardening in the web client.
 `release.sh` in cloudillo-rs refuses a tag whose version has no section here.
 
+## [Unreleased]
+
+### Added
+- `@cloudillo/core`: `tProfileKeys.settings.defaultRelation` (`'connect' | 'follow'`,
+  unrecognised values decode as `'unknown'`).
+- `@cloudillo/core`: CRDT close-code constants (`CLOSE_UPDATE_REFUSED`, `CLOSE_UNAUTHORIZED`,
+  `CLOSE_DENIED`, `CLOSE_NOT_FOUND`, `CLOSE_TOO_LARGE`, `CLOSE_UPDATE_UNSENT`) and
+  `closeCodeError()`.
+- `@cloudillo/react`: `SplitButton` and `CloseCodeError` components; `caret` prop on `Button`.
+- Large CRDT updates are sent over an HTTP side channel; apps show "Document too large to sync" /
+  "Couldn't save your changes" instead of reconnecting forever.
+- Shell: relationship control on profiles — Connect / Follow (Join for communities), Accept /
+  Decline for incoming requests and invitations, Mute / Unmute.
+- Shell: "As community" menu on profiles, to propose partnerships or send invitations as a
+  community you manage.
+- Shell: Partners tab on community profiles.
+- Shell: default relation (Connect / Follow) setting in privacy and community settings.
+
+### Changed
+- Shell: unfollowing a profile no longer asks for confirmation; it shows an Undo toast instead.
+
 ## [0.8.22] - 2026-10-30
 
 ### Security

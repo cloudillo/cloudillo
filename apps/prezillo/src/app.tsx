@@ -48,12 +48,11 @@ import {
 	AppDocBar,
 	type BottomSheetSnapPoint,
 	Button,
+	CloseCodeError,
 	DialogContainer,
 	DocBarMenu,
-	EmptyState,
 	ExportProgressDialog,
 	IcCopyLink,
-	IcError,
 	IcExport,
 	IcFullscreen,
 	IcPdf,
@@ -175,6 +174,13 @@ type CanvasObject = PrezilloObject & {
 }
 
 import {
+	CLIPBOARD_APP,
+	clipboardFileRef,
+	collectClipboard,
+	type PrezilloClipboard,
+	pasteClipboard
+} from './clipboard'
+import {
 	addObject as addCrdtObject,
 	addObjectToTemplate,
 	bringForward,
@@ -191,13 +197,6 @@ import {
 	updateObjectPosition,
 	updateObjectRotation
 } from './crdt'
-import {
-	CLIPBOARD_APP,
-	clipboardFileRef,
-	collectClipboard,
-	type PrezilloClipboard,
-	pasteClipboard
-} from './clipboard'
 import { downloadPDF, downloadPPTX } from './export'
 import { registerPendingImageTempId } from './hooks'
 import { IcAudience, IcDebug, IcPlay, IcPptx, IcRepair } from './icons.js'
@@ -1448,21 +1447,7 @@ export function PrezilloApp() {
 
 	const loadError = prezillo.cloudillo.error
 	if (loadError) {
-		return (
-			<EmptyState
-				fill
-				color="error"
-				icon={<IcError />}
-				title={
-					loadError.code === 4401 || loadError.code === 4403
-						? t('You no longer have access')
-						: loadError.code === 4404
-							? t('Document not found')
-							: t('Connection error')
-				}
-				actions={<Button onClick={() => location.reload()}>{t('Retry')}</Button>}
-			/>
-		)
+		return <CloseCodeError code={loadError.code} />
 	}
 	if (!prezillo.cloudillo.synced) return <LoadingSpinner />
 

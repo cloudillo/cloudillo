@@ -6,6 +6,7 @@ import { downloadYDocExport, initPresence } from '@cloudillo/crdt'
 import {
 	AppDocBar,
 	Button,
+	CloseCodeError,
 	DialogContainer,
 	DocBarMenu,
 	EmptyState,
@@ -459,7 +460,7 @@ export function PagilloApp() {
 	const mdImport = useMarkdownImport({ yDoc, doc, editor, undo, toast, empty, onGo: goSection })
 
 	if (error) {
-		return <EmptyState icon={<IcPagillo />} title={t('Connection Error')} />
+		return <CloseCodeError code={error.code} icon={<IcPagillo />} />
 	}
 	if (!synced) return <LoadingSpinner />
 

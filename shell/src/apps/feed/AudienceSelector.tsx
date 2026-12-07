@@ -4,7 +4,6 @@
 import {
 	Button,
 	IcCheck,
-	IcDropdown,
 	Menu,
 	MenuDivider,
 	MenuItem,
@@ -131,10 +130,9 @@ export function AudienceSelector({ target, ownRepostIds, onChange }: AudienceSel
 		<Menu
 			placement="bottom-start"
 			trigger={
-				<Button variant="ghost" color="secondary" size="sm" aria-label={t('Post to')}>
+				<Button variant="ghost" color="secondary" size="sm" aria-label={t('Post to')} caret>
 					<ProfilePicture profile={resolved} srcTag={resolved.idTag} size="xs" />
 					{resolved.name || resolved.idTag}
-					<IcDropdown />
 				</Button>
 			}
 		>

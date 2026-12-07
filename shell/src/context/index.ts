@@ -60,6 +60,7 @@ export {
 	fromCommunity,
 	fromPerson,
 	useLedCommunities,
+	useModeratedCommunities,
 	usePendingConnRequests,
 	useSidebar
 } from './hooks'

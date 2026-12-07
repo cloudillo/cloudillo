@@ -12,6 +12,8 @@
 	"You no longer have access": "Már nincs hozzáférésed",
 	"Document not found": "Dokumentum nem található",
 	"Connection error": "Kapcsolódási hiba",
+	"Couldn't save your changes": "Nem sikerült menteni a módosításokat",
+	"Document too large to sync": "A dokumentum túl nagy a szinkronizáláshoz",
 	"Retry": "Újrapróbálkozás",
 	"Export to JSON": "Exportálás JSON-ba",
 	"Export to PDF": "Exportálás PDF-ként",

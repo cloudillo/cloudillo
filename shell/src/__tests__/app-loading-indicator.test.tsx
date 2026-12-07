@@ -8,7 +8,7 @@
  * is an effect dependency — so a stage change during the fade ran the cleanup, killed
  * the timer and stranded `fadingOut === true`. The embed hits this every time: the app
  * bus fires `notifyReady('auth')` on a successful handshake, and the CRDT socket then
- * closes 4403 ~50ms later. Spinner → "Access denied" → blank box.
+ * closes 4403 ~50ms later. Spinner → "You no longer have access" → blank box.
  */
 
 import { jest } from '@jest/globals'
@@ -68,7 +68,7 @@ describe('AppLoadingIndicator', () => {
 		const overlay = container.querySelector('.c-app-loading')
 		expect(overlay).not.toBeNull()
 		expect(overlay?.className).not.toContain('c-app-loading--fade-out')
-		expect(overlay?.textContent).toContain('Access denied')
+		expect(overlay?.textContent).toContain('You no longer have access')
 	})
 
 	it('should still hide once ready with no error', () => {
@@ -104,8 +104,28 @@ describe('AppLoadingIndicator', () => {
 		advance(SHOW_DELAY_MS + 1)
 
 		const overlay = container.querySelector('.c-app-loading')
-		expect(overlay?.textContent).toContain('Access denied')
+		expect(overlay?.textContent).toContain('You no longer have access')
 		expect(overlay?.getAttribute('role')).toBe('alert')
+	})
+
+	it.each([
+		[4413, 'Document too large to sync'],
+		[4422, "Couldn't save your changes"],
+		[4429, "Couldn't save your changes"]
+	])('should map close code %s to "%s"', (code, text) => {
+		const { container } = render(<AppLoadingIndicator stage="error" errorCode={code} />)
+		advance(SHOW_DELAY_MS + 1)
+
+		expect(container.querySelector('.c-app-loading')?.textContent).toContain(text)
+	})
+
+	it('should keep the fallback message for an unmapped 44xx code', () => {
+		const { container } = render(
+			<AppLoadingIndicator stage="error" errorCode={4499} errorMessage="boom" />
+		)
+		advance(SHOW_DELAY_MS + 1)
+
+		expect(container.querySelector('.c-app-loading')?.textContent).toContain('boom')
 	})
 })
 

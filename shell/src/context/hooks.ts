@@ -16,7 +16,7 @@ import {
 	setApiToken
 } from '@cloudillo/core'
 import { apiAtom, authAtom, useApi, useAuth, useIsDesktop, useToast } from '@cloudillo/react'
-import type { ActionView } from '@cloudillo/types'
+import { type ActionView, ROLE_LEVELS, roleLevel } from '@cloudillo/types'
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -1185,12 +1185,21 @@ export function useContextName(): string {
  * rather than told who I am; rechecked when a trust decision changes.
  */
 export function useLedCommunities(): CommunityRef[] {
+	return useCommunitiesAtLevel(ROLE_LEVELS.leader)
+}
+
+/** As `useLedCommunities`, for the communities where I am moderator or leader. */
+export function useModeratedCommunities(): CommunityRef[] {
+	return useCommunitiesAtLevel(ROLE_LEVELS.moderator)
+}
+
+function useCommunitiesAtLevel(minLevel: number): CommunityRef[] {
 	const communities = useAtomValue(communitiesAtom)
 	// The gate reads these; not `contextRolesAtom`, which `getTokenFor` writes (would loop)
 	const sessionTrust = useAtomValue(sessionTrustAtom)
 	const storedTrust = useAtomValue(storedTrustAtom)
 	const { getTokenFor } = useApiContext()
-	const [led, setLed] = React.useState<CommunityRef[]>([])
+	const [matching, setMatching] = React.useState<CommunityRef[]>([])
 
 	React.useEffect(
 		function loadLed() {
@@ -1199,20 +1208,28 @@ export function useLedCommunities(): CommunityRef[] {
 			Promise.all(
 				joined.map((c) =>
 					getTokenFor(c.idTag)
-						.then((r) => !!r?.roles.includes('leader'))
+						.then((r) => roleLevel(r?.roles) >= minLevel)
 						.catch(() => false)
 				)
 			).then((flags) => {
-				if (!cancelled) setLed(joined.filter((_c, i) => flags[i]))
+				if (cancelled) return
+				const next = joined.filter((_c, i) => flags[i])
+				// Same list → same array, so consumers' effects don't re-run on every trust change
+				setMatching((prev) =>
+					prev.length === next.length &&
+					prev.every((c, i) => c.idTag === next[i].idTag && c.name === next[i].name)
+						? prev
+						: next
+				)
 			})
 			return () => {
 				cancelled = true
 			}
 		},
-		[communities, getTokenFor, sessionTrust, storedTrust]
+		[communities, getTokenFor, sessionTrust, storedTrust, minLevel]
 	)
 
-	return led
+	return matching
 }
 
 /** The active context when it is a community, else `undefined` (home). */

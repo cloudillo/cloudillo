@@ -22,10 +22,6 @@ function pushDocInfo(info: DocInfo) {
 
 /** Same stand-in as `docbar-rename.test.tsx` — see the reasoning there. */
 jest.unstable_mockModule('@cloudillo/core', async () => {
-	const { docRef, getCrdtUrl, getFileUrl } = await import('../../../core/lib/urls.js')
-	const { delay, idHue } = await import('../../../core/lib/utils.js')
-	const fileUtils = await import('../../../core/lib/file-utils.js')
-	const presence = await import('../../../core/lib/presence.js')
 	const bus = {
 		resId: '@node.example:doc1',
 		ownerTag: '@node.example',
@@ -40,18 +36,9 @@ jest.unstable_mockModule('@cloudillo/core', async () => {
 			return () => docInfoHandlers.delete(cb)
 		}
 	}
-	const apiRegistry = await import('../../../core/lib/api-registry.js')
 	return {
-		...presence,
-		...fileUtils,
-		...apiRegistry,
-		delay,
-		docRef,
-		getCrdtUrl,
-		getFileUrl,
-		idHue,
+		...(await (await import('./helpers.js')).coreSubmodules()),
 		docBaseName: () => undefined,
-		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges,
 		getAppBus: () => bus,
 		parseAppHash: () => ({ isEmbed: false }),
 		createApiClient: () => ({ profiles: { getBatch: async () => [] } })

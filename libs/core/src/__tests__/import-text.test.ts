@@ -10,7 +10,7 @@ import {
 } from '../import-text.js'
 
 describe('refuseImport', () => {
-	const t = (key: string) => key
+	const t = (key: string, ..._rest: unknown[]) => key
 	const bus = (access: 'read' | 'comment' | 'write') => {
 		const calls: [boolean, string?][] = []
 		return {

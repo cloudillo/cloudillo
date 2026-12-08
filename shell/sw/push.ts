@@ -13,6 +13,7 @@ import { requestTokenOnce, waitForToken } from './token-replay.js'
 interface ExtendedNotificationOptions extends NotificationOptions {
 	image?: string
 	sound?: string
+	renotify?: boolean
 }
 
 declare const self: ServiceWorkerGlobalScope
@@ -79,7 +80,17 @@ export function onPush(evt: PushEvent) {
 	// A payload-less or non-JSON push is still delivered, and the subscription is
 	// userVisibleOnly — so degrade to a generic notification rather than throwing
 	// and letting the browser substitute its own.
-	let data: { title?: string; body?: string; image?: string; path?: string } | undefined
+	let data:
+		| {
+				title?: string
+				body?: string
+				image?: string
+				path?: string
+				tag?: string
+				notifId?: string
+				seq?: number
+		  }
+		| undefined
 	try {
 		data = evt.data?.json()
 	} catch {
@@ -90,7 +101,11 @@ export function onPush(evt: PushEvent) {
 			body: data?.body,
 			icon: `${ASSET_BASE}/icon-192.png`,
 			image: data?.image,
-			data: { path: data?.path },
+			// `tag` (group key or row id) lets a group upsert replace its OS notification and
+			// lets the page close it on read; `renotify` without a `tag` throws, so only with one.
+			tag: data?.tag,
+			...(data?.tag ? { renotify: true } : {}),
+			data: { path: data?.path, notifId: data?.notifId },
 			sound: 'default',
 			vibrate: [200, 100, 100, 100, 200]
 		} as ExtendedNotificationOptions)
@@ -100,6 +115,13 @@ export function onPush(evt: PushEvent) {
 export function onNotificationClick(evt: NotificationEvent) {
 	debug('notification click')
 	if (evt.notification?.close) evt.notification.close()
+	// The path comes from the push payload: only follow it on our own origin
+	const raw = evt.notification?.data?.path
+	let target = '/'
+	try {
+		const u = new URL(typeof raw === 'string' ? raw : '/', self.location.origin)
+		if (u.origin === self.location.origin) target = u.pathname + u.search + u.hash
+	} catch {}
 	evt.waitUntil(
 		self.clients
 			.matchAll({
@@ -110,12 +132,11 @@ export function onNotificationClick(evt: NotificationEvent) {
 					const client = clientList[i]
 					if ('focus' in client) {
 						debug('focusing client', client.id)
-						client.navigate(evt.notification.data?.path || '/')
+						client.navigate(target)
 						return client.focus()
 					}
 				}
-				if (self.clients.openWindow)
-					return self.clients.openWindow(evt.notification.data?.path || '/')
+				if (self.clients.openWindow) return self.clients.openWindow(target)
 			})
 	)
 }

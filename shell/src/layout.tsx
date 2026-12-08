@@ -26,7 +26,6 @@ import {
 	useDialog,
 	useToast
 } from '@cloudillo/react'
-import type { ActionView } from '@cloudillo/types'
 import { useAtomValue, useSetAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -163,7 +162,7 @@ function Header({ inert }: { inert?: boolean }) {
 	const locationRef = React.useRef(location)
 	locationRef.current = location
 	//const [notifications, setNotifications] = React.useState<{ notifications?: number }>({})
-	const { setNotifications, loadNotifications } = useNotifications()
+	const { reload: loadNotifications, applyFrame } = useNotifications()
 	const { warning: toastWarning } = useToast()
 	const setKeyLoss = useSetAtom(keyLossAtom)
 	const setUnreachable = useSetAtom(bootUnreachableAtom)
@@ -230,19 +229,17 @@ function Header({ inert }: { inert?: boolean }) {
 		return () => window.removeEventListener('keydown', handleKeyDown)
 	}, [setSearch, toggleOmnibox, auth, singleKeyShortcuts])
 
-	useWsBus({ types: ['action'] }, function handleAction(msg) {
-		// During onboarding the user handles incoming invites/connections inline
-		// in the wizard; mirroring them into the notification bell is confusing
-		// and can divert the flow. Skip ingestion until onboarding finishes — the
-		// bell is reloaded fresh on completion (see Extras.finish).
-		if (location.pathname.startsWith('/onboarding/')) return
-		const action = msg.data as ActionView
-		if (action.status == 'notification' || action.status == 'confirmation')
-			setNotifications((n) => {
-				if (n.notifications.some((a) => a.id === action.id)) return n
-				return { notifications: [action, ...n.notifications] }
-			})
-	})
+	useWsBus(
+		{ types: ['notification', 'notificationsReadAll', 'notificationsSeen'] },
+		function handleNotificationFrame(msg) {
+			// During onboarding the user handles incoming invites/connections inline
+			// in the wizard; mirroring them into the notification bell is confusing
+			// and can divert the flow. Skip ingestion until onboarding finishes — the
+			// bell is reloaded fresh on completion (see Extras.finish).
+			if (location.pathname.startsWith('/onboarding/')) return
+			applyFrame(msg)
+		}
+	)
 
 	const [logoutDialogOpen, setLogoutDialogOpen] = React.useState(false)
 	const [logoutDirtyDocs, setLogoutDirtyDocs] = React.useState<DirtyDocSummary[]>([])

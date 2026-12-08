@@ -6,7 +6,7 @@ import type { ActionView } from '@cloudillo/types'
 import { atom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import * as React from 'react'
 
-import { useWsBus, type WsBusMsg } from '../../../ws-bus.js'
+import { useWsBus } from '../../../ws-bus.js'
 import type { Conversation } from '../types.js'
 import { conversationsAtom } from './useConversations.js'
 
@@ -25,8 +25,6 @@ const TYPING_EXPIRE_MS = 5000
 
 const NONE: Typist[] = []
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
-// `useWsBus` replays `lastMsg` to every subscriber on mount: never handle a frame twice.
-const handled = new WeakSet<WsBusMsg>()
 
 /** `typingAtom` reducer: add/replace a typist, or remove one by idTag (same object if absent). */
 export function applyTypist(
@@ -91,8 +89,6 @@ export function useTypingReceiver() {
 	)
 
 	useWsBus({ types: ['action'] }, function handleTyping(m) {
-		if (handled.has(m)) return
-		handled.add(m)
 		const a = m.data as ActionView
 		const me = auth?.idTag
 		const idTag = a?.issuer?.idTag

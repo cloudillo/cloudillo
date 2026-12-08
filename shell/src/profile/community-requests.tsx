@@ -18,7 +18,7 @@ import type { ActionView } from '@cloudillo/types'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { inviteMessage } from '../notifications/NotificationItem.js'
+import { inviteMessage } from '../notifications/kinds.js'
 
 interface PendingRequestsListProps {
 	communityIdTag: string

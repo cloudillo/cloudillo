@@ -131,6 +131,25 @@ export async function fetchAll<T>(
 	throw new Error(`fetchAll: more than ${maxPages} pages`)
 }
 
+/** `GET /notifications` filters; `kind` is a prefix (`action.`, `security.login`, …). */
+export interface ListNotificationsQuery {
+	unread?: boolean
+	archived?: boolean
+	kind?: string
+	cursor?: string
+	limit?: number
+}
+
+const tListNotificationsResult = T.array(Types.tNotification).skipInvalid()
+
+/** `GET /notifications/count`: `unseen` is the badge, `pending` the open decisions. */
+export const tNotificationCounts = T.struct({
+	unread: T.number,
+	unseen: T.number,
+	pending: T.number
+})
+export type NotificationCounts = T.TypeOf<typeof tNotificationCounts>
+
 /** Default upload profile; mirrors the backend's `DEFAULT_PROFILE` (cloudillo-file preset.rs). */
 export const DEFAULT_UPLOAD_PROFILE = 'standard'
 
@@ -774,17 +793,18 @@ export class ApiClient {
 		/** DELETE /actions/:actionId - Delete action */
 		delete: (actionId: string) => this.request('DELETE', `/actions/${actionId}`, T.nullValue),
 
-		/** POST /actions/:actionId/accept - Accept action */
-		accept: (actionId: string) =>
-			this.request('POST', `/actions/${actionId}/accept`, T.nullValue),
+		/** POST /actions/:actionId/accept - Accept action (`parentId`: file-share target folder) */
+		accept: (actionId: string, opts?: { parentId?: string }) =>
+			this.request(
+				'POST',
+				`/actions/${actionId}/accept`,
+				T.nullValue,
+				opts && { data: opts }
+			),
 
 		/** POST /actions/:actionId/reject - Reject action */
 		reject: (actionId: string) =>
 			this.request('POST', `/actions/${actionId}/reject`, T.nullValue),
-
-		/** POST /actions/:actionId/dismiss - Dismiss notification */
-		dismiss: (actionId: string) =>
-			this.request('POST', `/actions/${actionId}/dismiss`, T.nullValue),
 
 		/** POST /actions/:actionId/publish - Publish a draft action */
 		publish: (actionId: string, data?: Types.PublishActionRequest) =>
@@ -1427,7 +1447,7 @@ export class ApiClient {
 		/** PATCH /calendars/:calId/objects/:uid - Update a subset of fields on
 		 *  an event / task. Used by drag-and-resize where we only change
 		 *  dtstart/dtend/allDay and don't want a full-body round-trip. */
-		patchObject: (calId: string, uid: string, data: Types.CalendarObjectInput) =>
+		patchObject: (calId: string, uid: string, data: Types.CalendarObjectPatch) =>
 			this.request(
 				'PATCH',
 				`/calendars/${calId}/objects/${encodeURIComponent(uid)}`,
@@ -1625,7 +1645,38 @@ export class ApiClient {
 
 		/** DELETE /notifications/subscriptions/:id - Remove a push subscription */
 		unsubscribe: (subscriptionId: string) =>
-			this.request('DELETE', `/notifications/subscriptions/${subscriptionId}`, T.nullValue)
+			this.request('DELETE', `/notifications/subscriptions/${subscriptionId}`, T.nullValue),
+
+		/** GET /notifications - List notification rows (`kind` is a prefix filter) */
+		list: (query?: ListNotificationsQuery) =>
+			this.request('GET', '/notifications', tListNotificationsResult, {
+				query: query as QueryParams
+			}),
+
+		/** GET /notifications - List notification rows; `meta.next` is the next page's cursor */
+		listPaginated: (query?: ListNotificationsQuery) =>
+			this.requestWithMeta('GET', '/notifications', tListNotificationsResult, {
+				query: query as QueryParams
+			}),
+
+		/** GET /notifications/count - Unread, unseen (badge) and pending-decision counts */
+		count: () => this.request('GET', '/notifications/count', tNotificationCounts),
+
+		/** PATCH /notifications/:id - Mark read / archived; returns the updated row */
+		update: (notifId: string, patch: { read?: boolean; archived?: boolean }) =>
+			this.request('PATCH', `/notifications/${notifId}`, Types.tNotification, {
+				data: patch
+			}),
+
+		/** POST /notifications/read-all - Mark every row (optionally of a kind prefix) read */
+		readAll: (kind?: string) =>
+			this.request('POST', '/notifications/read-all', T.struct({ updated: T.number }), {
+				data: { kind }
+			}),
+
+		/** PUT /notifications/seen - Move the seen watermark (default: now); clears the badge */
+		seen: (until?: string) =>
+			this.request('PUT', '/notifications/seen', T.nullValue, { data: { until } })
 	}
 
 	// ========================================================================

@@ -26,9 +26,31 @@ Every release has a **Security** section: security fixes and hardening in the we
   community you manage.
 - Shell: Partners tab on community profiles.
 - Shell: default relation (Connect / Follow) setting in privacy and community settings.
+- `@cloudillo/core`: notifications API (`notifications.list`, `listPaginated`, `count`, `update`,
+  `readAll`, `seen`), `tNotificationCounts` and `ListNotificationsQuery`.
+- `@cloudillo/types`: `tNotification`, and the `INVT`, `MNTN`, `BDG` and `ACK` action types.
+- Shell: notification inbox with categories, per-category toast and sound settings, a
+  reminder field on calendar events, and notification counts on community chips.
+- `@cloudillo/core`: `CalendarObjectPatch` (the PATCH body type).
+- Shell: Files "Shared with me" view.
+- Shell: calendar events keep attendees (CN / PARTSTAT / ROLE / RSVP) and alarms the editor
+  doesn't show across edits.
 
 ### Changed
 - Shell: unfollowing a profile no longer asks for confirmation; it shows an Undo toast instead.
+- `@cloudillo/core`: `actions.accept(id, { parentId })` accepts a file share into a chosen folder.
+- `@cloudillo/core`: `calendars.patchObject()` takes a `CalendarObjectPatch` (was
+  `CalendarObjectInput`).
+- Shell: push notifications are grouped (`tag` / `renotify`), and a click only opens same-origin
+  paths.
+
+### Removed
+- `@cloudillo/core`: `actions.dismiss()` (the backend route is gone); archive the notification
+  row with `notifications.update(id, { archived: true })` instead.
+- `@cloudillo/types`: `tActionStatus` drops `'notification'` (it now decodes as `'unknown'`) and
+  adds `'rejected'`.
+- Shell: the separate "show this badge" notification flow (`addShownBadge`, `badgeFromAction`);
+  received badges rest at `active` and arrive as `BDG` notification rows.
 
 ## [0.8.22] - 2026-10-30
 

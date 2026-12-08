@@ -111,10 +111,12 @@ export interface FileOps {
 	pickNewVersion?: (file: File) => void
 }
 
-export const VIEW_MODES = ['browse', 'trash', 'managed'] as const
+export const VIEW_MODES = ['browse', 'trash', 'managed', 'shared'] as const
 export type ViewMode = (typeof VIEW_MODES)[number]
 
 export const TRASH_FOLDER_ID = '__trash__'
 export const MANAGED_FOLDER_ID = '__managed__'
+/** Accepted file shares nobody has placed in a folder yet */
+export const SHARED_FOLDER_ID = '__shared__'
 
 // vim: ts=4

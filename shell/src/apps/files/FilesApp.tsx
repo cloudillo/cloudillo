@@ -1198,14 +1198,20 @@ export function FilesApp() {
 								title={
 									isTrashView
 										? t('Trash is empty')
-										: currentFolderId
-											? t('This folder is empty')
-											: t('No files found')
+										: viewMode === 'shared'
+											? t('Nothing shared yet')
+											: currentFolderId
+												? t('This folder is empty')
+												: t('No files found')
 								}
 								description={
 									isTrashView
 										? t('Files you delete will appear here')
-										: t('Create a new document or upload files to get started')
+										: viewMode === 'shared'
+											? t('Files people share with you appear here')
+											: t(
+													'Create a new document or upload files to get started'
+												)
 								}
 							/>
 						) : displayMode === 'grid' ? (

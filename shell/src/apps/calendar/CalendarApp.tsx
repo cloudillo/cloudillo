@@ -482,16 +482,10 @@ export function CalendarApp() {
 		if (!api) return
 		const complete = obj.status !== 'COMPLETED'
 		try {
-			await api.calendars.replaceObject(obj.calId, obj.uid, {
+			await api.calendars.patchObject(obj.calId, obj.uid, {
 				todo: {
-					summary: obj.summary,
-					description: obj.description,
-					dtstart: obj.dtstart,
-					due: obj.dtend,
-					completed: complete ? dayjs().toISOString() : undefined,
-					status: complete ? 'COMPLETED' : 'NEEDS-ACTION',
-					priority: obj.priority,
-					rrule: obj.rrule
+					completed: complete ? dayjs().toISOString() : null,
+					status: complete ? 'COMPLETED' : 'NEEDS-ACTION'
 				}
 			})
 			if (selectedRef?.uid === obj.uid) {

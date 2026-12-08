@@ -411,10 +411,46 @@ export function rruleToHuman(
 	return base
 }
 
+/** Minutes before start for a relative VALARM trigger (`-PT15M`, `-P1D`, `PT0S`); null for absolute/after-start/unparseable. */
+export function alarmTriggerToMinutes(trigger: string | undefined): number | null {
+	const m = trigger?.match(/^(-)?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/)
+	if (!m) return null
+	const [, neg, w, d, h, min, s] = m
+	const total =
+		Number(w ?? 0) * 10080 +
+		Number(d ?? 0) * 1440 +
+		Number(h ?? 0) * 60 +
+		Number(min ?? 0) +
+		Math.floor(Number(s ?? 0) / 60)
+	if (total === 0) return 0
+	return neg ? total : null
+}
+
+/** Reminder select value: minutes before start, '' (none), or 'keep' (present but not representable). */
+export type ReminderValue = number | '' | 'keep'
+
+export function loadReminder(alarms: EventInput['alarms']): ReminderValue {
+	const m = alarmTriggerToMinutes(alarms?.[0]?.trigger)
+	return m ?? (alarms?.length ? 'keep' : '')
+}
+
+/** Alarms to save: unchanged → the event's own verbatim; '' → none; minutes → one DISPLAY alarm. */
+export function reminderAlarms(
+	value: ReminderValue,
+	loaded: ReminderValue | undefined,
+	existing: EventInput['alarms'],
+	summary: string
+): EventInput['alarms'] {
+	if (loaded !== undefined && value === loaded) return existing
+	if (typeof value !== 'number') return undefined
+	return [
+		{ action: 'DISPLAY', trigger: value === 0 ? 'PT0S' : `-PT${value}M`, description: summary }
+	]
+}
+
 /** Round-trip the fields we can read back from a CalendarObjectOutput into an EventInput,
- *  so callers like drag/resize can PUT a full body without losing the non-date fields.
- *  Attendees, alarms and categories aren't exposed on the output shape today and will
- *  be dropped — same limitation the editor already has. */
+ *  so callers like drag/resize can send a full body without losing the non-date fields.
+ *  EXDATE is left out: it belongs to the master it was read from. */
 export function eventObjectToInput(obj: CalendarObjectOutput): EventInput {
 	return {
 		summary: obj.summary,
@@ -425,7 +461,10 @@ export function eventObjectToInput(obj: CalendarObjectOutput): EventInput {
 		allDay: obj.allDay,
 		rrule: obj.rrule,
 		status: obj.status,
-		organizer: obj.organizer
+		organizer: obj.organizer,
+		attendees: obj.attendees,
+		categories: obj.categories,
+		alarms: obj.alarms
 	}
 }
 

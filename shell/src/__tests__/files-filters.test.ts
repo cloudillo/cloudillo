@@ -184,6 +184,14 @@ describe('buildFileFilterParams', () => {
 		})
 	})
 
+	it('shared maps only q', () => {
+		expect(build('q=x&scope=all&type=doc', { viewMode: 'shared' })).toEqual({
+			parentId: '__shared__',
+			include: ['parent'],
+			q: 'x'
+		})
+	})
+
 	it('type keeps subfolders in folder scope only', () => {
 		expect(build('type=doc').type).toBe('CRDT,RTDB,FLDR')
 		expect(build('type=file').type).toBe('BLOB,FLDR')

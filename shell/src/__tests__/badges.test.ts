@@ -2,20 +2,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * Reducing `BDG` actions to one badge per audience, community and slot,
- * appending to `profile.badges` past stale keys, and the unsigned checks on
- * shown badge tokens.
+ * Reducing `BDG` actions to one badge per audience, community and slot, and
+ * the unsigned checks on shown badge tokens.
  */
 
 import { jest } from '@jest/globals'
-import type { ApiClient } from '@cloudillo/core'
 import type { ActionView } from '@cloudillo/types'
 
 // The profile-page hook's imports: React context, unused here.
 jest.unstable_mockModule('../context/index.js', () => ({ useApiContext: () => {} }))
 
-const { addShownBadge, badgeClaims, isIssuerHost, latestBadges, MAX_SHOWN, shortExpiry } =
-	await import('../profile/badges.js')
+const { badgeClaims, isIssuerHost, latestBadges, MAX_SHOWN, shortExpiry } = await import(
+	'../profile/badges.js'
+)
 
 const DAY = 86400
 const now = () => Math.floor(Date.now() / 1000)
@@ -65,60 +64,6 @@ describe('latestBadges', () => {
 		])
 		expect(res.get('ada.example')?.get('comm.example:PAT')?.level).toBe('gold')
 		expect(res.get('bob.example')?.get('comm.example:PAT')?.level).toBe('silver')
-	})
-})
-
-describe('addShownBadge', () => {
-	function mockApi(received: ActionView[], shown: string[]) {
-		const update = jest.fn(async (_key: string, _body: { value: string[] }) => ({}))
-		const api = {
-			actions: {
-				listPaginated: async () => ({ data: received, meta: {} })
-			},
-			settings: { get: async () => ({ value: shown }), update }
-		} as unknown as ApiClient
-		return { api, update }
-	}
-	const live = (issuer: string) =>
-		bdg({ issuer, level: 'gold', created: now(), exp: now() + DAY })
-
-	it('prunes stale keys before appending', async () => {
-		const { api, update } = mockApi(
-			[live('a.example'), live('b.example')],
-			['gone.example:PAT', 'a.example:PAT']
-		)
-		expect(await addShownBadge(api, 'ada.example', 'b.example:PAT')).toBe('added')
-		expect(update).toHaveBeenCalledWith('profile.badges', {
-			value: ['a.example:PAT', 'b.example:PAT']
-		})
-	})
-
-	it('reports a shown key as present', async () => {
-		const { api, update } = mockApi([live('a.example')], ['a.example:PAT'])
-		expect(await addShownBadge(api, 'ada.example', 'a.example:PAT')).toBe('present')
-		expect(update).not.toHaveBeenCalled()
-	})
-
-	it('is full at MAX_SHOWN live keys, not counting stale ones', async () => {
-		const issuers = Array.from({ length: MAX_SHOWN + 1 }, (_, i) => `c${i}.example`)
-		const keys = issuers.slice(0, MAX_SHOWN).map((i) => `${i}:PAT`)
-		const full = mockApi(issuers.map(live), keys)
-		expect(await addShownBadge(full.api, 'ada.example', `${issuers[MAX_SHOWN]}:PAT`)).toBe(
-			'full'
-		)
-		expect(full.update).not.toHaveBeenCalled()
-
-		// Same shown list, but one of them expired: there is room again.
-		const stale = mockApi(issuers.slice(1).map(live), keys)
-		expect(await addShownBadge(stale.api, 'ada.example', `${issuers[MAX_SHOWN]}:PAT`)).toBe(
-			'added'
-		)
-	})
-
-	it('reports a key that is no longer a live received badge as gone', async () => {
-		const { api, update } = mockApi([live('a.example')], [])
-		expect(await addShownBadge(api, 'ada.example', 'b.example:PAT')).toBe('gone')
-		expect(update).not.toHaveBeenCalled()
 	})
 })
 

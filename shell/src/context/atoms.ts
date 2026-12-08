@@ -7,7 +7,7 @@
  * State management atoms for multi-context architecture.
  */
 
-import { contextKey, type FileView, splitContextKey } from '@cloudillo/core'
+import { type ApiClient, contextKey, type FileView, splitContextKey } from '@cloudillo/core'
 import { authAtom } from '@cloudillo/react'
 import type { ProfileTrust } from '@cloudillo/types'
 import { atom } from 'jotai'
@@ -363,3 +363,41 @@ export const totalUnreadCountAtom = atom((get) => {
 	const communities = get(communitiesAtom)
 	return communities.reduce((sum, c) => sum + c.unreadCount, 0)
 })
+
+/** Per-idTag request counter: only the latest count request may write (a mark-seen count beats an older plain one). */
+const countSeq = new Map<string, number>()
+
+/**
+ * Fill `CommunityRef.unreadCount` with each community's `pending + unseen` notification count
+ * (`GET /notifications/count` on its own node). A failed fetch keeps the previous count.
+ */
+export async function loadCommunityNotificationCounts(
+	idTags: string[],
+	clientFor: (idTag: string) => Promise<ApiClient | null>,
+	setCommunities: (update: (prev: CommunityRef[]) => CommunityRef[]) => void,
+	opts?: { markSeen?: boolean }
+): Promise<void> {
+	await Promise.all(
+		idTags.map(async (idTag) => {
+			const seq = (countSeq.get(idTag) ?? 0) + 1
+			countSeq.set(idTag, seq)
+			try {
+				const client = await clientFor(idTag)
+				if (!client) return
+				if (opts?.markSeen) await client.notifications.seen()
+				const { pending, unseen } = await client.notifications.count()
+				if (countSeq.get(idTag) !== seq) return
+				const unreadCount = pending + unseen
+				setCommunities((prev) =>
+					prev.some((c) => c.idTag === idTag && c.unreadCount !== unreadCount)
+						? prev.map((c) => (c.idTag === idTag ? { ...c, unreadCount } : c))
+						: prev
+				)
+			} catch (err) {
+				// Give the claim back, so an older in-flight request may still write its count
+				if (countSeq.get(idTag) === seq) countSeq.set(idTag, seq - 1)
+				console.warn('[communities] notification count failed:', idTag, err)
+			}
+		})
+	)
+}

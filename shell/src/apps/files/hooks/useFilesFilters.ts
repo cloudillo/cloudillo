@@ -7,7 +7,13 @@ import { useSearchParams } from 'react-router-dom'
 
 import { secondsToIso } from '../../../read-position.js'
 import type { ViewMode } from '../types.js'
-import { MANAGED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
+import { MANAGED_FOLDER_ID, SHARED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
+
+const SENTINEL_FOLDER: Record<Exclude<ViewMode, 'browse'>, string> = {
+	trash: TRASH_FOLDER_ID,
+	managed: MANAGED_FOLDER_ID,
+	shared: SHARED_FOLDER_ID
+}
 
 export type FilesScope = 'folder' | 'room' | 'all'
 export type FilesType = 'doc' | 'file' | 'image' | 'folder'
@@ -163,10 +169,10 @@ export function buildFileFilterParams(
 	ctx: FilesQueryContext
 ): Types.ListFilesQuery {
 	const q = f.q.trim()
-	// Trash/Managed: only the name search applies
+	// Trash/Managed/Shared: only the name search applies
 	if (ctx.viewMode !== 'browse') {
 		return {
-			parentId: ctx.viewMode === 'trash' ? TRASH_FOLDER_ID : MANAGED_FOLDER_ID,
+			parentId: SENTINEL_FOLDER[ctx.viewMode],
 			include: ['parent'],
 			...(q && { q })
 		}

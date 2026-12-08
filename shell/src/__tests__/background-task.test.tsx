@@ -42,21 +42,19 @@ beforeEach(() => {
 })
 
 describe('useTaskDoneToast', () => {
-	it('toasts once per message object, per type', () => {
+	it('toasts each delivered frame, per type', () => {
 		renderHook(() => {
 			useTaskDoneToast('aDone', () => ({ title: 'a' }))
 			useTaskDoneToast('bDone', () => ({ title: 'b' }))
 		})
-		const a1 = { type: 'aDone' }
-		const b1 = { type: 'bDone' }
-		subscribers.get('aDone')!(a1)
-		subscribers.get('aDone')!(a1) // replay on remount
-		expect(toast).toHaveBeenCalledTimes(1)
-		subscribers.get('bDone')!(b1)
-		subscribers.get('aDone')!(a1)
-		expect(toast).toHaveBeenCalledTimes(2)
 		subscribers.get('aDone')!({ type: 'aDone' })
-		expect(toast).toHaveBeenCalledTimes(3)
+		subscribers.get('bDone')!({ type: 'bDone' })
+		subscribers.get('aDone')!({ type: 'aDone' })
+		expect(toast.mock.calls.map((c) => (c[0] as { title: string }).title)).toEqual([
+			'a',
+			'b',
+			'a'
+		])
 	})
 })
 

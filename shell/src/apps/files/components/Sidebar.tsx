@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { PorchEntry } from '@cloudillo/core'
-import { Nav, roomTitleHint, Text, useAuth, VBox } from '@cloudillo/react'
+import { IcShare, Nav, roomTitleHint, Text, useAuth, VBox } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -210,6 +210,12 @@ export const Sidebar = React.memo(function Sidebar({
 					</Nav.Section>
 				)}
 				<Nav.Divider />
+				<Nav.Item
+					icon={<IcShare />}
+					label={t('Shared with me')}
+					active={viewMode === 'shared'}
+					onClick={() => onViewModeChange('shared')}
+				/>
 				<Nav.Item
 					icon={<IcManaged />}
 					label={t('Managed')}

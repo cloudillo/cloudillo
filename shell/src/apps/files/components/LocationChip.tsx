@@ -10,7 +10,7 @@ import { ctxBase, filesPath } from '../../../routes.js'
 import { navSearch } from '../atoms.js'
 import { channelTarget } from '../audience.js'
 import type { File } from '../types.js'
-import { MANAGED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
+import { MANAGED_FOLDER_ID, SHARED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
 
 /** `~board › Minutes` / `<context> › Events`. `roomOnly` drops the folder (Trash, Managed). */
 export function locationText(
@@ -46,7 +46,8 @@ export function LocationChip({ file, roomOnly }: LocationChipProps) {
 		!file.parentId ||
 		file.parentId === '__root__' ||
 		file.parentId === TRASH_FOLDER_ID ||
-		file.parentId === MANAGED_FOLDER_ID
+		file.parentId === MANAGED_FOLDER_ID ||
+		file.parentId === SHARED_FOLDER_ID
 			? undefined
 			: file.parentId
 	// A `@tenant~name` channel names its own context, which may not be the one browsed

@@ -62,13 +62,10 @@ function parseBadge(action: ActionView): ReceivedBadge | undefined {
 	}
 }
 
-/** A `BDG` action as a badge, or `undefined` when it is not a known, unexpired one. */
-export function badgeFromAction(action: ActionView): ReceivedBadge | undefined {
-	const badge = parseBadge(action)
-	return badge && isLiveBadge(badge) ? badge : undefined
-}
-
-/** Every current (`N`/`A`) `BDG` action matching `filter`, all pages. */
+/**
+ * Every current (`A`) `BDG` action matching `filter`, all pages. Received badges rest
+ * at `A`; their inbox entry is a notification row, not a status.
+ */
 export async function listBadgeActions(
 	api: ApiClient,
 	filter: { issuerIdTag?: string; audienceIdTag?: string }
@@ -76,7 +73,7 @@ export async function listBadgeActions(
 	return fetchAll((cursor) =>
 		api.actions.listPaginated({
 			type: 'BDG',
-			status: ['notification', 'active'],
+			status: ['active'],
 			...filter,
 			limit: 200,
 			cursor
@@ -129,36 +126,8 @@ export async function readShownBadges(api: ApiClient): Promise<string[]> {
 		: []
 }
 
-/**
- * After the shown set is written: `'added'` (`detail`: the key) from `addShownBadge`, so an
- * open settings page reloads; `'changed'` from every write, so the owner's open profile reloads.
- */
+/** `'changed'` after every write of the shown set, so the owner's open profile reloads. */
 export const shownBadgeEvents = new EventTarget()
-
-/**
- * Appends `key` to `profile.badges`, dropping stale (expired, unknown) keys.
- * Writes nothing when already shown, `MAX_SHOWN` live badges are shown, or `key`
- * is no longer a live received badge (`'gone'`: superseded or expired).
- */
-export async function addShownBadge(
-	api: ApiClient,
-	idTag: string,
-	key: string
-): Promise<'added' | 'present' | 'full' | 'gone'> {
-	const [received, keys] = await Promise.all([
-		listReceivedBadges(api, idTag),
-		readShownBadges(api)
-	])
-	const live = new Set(received.map((b) => b.key))
-	if (!live.has(key)) return 'gone'
-	const shown = keys.filter((k) => live.has(k))
-	if (shown.includes(key)) return 'present'
-	if (shown.length >= MAX_SHOWN) return 'full'
-	await api.settings.update(SETTING, { value: [...shown, key] })
-	shownBadgeEvents.dispatchEvent(new CustomEvent('added', { detail: key }))
-	shownBadgeEvents.dispatchEvent(new Event('changed'))
-	return 'added'
-}
 
 const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 const PRIVATE_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa']

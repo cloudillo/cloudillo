@@ -5,7 +5,6 @@ import type { ApiClient } from '@cloudillo/core'
 import {
 	Button,
 	Field,
-	Heading,
 	List,
 	ListItem,
 	LoadError,
@@ -13,11 +12,16 @@ import {
 	NativeSelect,
 	Panel,
 	Slider,
+	Table,
+	TableCell,
+	TableRow,
 	Text,
+	Toggle,
 	useApi,
 	useAuth,
 	useToast
 } from '@cloudillo/react'
+import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -30,6 +34,7 @@ import {
 	type PushState,
 	pushApi
 } from '../native-bridge.js'
+import { CATEGORIES } from '../notifications/kinds.js'
 import {
 	clearPushSubscriptionId,
 	loadPushSubscriptionId,
@@ -37,6 +42,8 @@ import {
 } from '../notifications/pushSubscriptionId.js'
 import { NOTIFICATION_SOUNDS, SOUND_LABELS } from '../notifications/sounds.js'
 import {
+	categorySettings,
+	type LocalNotifyCategory,
 	type LocalNotifySettings,
 	useLocalNotifySettings
 } from '../notifications/useLocalNotifySettings.js'
@@ -59,20 +66,18 @@ export async function subscribeNotifications(api: ApiClient | null, pwa: UsePWA)
 
 function SoundSelect({
 	label,
-	settingKey,
-	localSettings,
-	updateSetting,
-	t
+	value,
+	onChange
 }: {
 	label: string
-	settingKey: keyof LocalNotifySettings
-	localSettings: LocalNotifySettings
-	updateSetting: (key: keyof LocalNotifySettings, value: string | boolean | number) => void
-	t: (key: string) => string
+	value: string
+	onChange: (sound: string) => void
 }) {
+	const { t } = useTranslation()
+
 	function handleChange(e: React.ChangeEvent<HTMLSelectElement>) {
 		const soundKey = e.target.value
-		updateSetting(settingKey, soundKey)
+		onChange(soundKey)
 		// Play preview sound when selected
 		if (soundKey && NOTIFICATION_SOUNDS[soundKey]) {
 			const audio = new Audio(`/sounds/${NOTIFICATION_SOUNDS[soundKey]}`)
@@ -83,19 +88,14 @@ function SoundSelect({
 	}
 
 	return (
-		<Field label={label} orientation="horizontal">
-			<NativeSelect
-				value={(localSettings[settingKey] as string) || ''}
-				onChange={handleChange}
-			>
-				<option value="">{t('Disabled')}</option>
-				{Object.entries(SOUND_LABELS).map(([key, soundLabel]) => (
-					<option key={key} value={key}>
-						{soundLabel}
-					</option>
-				))}
-			</NativeSelect>
-		</Field>
+		<NativeSelect aria-label={label} value={value} onChange={handleChange}>
+			<option value="">{t('Disabled')}</option>
+			{Object.entries(SOUND_LABELS).map(([key, soundLabel]) => (
+				<option key={key} value={key}>
+					{soundLabel}
+				</option>
+			))}
+		</NativeSelect>
 	)
 }
 
@@ -106,11 +106,11 @@ function VolumeSlider({
 	updateSetting
 }: {
 	label: string
-	settingKey: keyof LocalNotifySettings
+	settingKey: 'volume.active' | 'volume.inactive'
 	localSettings: LocalNotifySettings
-	updateSetting: (key: keyof LocalNotifySettings, value: string | boolean | number) => void
+	updateSetting: ReturnType<typeof useLocalNotifySettings>['updateSetting']
 }) {
-	const value = (localSettings[settingKey] as number) ?? 50
+	const value = localSettings[settingKey] ?? 50
 	return (
 		<Field label={label} orientation="horizontal">
 			<Slider
@@ -125,6 +125,27 @@ function VolumeSlider({
 	)
 }
 
+/**
+ * Settings-matrix rows. `server` is the suffix of the backend keys `notify.push.<server>` /
+ * `notify.email.<server>`; security has none — those always go out.
+ */
+interface MatrixRow {
+	category: LocalNotifyCategory
+	label: string
+	server?: string
+}
+
+function matrixRows(t: TFunction): MatrixRow[] {
+	return [
+		{ category: 'message', label: t('Direct messages'), server: 'messages' },
+		...CATEGORIES.filter((c) => c.key !== 'other').map((c) => ({
+			category: c.key as LocalNotifyCategory,
+			label: c.label(t),
+			server: c.key === 'security' ? undefined : c.key
+		}))
+	]
+}
+
 // `msg.ignore_all` lives under the `msg` prefix (backend `cloudillo-profile` settings.rs)
 const NOTIFY_PREFIXES = ['notify', 'msg']
 
@@ -135,7 +156,7 @@ export function NotificationSettings({ pwa }: { pwa: UsePWA }) {
 	const authIdTag = auth?.idTag
 	const { error: toastError } = useToast()
 	const { settings, onSettingChange, error, refresh } = useSettings(NOTIFY_PREFIXES)
-	const { settings: localSettings, updateSetting } = useLocalNotifySettings()
+	const { settings: localSettings, updateSetting, updateCategory } = useLocalNotifySettings()
 	const { muted: mutedRooms, unmute: unmuteRoom } = useMutedRooms()
 	const [notificationSubscription, setNotificationSubscription] = React.useState<
 		PushSubscription | undefined
@@ -221,9 +242,42 @@ export function NotificationSettings({ pwa }: { pwa: UsePWA }) {
 		)
 	if (!settings) return <LoadingSpinner className="auto-bg" />
 
+	const pushAllowed = isPushAllowed(settings)
+	const pushOn = !!settings['notify.push']
+	const emailOn = !!settings['notify.email']
+	const toastOn = !!localSettings.toast
+
+	/** A server-side channel cell: a switch on `notify.<channel>.<server>`, or "Always". */
+	function serverCell(
+		row: MatrixRow,
+		channel: 'push' | 'email',
+		channelLabel: string,
+		enabled: boolean
+	) {
+		if (!row.server) return <TableCell>{t('Always')}</TableCell>
+		const name = `notify.${channel}.${row.server}`
+		return (
+			<TableCell>
+				<Toggle
+					color="primary"
+					name={name}
+					checked={!!settings?.[name]}
+					onChange={onSettingChange}
+					disabled={!enabled}
+					aria-label={`${row.label}: ${channelLabel}`}
+				/>
+			</TableCell>
+		)
+	}
+
+	const pushLabel = t('Push')
+	const emailLabel = t('Email')
+	const toastLabel = t('Toast')
+	const soundLabel = t('Sound')
+
 	return (
 		<>
-			{isPushAllowed(settings) && (
+			{pushAllowed && (
 				<Panel title={t('Push notifications')}>
 					<List variant="divided">
 						<SwitchRow
@@ -248,57 +302,11 @@ export function NotificationSettings({ pwa }: { pwa: UsePWA }) {
 						/>
 						<SwitchRow
 							name="notify.push"
-							checked={!!settings['notify.push']}
+							checked={pushOn}
 							onChange={onSettingChange}
 							label={t('Enable push notifications')}
 						/>
 					</List>
-					{!!settings['notify.push'] && (
-						<List variant="divided">
-							<SwitchRow
-								name="notify.push.message"
-								checked={!!settings['notify.push.message']}
-								onChange={onSettingChange}
-								label={t('Notify on direct messages')}
-							/>
-							<SwitchRow
-								name="notify.push.connection"
-								checked={!!settings['notify.push.connection']}
-								onChange={onSettingChange}
-								label={t('Notify on connection requests')}
-							/>
-							<SwitchRow
-								name="notify.push.file_share"
-								checked={!!settings['notify.push.file_share']}
-								onChange={onSettingChange}
-								label={t('Notify when files are shared with you')}
-							/>
-							<SwitchRow
-								name="notify.push.follow"
-								checked={!!settings['notify.push.follow']}
-								onChange={onSettingChange}
-								label={t('Notify when someone follows you')}
-							/>
-							<SwitchRow
-								name="notify.push.comment"
-								checked={!!settings['notify.push.comment']}
-								onChange={onSettingChange}
-								label={t('Notify on comments to your posts')}
-							/>
-							<SwitchRow
-								name="notify.push.reaction"
-								checked={!!settings['notify.push.reaction']}
-								onChange={onSettingChange}
-								label={t('Notify on reactions to your posts')}
-							/>
-							<SwitchRow
-								name="notify.push.post"
-								checked={!!settings['notify.push.post']}
-								onChange={onSettingChange}
-								label={t('Notify on new posts from people you follow')}
-							/>
-						</List>
-					)}
 				</Panel>
 			)}
 
@@ -306,86 +314,78 @@ export function NotificationSettings({ pwa }: { pwa: UsePWA }) {
 				<List variant="divided">
 					<SwitchRow
 						name="notify.email"
-						checked={!!settings['notify.email']}
+						checked={emailOn}
 						onChange={onSettingChange}
 						label={t('Enable email notifications')}
 					/>
 				</List>
-				{!!settings['notify.email'] && (
-					<>
-						<Text as="p" emphasis="muted">
-							{t(
-								'While you’re away, we email you about the first item in each group, then pause for a day so your inbox stays calm.'
-							)}
-						</Text>
-
-						<Heading level={4} size="sm" className="mt-2">
-							{t('Direct')}
-						</Heading>
-						<List variant="divided">
-							<SwitchRow
-								name="notify.email.message"
-								checked={!!settings['notify.email.message']}
-								onChange={onSettingChange}
-								label={t('Notify on direct messages')}
-							/>
-							<SwitchRow
-								name="notify.email.connection"
-								checked={!!settings['notify.email.connection']}
-								onChange={onSettingChange}
-								label={t('Notify on connection requests')}
-							/>
-							<SwitchRow
-								name="notify.email.file_share"
-								checked={!!settings['notify.email.file_share']}
-								onChange={onSettingChange}
-								label={t('Notify when files are shared with you')}
-							/>
-						</List>
-
-						<Heading level={4} size="sm" className="mt-2">
-							{t('Engagement')}
-						</Heading>
-						<List variant="divided">
-							<SwitchRow
-								name="notify.email.comment"
-								checked={!!settings['notify.email.comment']}
-								onChange={onSettingChange}
-								label={t('Notify on comments to your posts')}
-							/>
-							<SwitchRow
-								name="notify.email.reaction"
-								checked={!!settings['notify.email.reaction']}
-								onChange={onSettingChange}
-								label={t('Notify on reactions to your posts')}
-							/>
-						</List>
-
-						<Heading level={4} size="sm" className="mt-2">
-							{t('Social')}
-						</Heading>
-						<List variant="divided">
-							<SwitchRow
-								name="notify.email.follow"
-								checked={!!settings['notify.email.follow']}
-								onChange={onSettingChange}
-								label={t('Notify when someone follows you')}
-							/>
-							<SwitchRow
-								name="notify.email.post"
-								checked={!!settings['notify.email.post']}
-								onChange={onSettingChange}
-								label={t('Notify on new posts from people you follow')}
-							/>
-						</List>
-					</>
+				{emailOn && (
+					<Text as="p" emphasis="muted">
+						{t(
+							'While you’re away, we email you about the first item in each group, then pause for a day so your inbox stays calm.'
+						)}
+					</Text>
 				)}
 			</Panel>
 
 			<Panel
-				title={t('Sound notifications')}
-				description={t('These settings are stored locally on this device')}
+				title={t('Notification types')}
+				description={t('Toast and sound settings are stored locally on this device')}
 			>
+				<List variant="divided">
+					<SwitchRow
+						checked={toastOn}
+						onChange={(e) => updateSetting('toast', e.target.checked)}
+						label={t('Enable toast notifications')}
+					/>
+				</List>
+				<Table
+					stack
+					aria-label={t('Notification types')}
+					columns={[
+						t('Type'),
+						...(pushAllowed ? [pushLabel] : []),
+						emailLabel,
+						toastLabel,
+						soundLabel
+					]}
+				>
+					{matrixRows(t).map((row) => {
+						const local = categorySettings(localSettings, row.category)
+						return (
+							<TableRow key={row.category}>
+								<TableCell label="">{row.label}</TableCell>
+								{pushAllowed && serverCell(row, 'push', pushLabel, pushOn)}
+								{serverCell(row, 'email', emailLabel, emailOn)}
+								<TableCell>
+									<Toggle
+										color="primary"
+										checked={local.toast}
+										onChange={(e) =>
+											updateCategory(row.category, {
+												toast: e.target.checked
+											})
+										}
+										disabled={!toastOn}
+										aria-label={`${row.label}: ${toastLabel}`}
+									/>
+								</TableCell>
+								<TableCell>
+									<SoundSelect
+										label={`${row.label}: ${soundLabel}`}
+										value={local.sound}
+										onChange={(sound) =>
+											updateCategory(row.category, { sound })
+										}
+									/>
+								</TableCell>
+							</TableRow>
+						)
+					})}
+				</Table>
+			</Panel>
+
+			<Panel title={t('Volume')}>
 				<Text as="p" emphasis="muted">
 					{t(
 						'Browsers may block sounds until you interact with the page. Click the test button to enable sounds.'
@@ -417,63 +417,6 @@ export function NotificationSettings({ pwa }: { pwa: UsePWA }) {
 					localSettings={localSettings}
 					updateSetting={updateSetting}
 				/>
-
-				<SoundSelect
-					label={t('Direct messages')}
-					settingKey="sound.message"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('Connection requests')}
-					settingKey="sound.connection"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('File sharing')}
-					settingKey="sound.file_share"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('New followers')}
-					settingKey="sound.follow"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('Comments on your posts')}
-					settingKey="sound.comment"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('Reactions to your posts')}
-					settingKey="sound.reaction"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('Mentions')}
-					settingKey="sound.mention"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
-				<SoundSelect
-					label={t('Posts from followed users')}
-					settingKey="sound.post"
-					localSettings={localSettings}
-					updateSetting={updateSetting}
-					t={t}
-				/>
 			</Panel>
 
 			<Panel title={t('Group chats')}>
@@ -490,54 +433,6 @@ export function NotificationSettings({ pwa }: { pwa: UsePWA }) {
 				</List>
 			</Panel>
 
-			<Panel title={t('Toast notifications')}>
-				<List variant="divided">
-					<SwitchRow
-						checked={!!localSettings.toast}
-						onChange={(e) => updateSetting('toast', e.target.checked)}
-						label={t('Enable toast notifications')}
-					/>
-				</List>
-				{!!localSettings.toast && (
-					<List variant="divided">
-						<SwitchRow
-							checked={!!localSettings['toast.message']}
-							onChange={(e) => updateSetting('toast.message', e.target.checked)}
-							label={t('Direct messages')}
-						/>
-						<SwitchRow
-							checked={!!localSettings['toast.connection']}
-							onChange={(e) => updateSetting('toast.connection', e.target.checked)}
-							label={t('Connection requests')}
-						/>
-						<SwitchRow
-							checked={!!localSettings['toast.file_share']}
-							onChange={(e) => updateSetting('toast.file_share', e.target.checked)}
-							label={t('File sharing')}
-						/>
-						<SwitchRow
-							checked={!!localSettings['toast.follow']}
-							onChange={(e) => updateSetting('toast.follow', e.target.checked)}
-							label={t('New followers')}
-						/>
-						<SwitchRow
-							checked={!!localSettings['toast.comment']}
-							onChange={(e) => updateSetting('toast.comment', e.target.checked)}
-							label={t('Comments on your posts')}
-						/>
-						<SwitchRow
-							checked={!!localSettings['toast.reaction']}
-							onChange={(e) => updateSetting('toast.reaction', e.target.checked)}
-							label={t('Reactions to your posts')}
-						/>
-						<SwitchRow
-							checked={!!localSettings['toast.post']}
-							onChange={(e) => updateSetting('toast.post', e.target.checked)}
-							label={t('Posts from followed users')}
-						/>
-					</List>
-				)}
-			</Panel>
 			{mutedRooms.size > 0 && (
 				<Panel title={t('Muted rooms')}>
 					<List variant="divided">

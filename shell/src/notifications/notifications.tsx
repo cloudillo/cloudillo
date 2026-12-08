@@ -3,623 +3,73 @@
 
 import {
 	Button,
-	badgeLabel,
-	communityText,
 	EmptyState,
 	Fcd,
-	HBox,
 	Heading,
-	IcClose,
-	IcConnection,
-	IdentityTag,
-	invalidateProfile,
-	Link,
 	List,
-	ListItem,
-	mergeClasses,
 	Nav,
 	NavItem,
 	PageHeader,
-	ProfileCard,
-	ProfilePicture,
-	RichText,
-	Text,
-	TimeFormat,
 	useApi,
 	useAuth,
-	useToast,
 	VBox
 } from '@cloudillo/react'
-import { type ActionView, tFileShareAction } from '@cloudillo/types'
-import * as T from '@symbion/runtype'
+import type { Notification } from '@cloudillo/types'
+import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router-dom'
+import type { IconType } from 'react-icons'
+import { useLocation } from 'react-router-dom'
 
-import { useContextSwitch, useCtx } from '../context/index.js'
-import {
-	IcAccept,
-	IcFiles,
-	IcHeart,
-	IcMessages,
-	IcNotifications,
-	IcReject,
-	IcUnread
-} from '../icons.js'
-import { addShownBadge, badgeFromAction, MAX_SHOWN } from '../profile/badges.js'
-import {
-	communityCreatePath,
-	HOME_BASE,
-	messagesPath,
-	profilePath,
-	settingsPath
-} from '../routes.js'
+import { IcAccept, IcNotifications, IcUnread } from '../icons.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
-import { formatUnixTime } from '../utils.js'
-import { inviteMessage } from './NotificationItem.js'
-import { useNotifications } from './state'
+import { CATEGORIES, getKind, type KindOps, type NotificationCategory } from './kinds.js'
+import { NotificationItem } from './NotificationItem.js'
+import { useNotifications } from './state.js'
+import { useKindOps } from './useKindOps.js'
 
-type NotificationFilter = 'all' | 'unread' | 'connections' | 'messages' | 'social' | 'files'
+type NotificationFilter = 'unread' | 'all' | 'archived' | NotificationCategory
+
+function filterLabel(filter: NotificationFilter, t: TFunction): string {
+	if (filter === 'unread') return t('Unread')
+	if (filter === 'all') return t('All')
+	if (filter === 'archived') return t('Archived')
+	return CATEGORIES.find((c) => c.key === filter)?.label(t) ?? filter
+}
 
 function FilterBar({
 	filter,
-	setFilter
+	setFilter,
+	categories
 }: {
 	filter: NotificationFilter
 	setFilter: (f: NotificationFilter) => void
+	categories: Set<NotificationCategory>
 }) {
 	const { t } = useTranslation()
 
-	const filters: { key: NotificationFilter; label: string; icon: React.ReactNode }[] = [
-		{ key: 'unread', label: t('Unread'), icon: <IcUnread /> },
-		{ key: 'connections', label: t('Connections'), icon: <IcConnection /> },
-		{ key: 'messages', label: t('Messages'), icon: <IcMessages /> },
-		{ key: 'social', label: t('Social'), icon: <IcHeart /> },
-		{ key: 'files', label: t('Files'), icon: <IcFiles /> },
-		{ key: 'all', label: t('All'), icon: <IcNotifications /> }
+	const filters: { key: NotificationFilter; icon: IconType }[] = [
+		{ key: 'unread', icon: IcUnread },
+		{ key: 'all', icon: IcNotifications },
+		...CATEGORIES.filter((c) => categories.has(c.key)),
+		{ key: 'archived', icon: IcAccept }
 	]
 
 	return (
 		<Nav as="div" vertical className="low">
-			{filters.map((f) => (
+			{filters.map(({ key, icon: Icon }) => (
 				<NavItem
-					key={f.key}
+					key={key}
 					as="button"
 					gap={2}
-					active={filter === f.key}
-					onClick={() => setFilter(f.key)}
+					active={filter === key}
+					onClick={() => setFilter(key)}
 				>
-					{f.icon} {f.label}
+					<Icon /> {filterLabel(key, t)}
 				</NavItem>
 			))}
 		</Nav>
 	)
-}
-
-const FILTER_TYPE_MAP: Record<NotificationFilter, string[] | undefined> = {
-	all: undefined,
-	unread: undefined,
-	connections: ['CONN', 'PRINVT'],
-	messages: ['MSG', 'INVT'],
-	social: ['FLLW', 'CMNT', 'REACT', 'MNTN', 'POST', 'BDG'],
-	files: ['FSHR']
-}
-
-const FILTER_LABEL_MAP: Record<NotificationFilter, (t: (k: string) => string) => string> = {
-	all: (t) => t('All'),
-	unread: (t) => t('Unread'),
-	connections: (t) => t('Connections'),
-	messages: (t) => t('Messages'),
-	social: (t) => t('Social'),
-	files: (t) => t('Files')
-}
-
-function getNotificationDescription(type: string, t: (key: string) => string): string {
-	switch (type) {
-		case 'FLLW':
-			return t('Started following you')
-		case 'MSG':
-			return t('Sent you a message')
-		case 'CMNT':
-			return t('Commented on your post')
-		case 'REACT':
-			return t('Reacted to your post')
-		case 'MNTN':
-			return t('Mentioned you')
-		case 'POST':
-			return t('Published a new post')
-		case 'PRINVT':
-			return t('Invited you to create a community')
-		default:
-			return t('New notification')
-	}
-}
-
-/** Shared card: issuer + time header, title, body, action row */
-function NotificationCard({
-	action,
-	actionable,
-	className,
-	header,
-	title,
-	children,
-	actions
-}: {
-	action: ActionView
-	actionable?: boolean
-	className?: string
-	header?: React.ReactNode
-	title: React.ReactNode
-	children?: React.ReactNode
-	actions?: React.ReactNode
-}) {
-	const urlContext = useCtx().base
-	return (
-		<ListItem>
-			<VBox className={mergeClasses('c-notification', actionable && 'actionable', className)}>
-				<HBox align="center" gap={3}>
-					{header ?? (
-						<Link href={profilePath(urlContext, action.issuer.idTag)}>
-							<ProfileCard profile={action.issuer} hat={action.hat} />
-						</Link>
-					)}
-					<Text size="sm" emphasis="muted" className="ms-auto text-nowrap">
-						<TimeFormat time={action.createdAt} />
-					</Text>
-				</HBox>
-				<VBox gap={1}>
-					<Heading level={3} size="base">
-						{title}
-					</Heading>
-					{children}
-				</VBox>
-				{actions && (
-					<HBox gap={2} justify="end" wrap className="pt-1">
-						{actions}
-					</HBox>
-				)}
-			</VBox>
-		</ListItem>
-	)
-}
-
-function AcceptRejectActions({
-	onAccept,
-	onReject
-}: {
-	onAccept: () => void
-	onReject: () => void
-}) {
-	const { t } = useTranslation()
-	return (
-		<>
-			<Button color="primary" onClick={onAccept}>
-				<IcAccept /> {t('Accept')}
-			</Button>
-			<Button onClick={onReject}>
-				<IcReject /> {t('Reject')}
-			</Button>
-		</>
-	)
-}
-
-function DismissAction({ onDismiss }: { onDismiss: () => void }) {
-	const { t } = useTranslation()
-	return (
-		<Button onClick={onDismiss}>
-			<IcClose /> {t('Dismiss')}
-		</Button>
-	)
-}
-
-function GenericNotification({
-	className,
-	action,
-	onDismiss
-}: {
-	className?: string
-	action: ActionView
-	onDismiss?: (action: ActionView) => void
-}) {
-	const { t } = useTranslation()
-
-	return (
-		<NotificationCard
-			action={action}
-			className={className}
-			title={getNotificationDescription(action.type, t)}
-			actions={onDismiss && <DismissAction onDismiss={() => onDismiss(action)} />}
-		/>
-	)
-}
-
-/** A received badge: "Show on profile" appends it to `profile.badges`, or links to Settings → Badges when full. */
-function BadgeNotification({
-	action,
-	onDismiss
-}: {
-	action: ActionView
-	onDismiss?: (action: ActionView) => void
-}) {
-	const { t } = useTranslation()
-	const [auth] = useAuth()
-	const { api } = useApi(auth?.idTag)
-	const { error: toastError } = useToast()
-	const [result, setResult] = React.useState<'added' | 'present' | 'full' | 'gone'>()
-	const [busy, setBusy] = React.useState(false)
-	const badge = badgeFromAction(action)
-
-	async function show() {
-		if (!api || !auth?.idTag || !badge) return
-		setBusy(true)
-		try {
-			const res = await addShownBadge(api, auth.idTag, badge.key)
-			if (res === 'added') invalidateProfile(auth.idTag)
-			setResult(res)
-		} catch (err) {
-			console.error('Failed to show badge:', err)
-			toastError(t('Failed to save setting. Please try again.'))
-		} finally {
-			setBusy(false)
-		}
-	}
-
-	return (
-		<NotificationCard
-			action={action}
-			title={
-				badge
-					? t('{{community}} gave you the {{badge}} badge', {
-							community: communityText(action.issuer),
-							badge: badgeLabel(badge.slot, badge.level, t)
-						})
-					: t('Gave you a badge')
-			}
-			actions={
-				<>
-					{badge &&
-						(result === 'full' ? (
-							<Link href={settingsPath(HOME_BASE, 'badges')}>
-								{t('{{count}} badges already shown. Manage badges', {
-									count: MAX_SHOWN
-								})}
-							</Link>
-						) : result === 'gone' ? (
-							<Text emphasis="muted">{t('This badge is no longer current')}</Text>
-						) : result ? (
-							<Text emphasis="muted">{t('Shown on profile')}</Text>
-						) : (
-							<Button color="primary" disabled={busy} onClick={show}>
-								{t('Show on profile')}
-							</Button>
-						))}
-					{onDismiss && <DismissAction onDismiss={() => onDismiss(action)} />}
-				</>
-			}
-		>
-			{badge && (
-				<Text size="sm" emphasis="muted">
-					{t('Expires {{date}}', {
-						date: formatUnixTime(badge.exp)
-					})}
-				</Text>
-			)}
-		</NotificationCard>
-	)
-}
-
-function ConnectNotification({
-	className,
-	action,
-	onActionHandled,
-	onDismiss
-}: {
-	className?: string
-	action: ActionView
-	onActionHandled?: (action: ActionView) => void
-	onDismiss?: (action: ActionView) => void
-}) {
-	const { t } = useTranslation()
-	const { api } = useApi()
-	const content = inviteMessage(action)
-
-	const actionable = action.status === 'confirmation' && action.subType !== 'DEL'
-
-	async function onAccept() {
-		if (!api || !action?.id) return
-		await api.actions.accept(action.id)
-		onActionHandled?.(action)
-	}
-
-	async function onReject() {
-		if (!api || !action?.id) return
-		await api.actions.reject(action.id)
-		onActionHandled?.(action)
-	}
-
-	return (
-		<NotificationCard
-			action={action}
-			actionable={actionable}
-			className={className}
-			title={
-				action.subType === 'DEL'
-					? t('User disconnected, or refused to connect')
-					: action.status === 'confirmation'
-						? t('Wants to connect')
-						: t('is now a connection')
-			}
-			actions={
-				actionable ? (
-					<AcceptRejectActions onAccept={onAccept} onReject={onReject} />
-				) : (
-					onDismiss && <DismissAction onDismiss={() => onDismiss(action)} />
-				)
-			}
-		>
-			{action.subType !== 'DEL' && !action.subType && content && (
-				<RichText text={content} className="c-notification-message" />
-			)}
-		</NotificationCard>
-	)
-}
-
-function FileShareNotification({
-	className,
-	action,
-	onActionHandled
-}: {
-	className?: string
-	action: ActionView
-	onActionHandled?: (action: ActionView) => void
-}) {
-	const { t } = useTranslation()
-	const { api } = useApi()
-	const contentRes = T.decode(tFileShareAction.props.content, action.content, {
-		unknownFields: 'drop'
-	})
-	const content = T.isOk(contentRes) ? contentRes.ok : undefined
-	if (!content) return null
-
-	async function onAccept() {
-		if (!api || !action?.id) return
-		await api.actions.accept(action.id)
-		onActionHandled?.(action)
-	}
-
-	async function onReject() {
-		if (!api || !action?.id) return
-		await api.actions.reject(action.id)
-		onActionHandled?.(action)
-	}
-
-	const actionable = action.status === 'confirmation'
-
-	return (
-		<NotificationCard
-			action={action}
-			actionable={actionable}
-			className={className}
-			title={t('Wants to share a file with you')}
-			actions={actionable && <AcceptRejectActions onAccept={onAccept} onReject={onReject} />}
-		>
-			<Text as="div">
-				{t('Filename')}: <Text weight="semibold">{content.fileName}</Text>
-			</Text>
-			<Text as="div">
-				{t('Type')}: <Text weight="semibold">{content.contentType}</Text>
-			</Text>
-		</NotificationCard>
-	)
-}
-
-function InviteNotification({
-	className,
-	action,
-	onActionHandled
-}: {
-	className?: string
-	action: ActionView
-	onActionHandled?: (action: ActionView) => void
-}) {
-	const { t } = useTranslation()
-	const navigate = useNavigate()
-	const { api } = useApi()
-	const urlContext = useCtx().base
-	const { switchTo } = useContextSwitch()
-
-	// Community invites use an '@'-prefixed tenant id tag as subject; message-group
-	// invites use a bare action id. The '@' prefix is the discriminator.
-	const isCommunityInvite = action.subject?.startsWith('@') ?? false
-	const communityIdTag = isCommunityInvite ? action.subject!.slice(1) : undefined
-
-	// Parse invitation content (may contain role, message, groupName)
-	const rawContent = action.content
-	const content =
-		typeof rawContent === 'string'
-			? { message: rawContent }
-			: (rawContent as { role?: string; message?: string; groupName?: string } | undefined)
-
-	async function onAccept() {
-		if (!api || !action?.id) return
-
-		// Accept the invitation
-		await api.actions.accept(action.id)
-		onActionHandled?.(action)
-
-		if (communityIdTag) {
-			// Community invite: switch into the community context (lands on feed).
-			// A failure here is non-fatal — the invite is already accepted.
-			try {
-				await switchTo(communityIdTag)
-			} catch (err) {
-				console.error('Failed to switch context:', err)
-			}
-		} else if (action.subject) {
-			// Message-group invite: open the group conversation
-			navigate(messagesPath(urlContext, action.subject))
-		}
-	}
-
-	async function onReject() {
-		if (!api || !action?.id) return
-		await api.actions.reject(action.id)
-		onActionHandled?.(action)
-	}
-
-	const actionable = action.status === 'confirmation'
-
-	return (
-		<NotificationCard
-			action={action}
-			actionable={actionable}
-			className={className}
-			title={
-				isCommunityInvite
-					? t('Invited you to join this community')
-					: t('Invited you to join this group')
-			}
-			actions={actionable && <AcceptRejectActions onAccept={onAccept} onReject={onReject} />}
-		>
-			{action.subjectProfile && (
-				<Link href={profilePath(urlContext, action.subjectProfile.idTag)}>
-					<HBox align="center" gap={3}>
-						<ProfilePicture profile={action.subjectProfile} size="xl" />
-						<VBox>
-							<Text weight="semibold">
-								{action.subjectProfile.name || action.subjectProfile.idTag}
-							</Text>
-							<Text size="sm" emphasis="muted">
-								<IdentityTag idTag={action.subjectProfile.idTag} />
-							</Text>
-						</VBox>
-					</HBox>
-				</Link>
-			)}
-			{!action.subjectProfile && content?.groupName && (
-				<Text as="div" emphasis="muted">
-					{isCommunityInvite ? t('Community') : t('Group')}:{' '}
-					<Text weight="semibold">{content.groupName}</Text>
-				</Text>
-			)}
-			{content?.message && (
-				<Text as="p" className="c-notification-message">
-					{content.message}
-				</Text>
-			)}
-		</NotificationCard>
-	)
-}
-
-function ProfileInviteNotification({
-	className,
-	action,
-	onActionHandled
-}: {
-	className?: string
-	action: ActionView
-	onActionHandled?: (action: ActionView) => void
-}) {
-	const { t } = useTranslation()
-	const navigate = useNavigate()
-	const { api } = useApi()
-	const urlContext = useCtx().base
-
-	const rawContent = action.content
-	const content =
-		typeof rawContent === 'string'
-			? { message: rawContent }
-			: (rawContent as
-					| { refId?: string; inviteUrl?: string; nodeName?: string; message?: string }
-					| undefined)
-
-	const actionable = action.status === 'confirmation'
-
-	async function onAccept() {
-		if (!api || !action?.id) return
-		await api.actions.accept(action.id)
-		onActionHandled?.(action)
-
-		// Navigate to community creation with invite pre-selected
-		navigate(
-			communityCreatePath(
-				urlContext,
-				undefined,
-				content?.refId ? { invite: content.refId } : undefined
-			)
-		)
-	}
-
-	async function onReject() {
-		if (!api || !action?.id) return
-		await api.actions.reject(action.id)
-		onActionHandled?.(action)
-	}
-
-	return (
-		<NotificationCard
-			action={action}
-			actionable={actionable}
-			className={className}
-			title={t('Invited you to create a community')}
-			actions={actionable && <AcceptRejectActions onAccept={onAccept} onReject={onReject} />}
-		>
-			{content?.nodeName && (
-				<Text as="div" emphasis="muted">
-					{t('Server')}: <Text weight="semibold">{content.nodeName}</Text>
-				</Text>
-			)}
-			{content?.message && (
-				<Text as="p" className="c-notification-message">
-					{content.message}
-				</Text>
-			)}
-		</NotificationCard>
-	)
-}
-
-function Notification({
-	action,
-	onActionHandled,
-	onDismiss
-}: {
-	action: ActionView
-	onActionHandled?: (action: ActionView) => void
-	onDismiss?: (action: ActionView) => void
-}) {
-	switch (action.type) {
-		case 'CONN':
-			return (
-				<ConnectNotification
-					action={action}
-					onActionHandled={onActionHandled}
-					onDismiss={onDismiss}
-				/>
-			)
-		case 'FSHR':
-			return <FileShareNotification action={action} onActionHandled={onActionHandled} />
-		case 'INVT':
-			return <InviteNotification action={action} onActionHandled={onActionHandled} />
-		case 'PRINVT':
-			return <ProfileInviteNotification action={action} onActionHandled={onActionHandled} />
-		case 'MSG':
-		case 'FLLW':
-		case 'CMNT':
-		case 'REACT':
-		case 'MNTN':
-		case 'POST':
-			return <GenericNotification action={action} onDismiss={onDismiss} />
-		case 'BDG':
-			return <BadgeNotification action={action} onDismiss={onDismiss} />
-		default:
-			return null
-	}
-}
-
-function sortByCreatedAtDesc(a: ActionView, b: ActionView): number {
-	const ta = typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() : a.createdAt
-	const tb = typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() : b.createdAt
-	return tb - ta
 }
 
 function dateGroup(ts: string | number, nowTs: number, t: (key: string) => string): string {
@@ -637,6 +87,14 @@ function dateGroup(ts: string | number, nowTs: number, t: (key: string) => strin
 	return t('Earlier')
 }
 
+interface Page {
+	rows: Notification[]
+	next?: string
+	loading: boolean
+}
+
+const EMPTY_PAGE: Page = { rows: [], loading: false }
+
 export function Notifications() {
 	const { t } = useTranslation()
 	const location = useLocation()
@@ -644,19 +102,27 @@ export function Notifications() {
 	const [auth] = useAuth()
 	const [showFilter, setShowFilter] = React.useState<boolean>(false)
 	const [filter, setFilter] = React.useState<NotificationFilter>('unread')
-	// "All" refetches with 'A' (Active/historical) included; every other filter
-	// (incl. Unread and the type filters) loads the actionable/unread set (confirmation, notification).
-	const loadStatus =
-		filter === 'all'
-			? ['active', 'confirmation', 'notification']
-			: ['confirmation', 'notification']
-	const {
-		notifications,
-		setNotifications,
-		loadNotifications,
-		dismissNotification,
-		dismissAllNotifications
-	} = useNotifications(loadStatus)
+	const { notifications, items, counts, actionStates, markRead, readAll } = useNotifications()
+	const kindOps = useKindOps()
+	// Unarchived rows paged in beyond the store (which holds the live first page), and the
+	// archived tab, which the store never holds.
+	const [active, setActive] = React.useState<Page>(EMPTY_PAGE)
+	const [archived, setArchived] = React.useState<Page>(EMPTY_PAGE)
+	// Rows archived from this page, hidden from the paged-in list too
+	const [gone, setGone] = React.useState<Set<string>>(() => new Set())
+
+	// A row on page 2+ archived from another tab/device stays listed until the page
+	// remounts; drop it on the archived WS frame if that ever matters.
+	const ops = React.useMemo<KindOps>(
+		() => ({
+			...kindOps,
+			archive: (n) => {
+				setGone((g) => new Set(g).add(n.id))
+				return kindOps.archive(n)
+			}
+		}),
+		[kindOps]
+	)
 
 	React.useEffect(
 		function onLocationEffect() {
@@ -665,32 +131,83 @@ export function Notifications() {
 		[location]
 	)
 
-	React.useEffect(
-		function onLoadNotifications() {
-			if (!api || !auth?.idTag) return
-			// `loadNotifications` identity tracks the status set (statusKey), so
-			// switching to/from "All" refetches; type filters that share (confirmation, notification)
-			// reuse the already-loaded set without a refetch.
-			loadNotifications()
+	// Per-tab request counter: a superseded page response is dropped
+	const loadSeq = React.useRef({ active: 0, archived: 0 })
+	const loadPage = React.useCallback(
+		async function loadPage(isArchived: boolean, cursor?: string) {
+			if (!api) return
+			const set = isArchived ? setArchived : setActive
+			const tab = isArchived ? 'archived' : 'active'
+			const seq = ++loadSeq.current[tab]
+			const stale = () => loadSeq.current[tab] !== seq
+			set((p) => ({ ...p, loading: true }))
+			try {
+				const res = await api.notifications.listPaginated({
+					archived: isArchived,
+					...(cursor ? { cursor } : {})
+				})
+				set((p) =>
+					stale()
+						? p
+						: {
+								// The store already holds the unarchived first page: keep only its cursor,
+								// so a row archived elsewhere (and dropped from the store) doesn't return
+								rows: cursor
+									? [...p.rows, ...res.data]
+									: isArchived
+										? res.data
+										: [],
+								next: res.meta.next,
+								loading: false
+							}
+				)
+			} catch (err) {
+				console.error('[notifications] page load failed', err)
+				set((p) => (stale() ? p : { ...p, loading: false }))
+			}
 		},
-		[auth, api, loadNotifications]
+		[api]
 	)
 
-	// Called after accept/reject — backend already updated, just remove from local state
-	function onActionHandled(action: ActionView) {
-		setNotifications((n) => ({
-			notifications: n.notifications.filter((a) => a.id !== action.id)
-		}))
-	}
-
-	const allowedTypes = FILTER_TYPE_MAP[filter]
-	const filteredNotifications = React.useMemo(
-		() =>
-			notifications.notifications
-				.filter((a) => !allowedTypes || allowedTypes.includes(a.type))
-				.sort(sortByCreatedAtDesc),
-		[notifications.notifications, allowedTypes]
+	React.useEffect(
+		function onLoadActive() {
+			if (auth?.idTag) loadPage(false)
+		},
+		[auth?.idTag, loadPage]
 	)
+
+	const isArchivedTab = filter === 'archived'
+	React.useEffect(
+		function onLoadArchived() {
+			// Refetch on every visit, so rows archived meanwhile show up
+			if (auth?.idTag && isArchivedTab) loadPage(true)
+		},
+		[auth?.idTag, isArchivedTab, loadPage]
+	)
+
+	/** Store rows (live) over the paged-in ones, newest activity first. */
+	const unarchived = React.useMemo(() => {
+		const byId = new Map<string, Notification>()
+		for (const n of active.rows) if (!gone.has(n.id)) byId.set(n.id, n)
+		for (const n of notifications) byId.set(n.id, n)
+		return [...byId.values()].sort((a, b) => b.seq - a.seq)
+	}, [active.rows, notifications, gone])
+
+	const categories = React.useMemo(() => {
+		const set = new Set(unarchived.map((n) => getKind(n.kind).category))
+		// Keep the open tab listed after its last row goes
+		if (filter !== 'unread' && filter !== 'all' && filter !== 'archived') set.add(filter)
+		return set
+	}, [unarchived, filter])
+
+	const rows = React.useMemo(() => {
+		if (filter === 'archived') return archived.rows
+		if (filter === 'all') return unarchived
+		if (filter === 'unread') return unarchived.filter((n) => !n.readAt)
+		return unarchived.filter((n) => getKind(n.kind).category === filter)
+	}, [filter, archived.rows, unarchived])
+
+	const page = isArchivedTab ? archived : active
 
 	// Re-key the bucketing memo on calendar-day rollover so a panel held open
 	// across midnight relabels "Today" → "Yesterday" without needing a new
@@ -708,20 +225,43 @@ export function Notifications() {
 
 	const groupedNotifications = React.useMemo(() => {
 		const now = Date.now()
-		const buckets: { group: string; items: ActionView[] }[] = []
-		for (const action of filteredNotifications) {
-			const group = dateGroup(action.createdAt, now, t)
-			const last = buckets[buckets.length - 1]
-			if (last && last.group === group) {
-				last.items.push(action)
+		const buckets: { group: string; items: Notification[] }[] = []
+		for (const n of rows) {
+			const group = dateGroup(n.updatedAt, now, t)
+			const bucket = buckets.find((b) => b.group === group)
+			if (bucket) {
+				bucket.items.push(n)
 			} else {
-				buckets.push({ group, items: [action] })
+				buckets.push({ group, items: [n] })
 			}
 		}
 		return buckets
-	}, [filteredNotifications, t, dayKey])
+	}, [rows, t, dayKey])
 
-	const filterLabel = FILTER_LABEL_MAP[filter](t)
+	const canMarkAll =
+		filter === 'unread' || filter === 'all'
+			? counts.unread > 0 || rows.some((n) => !n.readAt)
+			: !isArchivedTab && rows.some((n) => !n.readAt)
+
+	function markAllRead() {
+		const at = new Date().toISOString()
+		if (filter === 'unread' || filter === 'all') {
+			readAll()
+			setActive((p) => ({
+				...p,
+				rows: p.rows.map((n) => (n.readAt ? n : { ...n, readAt: at }))
+			}))
+			return
+		}
+		const kinds = new Set(rows.filter((n) => !n.readAt).map((n) => n.kind))
+		readAll([...kinds])
+		setActive((p) => ({
+			...p,
+			rows: p.rows.map((n) => (n.readAt || !kinds.has(n.kind) ? n : { ...n, readAt: at }))
+		}))
+	}
+
+	const label = filterLabel(filter, t)
 
 	return (
 		<Fcd.Container className="g-1">
@@ -729,7 +269,11 @@ export function Notifications() {
 				<>
 					<Fcd.Filter isVisible={showFilter} hide={() => setShowFilter(false)}>
 						<VBox gap={2} padding={2}>
-							<FilterBar filter={filter} setFilter={setFilter} />
+							<FilterBar
+								filter={filter}
+								setFilter={setFilter}
+								categories={categories}
+							/>
 						</VBox>
 					</Fcd.Filter>
 					<Fcd.Content
@@ -737,17 +281,12 @@ export function Notifications() {
 						header={
 							<PageHeader
 								title={t('Notifications')}
-								subtitle={filter === 'all' ? undefined : filterLabel}
+								subtitle={filter === 'all' ? undefined : label}
 								actions={
 									<>
 										<DrawerToggle onClick={() => setShowFilter(true)} />
-										{notifications.notifications.some(
-											(a) => a.status === 'notification'
-										) && (
-											<Button
-												variant="ghost"
-												onClick={dismissAllNotifications}
-											>
+										{canMarkAll && (
+											<Button variant="ghost" onClick={markAllRead}>
 												{t('Mark all as read')}
 											</Button>
 										)}
@@ -756,19 +295,19 @@ export function Notifications() {
 							/>
 						}
 					>
-						{!filteredNotifications.length && (
+						{!rows.length && !page.loading && (
 							<EmptyState
 								fill
 								icon={<IcNotifications size={48} />}
 								title={
-									filter === 'all'
+									filter === 'all' || filter === 'unread'
 										? t('All caught up!')
 										: t('No {{category}} notifications', {
-												category: filterLabel.toLowerCase()
+												category: label.toLowerCase()
 											})
 								}
 								description={
-									filter === 'all'
+									filter === 'all' || filter === 'unread'
 										? t('You have no new notifications.')
 										: undefined
 								}
@@ -791,17 +330,37 @@ export function Notifications() {
 									{bucket.group}
 								</Heading>
 								<List variant="divided" aria-label={bucket.group}>
-									{bucket.items.map((action) => (
-										<Notification
-											key={action.id}
-											action={action}
-											onActionHandled={onActionHandled}
-											onDismiss={dismissNotification}
+									{bucket.items.map((n) => (
+										// Rows paged in beyond the store's first page get no
+										// action state (null), so decision kinds fall back to Dismiss there
+										<NotificationItem
+											key={n.id}
+											n={n}
+											action={
+												n.ref
+													? (actionStates.get(n.ref) ??
+														(items.has(n.id) ? undefined : null))
+													: undefined
+											}
+											ops={ops}
+											markRead={markRead}
+											variant="full"
 										/>
 									))}
 								</List>
 							</React.Fragment>
 						))}
+						{!!page.next && (
+							<VBox align="center" padding={2}>
+								<Button
+									variant="ghost"
+									disabled={page.loading}
+									onClick={() => loadPage(isArchivedTab, page.next)}
+								>
+									{t('Load more')}
+								</Button>
+							</VBox>
+						)}
 					</Fcd.Content>
 				</>
 			)}

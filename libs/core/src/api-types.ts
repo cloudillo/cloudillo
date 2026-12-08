@@ -2057,6 +2057,12 @@ export interface TodoInput {
 	alarms?: Alarm[]
 }
 
+/** PATCH body: omitted fields keep their stored value; `todo.completed: null` clears it. */
+export interface CalendarObjectPatch {
+	event?: EventInput
+	todo?: Omit<TodoInput, 'completed'> & { completed?: string | null }
+}
+
 export interface CalendarObjectInput {
 	uid?: string
 	/** RECURRENCE-ID (ISO-8601) when writing a recurrence-override row; omitted for the master. */

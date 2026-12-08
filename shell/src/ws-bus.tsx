@@ -11,12 +11,6 @@ import { handleFileIdGenerated } from './services/file-id-resolver.js'
 let ws: WebSocket | undefined
 const connSendBuf: string[] = []
 
-export interface Notification {
-	type: string
-	title: string
-	body: string
-}
-
 /** A `/ws/bus` frame: `{id, type, data}`; `type` is camelCase (`action`, `fileIdGenerated`, …). */
 export interface WsBusMsg {
 	id?: string
@@ -26,30 +20,39 @@ export interface WsBusMsg {
 
 export interface WsBusState {
 	connected: boolean
-	notifications: Notification[]
-	lastMsg?: WsBusMsg
 }
 
-const wsBusAtom = atom<WsBusState>({ connected: false, notifications: [] })
+const wsBusAtom = atom<WsBusState>({ connected: false })
 
 export function useWsBusState() {
 	return useAtom(wsBusAtom)
 }
 
+// Listeners run synchronously from the socket handler: React state would merge same-render frames
+// No replay on purpose: subscribers registered in the first commit precede any frame; late mounts
+// must load state, not replay a stale frame.
+const listeners = new Set<(msg: WsBusMsg) => void>()
+
 interface UseWsBusOpts {
 	types?: string[]
 }
 export function useWsBus(opts: UseWsBusOpts, cb: (msg: WsBusMsg) => void) {
-	const [wsBus, _setWsBus] = useWsBusState()
+	const latest = React.useRef({ opts, cb })
+	React.useEffect(() => {
+		latest.current = { opts, cb }
+	})
 
-	React.useEffect(
-		function wsBusEvent() {
-			if (!wsBus.lastMsg) return
-			if (opts.types && !opts.types.includes(wsBus.lastMsg.type)) return
-			cb(wsBus.lastMsg)
-		},
-		[wsBus.lastMsg]
-	)
+	React.useEffect(function wsBusListen() {
+		function listener(msg: WsBusMsg) {
+			const { opts, cb } = latest.current
+			if (opts.types && !opts.types.includes(msg.type)) return
+			cb(msg)
+		}
+		listeners.add(listener)
+		return () => {
+			listeners.delete(listener)
+		}
+	}, [])
 }
 
 export function send(msg: unknown): void {
@@ -173,7 +176,13 @@ export function WsBusRoot({ children }: { children: React.ReactNode }) {
 						}
 						break
 				}
-				setWsBus((prev) => ({ ...prev, lastMsg: j }))
+				for (const listener of listeners) {
+					try {
+						listener(j)
+					} catch (err) {
+						console.error('[WsBus] listener failed', j.type, err)
+					}
+				}
 			}
 
 			// Cleanup: close WebSocket when effect re-runs or component unmounts

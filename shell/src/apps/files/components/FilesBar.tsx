@@ -157,9 +157,11 @@ export function FilesBar({
 			? t('Trash')
 			: viewMode === 'managed'
 				? t('Managed')
-				: allRooms
-					? t('All rooms')
-					: placeName
+				: viewMode === 'shared'
+					? t('Shared with me')
+					: allRooms
+						? t('All rooms')
+						: placeName
 	const showTrail = !selecting && isBrowse && !allRooms && !!current
 
 	function levelsMenu(levels: BreadcrumbItem[]) {

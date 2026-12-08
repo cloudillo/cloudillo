@@ -5,7 +5,7 @@ import type { ApiClient } from '@cloudillo/core'
 import * as React from 'react'
 
 import type { File } from '../types.js'
-import { MANAGED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
+import { MANAGED_FOLDER_ID, SHARED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
 import { convertFileView } from './useFileList.js'
 
 /**
@@ -20,7 +20,13 @@ export function useCurrentFolder(
 
 	React.useEffect(() => {
 		setFolder(undefined)
-		if (!api || !folderId || folderId === TRASH_FOLDER_ID || folderId === MANAGED_FOLDER_ID)
+		if (
+			!api ||
+			!folderId ||
+			folderId === TRASH_FOLDER_ID ||
+			folderId === MANAGED_FOLDER_ID ||
+			folderId === SHARED_FOLDER_ID
+		)
 			return
 		let cancelled = false
 		api.files

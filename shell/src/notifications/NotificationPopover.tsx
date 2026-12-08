@@ -14,69 +14,46 @@ import {
 } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
 
-import { useContextSwitch, useCtx } from '../context/index.js'
+import { useCtx } from '../context/index.js'
 import { IcNotifications } from '../icons.js'
-import { communityCreatePath, contextPath } from '../routes.js'
+import { contextPath } from '../routes.js'
 import { AppHeaderItem } from '../ui/AppHeader.js'
+import type { KindOps } from './kinds.js'
 import { NotificationItem } from './NotificationItem.js'
 import { useNotifications } from './state.js'
+import { useKindOps } from './useKindOps.js'
 
 const MAX_POPOVER_ITEMS = 6
 
 export function NotificationPopover() {
 	const { t } = useTranslation()
-	const navigate = useNavigate()
 	const urlContext = useCtx().base
-	const { switchTo } = useContextSwitch()
 	const [open, setOpen] = React.useState(false)
-	const { notifications, dismissNotification, acceptNotification, rejectNotification } =
-		useNotifications()
-
-	const handleInvtAccept = React.useCallback(
-		async (action: Parameters<typeof acceptNotification>[0]) => {
-			const ok = await acceptNotification(action)
-			if (ok && action.subject?.startsWith('@')) {
-				// Community invite: switch into the community context (lands on feed)
-				try {
-					await switchTo(action.subject.slice(1))
-				} catch (err) {
-					console.error('Failed to switch context:', err)
-				}
+	const { notifications, counts, actionStates, markRead, markSeen } = useNotifications()
+	const kindOps = useKindOps()
+	// Any navigation from a row or button closes the popover first
+	const ops = React.useMemo<KindOps>(
+		() => ({
+			...kindOps,
+			navigate: (path) => {
+				setOpen(false)
+				kindOps.navigate(path)
 			}
-			// message-group invites: keep existing no-navigation popover behaviour
-		},
-		[acceptNotification, switchTo]
+		}),
+		[kindOps]
 	)
 
-	const handlePrinvtAccept = React.useCallback(
-		(action: Parameters<typeof acceptNotification>[0]) => {
-			acceptNotification(action)
-			const content = action.content as { refId?: string } | undefined
-			setOpen(false)
-			navigate(
-				communityCreatePath(
-					urlContext,
-					undefined,
-					content?.refId ? { invite: content.refId } : undefined
-				)
-			)
+	const onOpenChange = React.useCallback(
+		(next: boolean) => {
+			setOpen(next)
+			if (next && counts.unseen) markSeen()
 		},
-		[acceptNotification, urlContext, navigate]
+		[counts.unseen, markSeen]
 	)
 
-	const sortedNotifications = [...notifications.notifications]
-		.sort((a, b) => {
-			const ta =
-				typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() : a.createdAt
-			const tb =
-				typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() : b.createdAt
-			return tb - ta
-		})
-		.slice(0, MAX_POPOVER_ITEMS)
-
-	const badgeCount = notifications.notifications.length
+	const items = notifications.slice(0, MAX_POPOVER_ITEMS)
+	const badgeCount = counts.unseen
 	const allPath = contextPath(urlContext, 'notifications')
 
 	return (
@@ -85,7 +62,7 @@ export function NotificationPopover() {
 				width="md"
 				placement="bottom-end"
 				open={open}
-				onOpenChange={setOpen}
+				onOpenChange={onOpenChange}
 				trigger={
 					<Button
 						variant="ghost"
@@ -112,7 +89,7 @@ export function NotificationPopover() {
 							{t('See all')}
 						</Button>
 					</HBox>
-					{!sortedNotifications.length ? (
+					{!items.length ? (
 						<VBox align="center" gap={1} padding={3} className="text-center">
 							<Text emphasis="muted">{t('No new notifications')}</Text>
 							<Text size="sm" emphasis="muted">
@@ -121,33 +98,14 @@ export function NotificationPopover() {
 						</VBox>
 					) : (
 						<List scroll>
-							{sortedNotifications.map((action) => (
+							{items.map((n) => (
 								<NotificationItem
-									key={action.id}
-									action={action}
-									onClick={() => {
-										setOpen(false)
-										navigate(allPath)
-									}}
-									onAccept={
-										action.status === 'confirmation'
-											? action.type === 'PRINVT'
-												? handlePrinvtAccept
-												: handleInvtAccept
-											: undefined
-									}
-									onReject={
-										action.status === 'confirmation' && action.type !== 'PRINVT'
-											? rejectNotification
-											: undefined
-									}
-									onDismiss={
-										action.status !== 'confirmation'
-											? dismissNotification
-											: action.type === 'PRINVT'
-												? acceptNotification
-												: undefined
-									}
+									key={n.id}
+									n={n}
+									action={n.ref ? actionStates.get(n.ref) : undefined}
+									ops={ops}
+									markRead={markRead}
+									fallbackHref={allPath}
 								/>
 							))}
 						</List>

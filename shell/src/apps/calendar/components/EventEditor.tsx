@@ -24,7 +24,7 @@ import dayjs from 'dayjs'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { toLocalInput } from '../utils.js'
+import { loadReminder, type ReminderValue, reminderAlarms, toLocalInput } from '../utils.js'
 import { CalendarEditorModal } from './CalendarEditorModal.js'
 import { RecurrenceBuilder } from './RecurrenceBuilder.js'
 
@@ -43,6 +43,7 @@ export interface EventEditorProps {
 }
 
 const DURATION_PRESETS = [15, 30, 45, 60, 90, 120, 180, 240, 480] as const
+const REMINDER_PRESETS = [0, 5, 15, 30, 60, 1440, 10080] as const
 
 function localInputDiffMinutes(a: string, b: string): number | null {
 	if (!a || !b) return null
@@ -121,7 +122,9 @@ export function EventEditor({
 	const [organizer, setOrganizer] = React.useState('')
 	const [attendees, setAttendees] = React.useState<string[]>([])
 	const [attendeeInput, setAttendeeInput] = React.useState('')
-	const [reminderMin, setReminderMin] = React.useState<number | ''>('')
+	const [reminderMin, setReminderMin] = React.useState<ReminderValue>('')
+	// Reminder as loaded at open: unchanged → keep the event's own alarms verbatim
+	const loadedReminderRef = React.useRef<ReminderValue | undefined>(undefined)
 	const [submitting, setSubmitting] = React.useState(false)
 	const [error, setError] = React.useState<string | undefined>()
 
@@ -155,8 +158,10 @@ export function EventEditor({
 			}
 			setRrule(event.rrule ?? undefined)
 			setOrganizer(event.organizer ?? '')
-			setAttendees([])
-			setReminderMin('')
+			setAttendees(event.attendees?.map((a) => a.address) ?? [])
+			const loaded = loadReminder(event.alarms)
+			loadedReminderRef.current = loaded
+			setReminderMin(loaded)
 		} else {
 			const draftAllDay = draft?.allDay ?? false
 			const startLocal = toLocalInput(draft?.start, draftAllDay)
@@ -181,6 +186,7 @@ export function EventEditor({
 			setRrule(undefined)
 			setOrganizer('')
 			setAttendees([])
+			loadedReminderRef.current = undefined
 			setReminderMin('')
 		}
 	}, [open, event, draft])
@@ -252,6 +258,10 @@ export function EventEditor({
 			const endIso = allDay ? end || start : dayjs(end || start).toISOString()
 
 			const eventInput: EventInput = {
+				// Fields the editor has no controls for: carried over so the PUT keeps them
+				exdate: event?.exdate,
+				status: event?.status,
+				categories: event?.categories,
 				summary: trimmed,
 				description: description.trim() || undefined,
 				location: location.trim() || undefined,
@@ -261,18 +271,21 @@ export function EventEditor({
 				rrule: rrule?.trim() || undefined,
 				organizer: organizer.trim() || undefined,
 				attendees: attendees.length
-					? attendees.map((address) => ({ address, partstat: 'NEEDS-ACTION' }))
-					: undefined,
-				alarms:
-					reminderMin !== ''
-						? [
-								{
-									action: 'DISPLAY',
-									trigger: `-PT${reminderMin}M`,
-									description: trimmed
+					? attendees.map(
+							(address) =>
+								// Existing attendees keep their stored CN / PARTSTAT / ROLE / RSVP
+								event?.attendees?.find((a) => a.address === address) ?? {
+									address,
+									partstat: 'NEEDS-ACTION'
 								}
-							]
-						: undefined
+						)
+					: undefined,
+				alarms: reminderAlarms(
+					reminderMin,
+					event ? loadedReminderRef.current : undefined,
+					event?.alarms,
+					trimmed
+				)
 			}
 			await onSave(calId, { event: eventInput })
 			onClose()
@@ -467,12 +480,23 @@ export function EventEditor({
 				<Panel variant="plain" padding={0} title={t('Alerts')} headingLevel={3}>
 					<Field label={t('Reminder')}>
 						<NativeSelect
-							value={reminderMin === '' ? '' : String(reminderMin)}
-							onChange={(e) =>
-								setReminderMin(e.target.value === '' ? '' : Number(e.target.value))
-							}
+							value={String(reminderMin)}
+							onChange={(e) => {
+								const v = e.target.value
+								setReminderMin(v === '' || v === 'keep' ? v : Number(v))
+							}}
 						>
 							<option value="">{t('None')}</option>
+							{reminderMin === 'keep' && (
+								<option value="keep">{t('Custom reminder (kept)')}</option>
+							)}
+							<option value="0">{t('At time of event')}</option>
+							{typeof reminderMin === 'number' &&
+								!(REMINDER_PRESETS as readonly number[]).includes(reminderMin) && (
+									<option value={String(reminderMin)}>
+										{t('{{count}} minutes before', { count: reminderMin })}
+									</option>
+								)}
 							<option value="5">{t('5 minutes before')}</option>
 							<option value="15">{t('15 minutes before')}</option>
 							<option value="30">{t('30 minutes before')}</option>

@@ -37,6 +37,7 @@ import {
 	useGuestDocument
 } from '../context/index.js'
 import { ProfileContextMenu, useProfileContextMenu } from '../context/profile-context-menu.js'
+import { useCommunityNotificationCounts } from '../context/useCommunityNotificationCounts.js'
 import { IcApps } from '../icons.js'
 import { unreadCountAtom } from '../read-position.js'
 import { appPath, ctxBase } from '../routes.js'
@@ -69,12 +70,14 @@ export function ContextBar() {
 	const partners = useAtomValue(partnerCommunitiesAtom)
 	const unreadCounts = useAtomValue(unreadCountAtom)
 	const colors = useAtomValue(contextColorsAtom)
-	const { pinnedEntries, pinnedKeys, pinCommunityAt } = useCommunitiesList()
+	const { communities, pinnedEntries, pinnedKeys, pinCommunityAt } = useCommunitiesList()
 	const handleSwitch = useContextSwitchNav()
 	const enterPin = useEnterPin()
 	const { menuState, closeMenu, getTriggerProps, wrapClick } = useProfileContextMenu()
 	const { changeHat } = useHatEntry()
 	const isWide = useIsDesktop('xl')
+
+	useCommunityNotificationCounts(communities, activeContext?.idTag)
 
 	const cap = isWide ? 6 : 4
 	const entries: StripEntry[] = pinnedEntries.map((community, index) => ({ community, index }))
@@ -87,7 +90,9 @@ export function ContextBar() {
 	if (activeHidden) visible = [...visible.slice(0, cap - 1), activeHidden]
 	const visibleKeys = new Set(visible.map((e) => e.community.pinKey))
 	const hidden = entries.filter((e) => !visibleKeys.has(e.community.pinKey))
-	const hiddenUnread = hidden.some((e) => !!unreadCounts[e.community.idTag])
+	const hiddenUnread = hidden.some(
+		(e) => !!unreadCounts[e.community.idTag] || e.community.unreadCount > 0
+	)
 
 	/** Pin `key` before `pinnedEntries[favIndex]` (at the end past the last). */
 	function pinBefore(key: string, favIndex: number) {
@@ -175,6 +180,7 @@ export function ContextBar() {
 				type="community"
 				pending={community.isPending}
 				unread={!!unreadCounts[community.idTag]}
+				count={community.unreadCount || undefined}
 				name={community.name}
 				hat={worn?.hat}
 				active={active}

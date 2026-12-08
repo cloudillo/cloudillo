@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { RecurringScope } from '../components/RecurringEditScopeDialog.js'
 import type { EventOccurrence, SelectedObjectRef } from '../types.js'
-import { toRfc5545Utc } from '../utils.js'
+import { eventObjectToInput, toRfc5545Utc } from '../utils.js'
 import type { UseEventRangeResult } from './useEventRange.js'
 
 /** Scope-prompt state. Set when the user triggers save/delete/drag on a recurring
@@ -202,9 +202,12 @@ export function useRecurringScopeOps({
 				const updated = await api.calendars.replaceObject(calId, uid, rebased)
 				setDetailObject(updated)
 			} else if (scope === 'occurrence') {
-				const eventWithRid = data.event
-					? { ...data.event, dtstart: data.event.dtstart ?? occurrenceStart }
-					: undefined
+				// The editor's event is the master: its EXDATEs don't belong on the override row
+				let eventWithRid: typeof data.event
+				if (data.event) {
+					const { exdate: _exdate, ...ev } = data.event
+					eventWithRid = { ...ev, dtstart: ev.dtstart ?? occurrenceStart }
+				}
 				const updated = await api.calendars.createException(calId, uid, occurrenceStart, {
 					...data,
 					recurrenceId: occurrenceStart,
@@ -344,15 +347,10 @@ export function useRecurringScopeOps({
 					masterPatch: truncated ? { event: { rrule: truncated } } : undefined,
 					tail: {
 						event: {
-							summary: master.summary,
-							description: master.description,
-							location: master.location,
+							...eventObjectToInput(master),
 							dtstart: patch.start,
 							dtend: patch.end,
-							allDay: patch.allDay,
-							rrule: master.rrule,
-							status: master.status,
-							organizer: master.organizer
+							allDay: patch.allDay
 						}
 					}
 				})

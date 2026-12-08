@@ -336,14 +336,18 @@ export const tActionType = T.literal(
 	'MSG',
 	'FSHR',
 	'PRINVT',
-	'SUBS'
+	'SUBS',
+	'INVT',
+	'MNTN',
+	'BDG',
+	'ACK'
 )
 export type ActionType = T.TypeOf<typeof tActionType>
 
 export const tActionStatus = T.literal(
 	'active', // published/finalized (default)
 	'confirmation', // awaiting the user's accept/reject (e.g. connection requests)
-	'notification', // awaiting user acknowledgment
+	'rejected', // the user rejected it (e.g. a declined connection request)
 	'deleted', // soft delete
 	'draft', // saved but not yet published
 	'scheduled', // draft with confirmed publish time
@@ -352,6 +356,26 @@ export const tActionStatus = T.literal(
 	'failed' // processing failed
 ).catch('unknown')
 export type ActionStatus = T.TypeOf<typeof tActionStatus>
+
+// One inbox notification row (`GET /notifications`, WS `notification` frame). Optional fields
+// are absent, never null. `kind` is dotted (`action.FSHR`, `msg.mention`, `system.quota`, …);
+// `data` is the render snapshot (`title?`, `count?`, `actors?`, `revoked?`, per-kind fields).
+export const tNotification = T.struct({
+	id: T.string,
+	seq: T.number,
+	kind: T.string,
+	ref: T.optional(T.string), // action id / file id / event uid
+	actor: T.optional(T.string), // idTag of who caused it
+	forRole: T.optional(T.string),
+	data: T.record(T.unknown),
+	groupKey: T.optional(T.string),
+	push: T.optional(T.unknown),
+	createdAt: tIsoTime,
+	updatedAt: tIsoTime,
+	readAt: T.optional(tIsoTime),
+	archivedAt: T.optional(tIsoTime)
+})
+export type Notification = T.TypeOf<typeof tNotification>
 
 // Action visibility words on the wire (ActionView, POST/PATCH /actions, `?visibility=`).
 // `direct` (audience only) is never accepted as a list filter.

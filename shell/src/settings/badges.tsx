@@ -85,23 +85,6 @@ export function BadgeSettings() {
 		flush: () => Promise<void>
 	}>(undefined)
 
-	// A badge shown from a notification while this page is open: keep it through a pending
-	// save, then reload. Same-tab only; an in-flight write can still race (no compare-and-set).
-	React.useEffect(() => {
-		async function onAdded(e: Event) {
-			const key = (e as CustomEvent<string>).detail
-			const p = pending.current
-			if (p) {
-				clearTimeout(p.timer)
-				// Full: the pending order wins; the `load()` below shows the server's state.
-				if (!p.keys.includes(key) && p.keys.length < MAX_SHOWN) p.keys = [...p.keys, key]
-				await p.flush()
-			}
-			await load()
-		}
-		shownBadgeEvents.addEventListener('added', onAdded)
-		return () => shownBadgeEvents.removeEventListener('added', onAdded)
-	}, [load])
 	React.useEffect(
 		() => () => {
 			const p = pending.current

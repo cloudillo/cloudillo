@@ -12,12 +12,12 @@ import { type ActionView, ROLE_LEVELS, roleLevel } from '@cloudillo/types'
 import type { TFunction } from 'i18next'
 
 import { collapsePartnerships } from '../apps/feed/PartnershipCard.js'
+import { rangeSentences } from '../communities/partners.js'
 import { canAdminContext } from '../context/hooks.js'
 import type { ActiveContext } from '../context/types.js'
-import { inviteMessage } from '../notifications/NotificationItem.js'
+import { inviteMessage } from '../notifications/kinds.js'
 import { floorText } from '../profile/role-labels.js'
 import { allowedPages } from '../settings/index.js'
-import { rangeSentences } from '../communities/partners.js'
 
 const t = ((s: string) => s) as unknown as TFunction
 

@@ -69,6 +69,7 @@ export interface BootDeps {
 	setContextIdpEnabled: (
 		updater: (prev: Record<string, boolean | 'unknown'>) => Record<string, boolean | 'unknown'>
 	) => void
+	/** Loads the bell: the first notification page and the counts. Must not throw. */
 	loadNotifications: () => void
 	toastWarning: (message: string) => void
 	t: TFunction

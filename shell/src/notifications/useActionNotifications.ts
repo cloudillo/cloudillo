@@ -1,95 +1,19 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { useAuth, useToast } from '@cloudillo/react'
-import type { ActionView } from '@cloudillo/types'
+import { useApi, useAuth, useToast } from '@cloudillo/react'
+import { type ActionView, tNotification } from '@cloudillo/types'
+import * as T from '@symbion/runtype'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 
 import { liveMsgConvId } from '../apps/messages/hooks/useConversationUnread.js'
 import { useWsBus } from '../ws-bus.js'
+import { getKind } from './kinds.js'
 import { NOTIFICATION_SOUNDS } from './sounds.js'
-import { type LocalNotifySettings, useLocalNotifySettings } from './useLocalNotifySettings.js'
-
-// Map action types to setting keys
-const ACTION_TYPE_MAP: Record<string, keyof LocalNotifySettings> = {
-	MSG: 'sound.message',
-	CONN: 'sound.connection',
-	PRINVT: 'sound.connection',
-	FSHR: 'sound.file_share',
-	FLLW: 'sound.follow',
-	CMNT: 'sound.comment',
-	REACT: 'sound.reaction',
-	MNTN: 'sound.mention',
-	POST: 'sound.post'
-}
-
-// Actionable types get a longer toast duration
-const ACTIONABLE_TYPES = new Set(['CONN', 'FSHR', 'INVT', 'PRINVT'])
-
-function getSettingKey(actionType: string): string | undefined {
-	const key = ACTION_TYPE_MAP[actionType]
-	return key?.replace('sound.', '')
-}
-
-function getNotificationTitle(t: (key: string) => string, actionType: string): string {
-	switch (actionType) {
-		case 'MSG':
-			return t('New Message')
-		case 'CONN':
-			return t('Connection Request')
-		case 'FSHR':
-			return t('File Shared')
-		case 'FLLW':
-			return t('New Follower')
-		case 'CMNT':
-			return t('New Comment')
-		case 'REACT':
-			return t('New Reaction')
-		case 'MNTN':
-			return t('Mention')
-		case 'POST':
-			return t('New Post')
-		case 'INVT':
-			return t('Group Invitation')
-		case 'PRINVT':
-			return t('Community Invitation')
-		default:
-			return t('Notification')
-	}
-}
-
-function getNotificationMessage(
-	t: (key: string, ...rest: [options: Record<string, string>] | []) => string,
-	action: ActionView
-): string {
-	const name = action.issuer?.name || action.issuer?.idTag || t('Someone')
-	switch (action.type) {
-		case 'MSG':
-			return t('New message from {{name}}', { name })
-		case 'CONN':
-			return t('{{name}} wants to connect', { name })
-		case 'FSHR':
-			return t('{{name}} shared a file with you', { name })
-		case 'FLLW':
-			return t('{{name}} started following you', { name })
-		case 'CMNT':
-			return t('{{name}} commented on your post', { name })
-		case 'REACT':
-			return t('{{name}} reacted to your post', { name })
-		case 'MNTN':
-			return t('{{name}} mentioned you', { name })
-		case 'POST':
-			return t('New post from {{name}}', { name })
-		case 'INVT':
-			return t('{{name}} invited you to join a group', { name })
-		case 'PRINVT':
-			return t('{{name}} invited you to create a community', { name })
-		default:
-			return t('New notification from {{name}}', { name })
-	}
-}
+import { inflightAction } from './state.js'
+import { categorySettings, useLocalNotifySettings } from './useLocalNotifySettings.js'
 
 // MSG toast/sound key from the backend gate stamp (`notify`), or undefined to stay silent:
 // muted, own echo, edit/delete, or the conversation is open in a visible tab. The backend
@@ -120,19 +44,22 @@ function openMsgConvId(pathname: string): string | undefined {
 }
 
 /**
- * Hook for handling action notifications (sound + toast).
- * Should be called once in Layout to enable global notification handling.
+ * Toasts and sounds: MSG from WS `action` frames, everything else from newly inserted
+ * WS `notification` rows, through the kind registry. Call once in Layout.
  */
 export function useActionNotifications() {
 	const { t } = useTranslation()
 	const location = useLocation()
 	const [auth] = useAuth()
+	const { api } = useApi()
 	const { settings } = useLocalNotifySettings()
 	const { toast } = useToast()
 	const audioRefs = React.useRef<Record<string, HTMLAudioElement>>({})
 	// Use ref to avoid stale closure in useWsBus callback
 	const settingsRef = React.useRef(settings)
 	settingsRef.current = settings
+	// Rows already toasted: two upserts of a group in the same second both look like inserts
+	const toastedRef = React.useRef(new Set<string>())
 
 	// Initialize audio elements for all sounds
 	React.useEffect(function initAudio() {
@@ -171,58 +98,66 @@ export function useActionNotifications() {
 		}
 	}, [])
 
+	// Sound + toast for one item, gated by its category's local settings.
 	const notify = React.useCallback(
-		(action: ActionView) => {
-			let type = action.type
-			if (type === 'MSG') {
-				const open =
-					document.visibilityState === 'visible'
-						? openMsgConvId(location.pathname)
-						: undefined
-				const key = msgNotifyKey(
-					action,
-					open,
-					liveMsgConvId(action, auth?.idTag),
-					auth?.idTag
-				)
-				if (!key) return
-				if (key === 'mention') type = 'MNTN'
-			}
-			const settingKey = getSettingKey(type)
-			if (!settingKey) return
-
-			const currentSettings = settingsRef.current
-			// Play sound if configured (non-empty string)
-			const soundKey = currentSettings[
-				`sound.${settingKey}` as keyof LocalNotifySettings
-			] as string
-			if (soundKey) {
-				playSound(soundKey)
-			}
-
-			// Show toast if enabled
-			const toastEnabled =
-				currentSettings.toast &&
-				currentSettings[`toast.${settingKey}` as keyof LocalNotifySettings]
-			if (toastEnabled) {
-				const title = getNotificationTitle(t, type)
-				const message = getNotificationMessage(t, { ...action, type })
-				const duration = ACTIONABLE_TYPES.has(type) ? 7000 : 5000
+		(category: string, title: string, message: string | undefined, duration = 5000) => {
+			const current = settingsRef.current
+			const cat = categorySettings(current, category)
+			if (cat.sound) playSound(cat.sound)
+			if (current.toast !== false && cat.toast) {
 				toast({ variant: 'info', title, message, duration })
 			}
 		},
-		[t, playSound, toast, location.pathname, auth?.idTag]
+		[playSound, toast]
 	)
 
+	// Stay silent during onboarding: invites/connections are handled inline
+	// in the wizard, so a toast or sound here only distracts the new user.
+	const onboarding = location.pathname.startsWith('/onboarding/')
+
 	useWsBus({ types: ['action'] }, (msg) => {
-		// Stay silent during onboarding: invites/connections are handled inline
-		// in the wizard, so a toast or sound here only distracts the new user.
-		if (location.pathname.startsWith('/onboarding/')) return
+		if (onboarding) return
 		const action = msg.data as ActionView
-		// Play sounds for active notifications (not drafts or deleted)
-		if (!action.status || ['notification', 'confirmation', 'active'].includes(action.status)) {
-			notify(action)
+		if (action.type !== 'MSG') return
+		if (action.status && !['confirmation', 'active'].includes(action.status)) return
+		const open =
+			document.visibilityState === 'visible' ? openMsgConvId(location.pathname) : undefined
+		const key = msgNotifyKey(action, open, liveMsgConvId(action, auth?.idTag), auth?.idTag)
+		if (!key) return
+		const name = action.issuer?.name || action.issuer?.idTag || t('Someone')
+		if (key === 'mention') {
+			notify('mentions', t('Mention'), t('{{name}} mentioned you', { name }))
+		} else {
+			notify('message', t('New Message'), t('New message from {{name}}', { name }))
 		}
+	})
+
+	useWsBus({ types: ['notification'] }, async (msg) => {
+		if (onboarding) return
+		const res = T.decode(tNotification, msg.data, { unknownFields: 'drop' })
+		if (!T.isOk(res)) return
+		const n = res.ok
+		// Inserts only: a group upsert, read, archive or revoke is an update. The backend
+		// flags inserts (`inserted`, dropped by the decode); older backends: equal timestamps.
+		// The bell's store has already applied this frame (its listener registers first), so
+		// "not in the store yet" cannot tell an insert apart.
+		const inserted = (msg.data as { inserted?: unknown }).inserted
+		const isInsert = typeof inserted === 'boolean' ? inserted : n.createdAt === n.updatedAt
+		if (!isInsert || n.readAt || n.archivedAt || n.data.revoked) return
+		if (toastedRef.current.has(n.id)) return
+		toastedRef.current.add(n.id)
+		// MSG toasts stay on action frames (the `msg.mention` row would double them)
+		if (n.kind.startsWith('msg.')) return
+		const kind = getKind(n.kind)
+		if (kind.toast === false) return
+		// The store's listener has already started this fetch; the fallback covers a cached action
+		const a =
+			kind.decision && n.ref && api
+				? ((await (inflightAction(n.ref) ?? api.actions.get(n.ref)).catch(() => null)) ??
+					undefined)
+				: undefined
+		const { title, body } = kind.render(n, t, a)
+		notify(kind.category, title, body, kind.decision ? 7000 : 5000)
 	})
 }
 

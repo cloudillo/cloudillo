@@ -52,7 +52,12 @@ jest.unstable_mockModule('../lib/room-mute.js', () => ({
 	useMutedRooms: () => ({ muted: [], unmute: () => {} })
 }))
 jest.unstable_mockModule('../notifications/useLocalNotifySettings.js', () => ({
-	useLocalNotifySettings: () => ({ settings: {}, updateSetting: () => {} })
+	useLocalNotifySettings: () => ({
+		settings: {},
+		updateSetting: () => {},
+		updateCategory: () => {}
+	}),
+	categorySettings: () => ({ toast: true, sound: '' })
 }))
 jest.unstable_mockModule('../settings/settings.js', () => ({
 	isPushAllowed: () => true,

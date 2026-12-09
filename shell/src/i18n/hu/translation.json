@@ -522,7 +522,6 @@
 	"Validating reset link...": "Visszaállító link ellenőrzése...",
 	"Set Your New Password": "Állítsd be az új jelszavad",
 	"New Password": "Új jelszó",
-	"Password reset successfully. Redirecting to login...": "Jelszó sikeresen visszaállítva. Átirányítás a bejelentkezéshez...",
 	"DNS propagation in progress...": "DNS propagáció folyamatban...",
 	"Setting up...": "Beállítás...",
 	"Create new community": "Új közösség létrehozása",
@@ -1991,6 +1990,7 @@
 	"You do not have permission to use contacts here.": "Nincs jogosultságod itt névjegyeket használni.",
 	"View sharing": "Megosztás megtekintése",
 	"Share link": "Megosztási link",
+	"Created by {{name}}": "Létrehozta: {{name}}",
 	"Could not reach the server that holds this file. Please try again.": "A fájlt tároló szerver nem érhető el. Kérlek próbáld újra.",
 	"You do not have permission to see who this file is shared with.": "Nincs jogosultságod megnézni, hogy kivel van megosztva ez a fájl.",
 	"You can see who this is shared with, but only the owner can change it.": "Látod, hogy kivel van megosztva, de csak a tulajdonos módosíthatja.",
@@ -3173,5 +3173,11 @@
 	"Toast": "Felugró",
 	"Sound": "Hang",
 	"Notification types": "Értesítéstípusok",
-	"Toast and sound settings are stored locally on this device": "A felugró és hangbeállítások ezen az eszközön tárolódnak"
+	"Toast and sound settings are stored locally on this device": "A felugró és hangbeállítások ezen az eszközön tárolódnak",
+	"Sign out everywhere": "Kijelentkezés mindenhol",
+	"Also ends your sessions on all other devices and forgets remembered devices. API keys stay valid.": "A többi eszközön is lezárja a munkameneteidet, és elfelejti a megjegyzett eszközöket. Az API-kulcsok érvényesek maradnak.",
+	"Adding a passkey requires re-authentication.": "Jelkulcs hozzáadásához újra azonosítanod kell magad.",
+	"Password reset successfully. You were signed out on all devices. API keys stay valid: review them under Settings › Security after signing in.": "Jelszó sikeresen visszaállítva. Minden eszközön kijelentkeztettünk. Az API-kulcsok érvényesek maradnak: bejelentkezés után nézd át őket a Beállítások › Biztonság oldalon.",
+	"Could not sign out your other devices. Sign in and try again.": "Nem sikerült kijelentkeztetni a többi eszközödet. Jelentkezz be, és próbáld újra.",
+	"This share link can no longer be reused": "Ez a megosztási link már nem használható újra"
 }

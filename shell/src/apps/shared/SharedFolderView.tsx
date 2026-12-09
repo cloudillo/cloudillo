@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 
 import { GuestNameDialog } from '../../components/GuestNameDialog.js'
+import { exchangeRefToken } from '../../context/index.js'
 import { getStoredGuestName } from '../../utils/random-name.js'
 import type { AppConfigState } from '../../utils.js'
 import { Breadcrumbs } from '../files/components/Breadcrumbs.js'
@@ -115,7 +116,7 @@ export function SharedFolderView({
 			const delay = Math.min(remaining * 0.8, MAX_TIMEOUT)
 			const id = setTimeout(async () => {
 				try {
-					const res = await refApi.auth.getAccessTokenByRef(refId, { refresh: true })
+					const res = await exchangeRefToken(refApi, refId)
 					setScopedToken(res.token)
 				} catch (err) {
 					console.error('[SharedFolderView] token refresh failed:', err)

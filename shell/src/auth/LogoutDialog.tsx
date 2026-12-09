@@ -4,6 +4,7 @@
 import {
 	ActionBar,
 	Button,
+	Checkbox,
 	Dialog,
 	Field,
 	IcWarning,
@@ -32,21 +33,36 @@ interface LogoutDialogProps {
 	idTag?: string
 	dirtyDocs: DirtyDocSummary[]
 	onCancel: () => void
-	onConfirm: () => void
+	onConfirm: (everywhere: boolean) => void
 }
 
 export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: LogoutDialogProps) {
 	const { t } = useTranslation()
 	const [confirmText, setConfirmText] = React.useState('')
+	const [everywhere, setEverywhere] = React.useState(false)
 
 	React.useEffect(() => {
-		if (open) setConfirmText('')
+		if (open) {
+			setConfirmText('')
+			setEverywhere(false)
+		}
 	}, [open])
 
 	if (!open) return null
 
 	const hasDirty = dirtyDocs.length > 0
 	const canConfirm = !hasDirty || confirmText === CONFIRM_PHRASE
+
+	const everywhereBox = (
+		<Checkbox
+			checked={everywhere}
+			onChange={(e) => setEverywhere(e.target.checked)}
+			label={t('Sign out everywhere')}
+			description={t(
+				'Also ends your sessions on all other devices and forgets remembered devices. API keys stay valid.'
+			)}
+		/>
+	)
 
 	return (
 		<Dialog
@@ -68,7 +84,7 @@ export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: Lo
 					<Button
 						color="error"
 						icon={<IcLogout />}
-						onClick={onConfirm}
+						onClick={() => onConfirm(everywhere)}
 						disabled={!canConfirm}
 					>
 						{t('Sign out')}
@@ -112,6 +128,7 @@ export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: Lo
 							spellCheck={false}
 						/>
 					</Field>
+					{everywhereBox}
 				</>
 			) : (
 				<>
@@ -125,6 +142,7 @@ export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: Lo
 							'Your data on the server is unaffected. Signing back in will re-download what you need.'
 						)}
 					</Text>
+					{everywhereBox}
 				</>
 			)}
 		</Dialog>

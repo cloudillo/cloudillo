@@ -91,11 +91,9 @@ export function ResetPassword() {
 				refId,
 				newPassword: password
 			})
+			// No auto-redirect: the success view says API keys stay valid (only sessions and
+			// remembered devices are cut) and offers sign-in
 			setProgress('success')
-			// Navigate to the login page
-			setTimeout(() => {
-				navigate('/login')
-			}, 1500)
 		} catch (err) {
 			if (isSessionExpiredError(err)) return // global toast + /login redirect already shown
 			setProgress('idle')
@@ -178,25 +176,33 @@ export function ResetPassword() {
 
 				{progress === 'success' && (
 					<Alert color="success">
-						{t('Password reset successfully. Redirecting to login...')}
+						{t(
+							'Password reset successfully. You were signed out on all devices. API keys stay valid: review them under Settings › Security after signing in.'
+						)}
 					</Alert>
 				)}
 
 				<ActionBar>
-					<Button
-						color="primary"
-						type="submit"
-						loading={progress === 'loading'}
-						disabled={
-							progress === 'loading' ||
-							!password ||
-							!confirmPassword ||
-							password !== confirmPassword ||
-							password.length < 8
-						}
-					>
-						{t('Reset Password')}
-					</Button>
+					{progress === 'success' ? (
+						<Button color="primary" onClick={() => navigate('/login')}>
+							{t('Sign in')}
+						</Button>
+					) : (
+						<Button
+							color="primary"
+							type="submit"
+							loading={progress === 'loading'}
+							disabled={
+								progress === 'loading' ||
+								!password ||
+								!confirmPassword ||
+								password !== confirmPassword ||
+								password.length < 8
+							}
+						>
+							{t('Reset Password')}
+						</Button>
+					)}
 				</ActionBar>
 			</Form>
 		</AuthLayout>

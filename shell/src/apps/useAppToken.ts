@@ -24,6 +24,7 @@ import * as React from 'react'
 
 import { createRenewer, type Renewer } from '../auth/renewal-timer.js'
 import { awaitTokenRenewal } from '../auth/token-session.js'
+import { exchangeRefToken } from '../context/guest-document.js'
 import { idTagFromResId } from '../message-bus/handlers/resId.js'
 import { getAccessSuffix } from '../message-bus/index.js'
 import { getShellBus } from '../message-bus/shell-bus.js'
@@ -118,9 +119,7 @@ export function useAppToken({
 			const currentRefId = refIdRef.current
 			if (!currentRefId) return undefined
 			try {
-				const res = await currentApi.auth.getAccessTokenByRef(currentRefId, {
-					refresh: true
-				})
+				const res = await exchangeRefToken(currentApi, currentRefId)
 				return res.token
 			} catch (err) {
 				console.error('[Shell] Guest token refresh failed:', err)

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { atom, useAtom } from 'jotai'
+import type { ApiClient } from '@cloudillo/core'
+import { atom, getDefaultStore, useAtom } from 'jotai'
 
 import { matchAppRoute } from '../routes.js'
 
@@ -22,6 +23,36 @@ export interface GuestDocumentInfo {
 }
 
 export const guestDocumentAtom = atom<GuestDocumentInfo | null>(null)
+
+// One entry per `<tenant>:<refId>` opened this page load, cleared by wipeLocalData;
+// a failed exchange evicts its entry, and expired tokens are not sent.
+const refTokens = new Map<string, string>()
+
+export function clearRefTokens() {
+	refTokens.clear()
+}
+
+/** Exchange `refId` for a scoped token. With `refresh`, the last token this ref gave us (or the
+ *  guest document's) rides as Bearer so the refresh spends no use; a 401 for it is thrown, not
+ *  redeemed. Every result is remembered, every failure forgotten. */
+export async function exchangeRefToken(api: ApiClient, refId: string, refresh = true) {
+	const key = `${api.idTag}:${refId}`
+	const doc = getDefaultStore().get(guestDocumentAtom)
+	const token =
+		refTokens.get(key) ??
+		(doc?.refId === refId && doc.ownerIdTag === api.idTag ? doc.token : undefined)
+	try {
+		const res = await api.auth.getAccessTokenByRef(
+			refId,
+			refresh ? { refresh: true, token } : undefined
+		)
+		refTokens.set(key, res.token)
+		return res
+	} catch (err) {
+		refTokens.delete(key)
+		throw err
+	}
+}
 
 export function useGuestDocument() {
 	return useAtom(guestDocumentAtom)

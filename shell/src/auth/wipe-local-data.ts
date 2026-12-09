@@ -4,6 +4,7 @@
 import { APP_STORAGE_DB, CRDT_DB, DATA_CACHE_DB, deleteDatabase } from '../../shared/idb.js'
 import { DRAFT_PREFIX } from '../apps/messages/composer/drafts.js'
 import { clearCache, getCachedFileByFileId, resetKeyErrorState } from '../cache/index.js'
+import { clearRefTokens } from '../context/guest-document.js'
 import { getDirtyDocIds } from '../message-bus/handlers/crdt.js'
 import { closeAppStorage } from '../message-bus/handlers/storage.js'
 import { cleanupEncryptionCookie, resetEncryptionState } from '../pwa.js'
@@ -30,6 +31,7 @@ function clearLocalStorageKeys(): void {
  * and IndexedDB connections are still alive.
  */
 export async function wipeLocalData(): Promise<void> {
+	clearRefTokens()
 	// Tear down SW-owned encrypted state and the in-page cache. Both can
 	// trigger encrypted IDB writes during teardown, which re-set the
 	// `cloudillo-had-encrypted-data` localStorage flag — so we defer the

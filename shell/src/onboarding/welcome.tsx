@@ -226,14 +226,19 @@ export function Welcome() {
 			if (res.idTag && res.token) setApiToken(res.idTag, res.token)
 			setAuth({ ...res })
 			// The welcome refId rides in the URL (/onboarding/:refId/…) so the
-			// wizard's Finish step can consume it (via api.onboarding.complete)
-			// even after a reload. The backend left the ref intact, so the flow
-			// stays reversible until then.
+			// wizard's Finish step can call api.onboarding.complete even after a
+			// reload. Set-password already consumed the ref; Finish accepts it used.
 			const nextPath = await onboardingNextPath(api, refId)
 			setTimeout(() => {
 				navigate(nextPath)
 			}, 500)
 		} catch (err) {
+			// Reopened link: the password is already set (410), so sign in instead;
+			// the login form resumes the wizard from `ui.onboarding`
+			if (err instanceof FetchError && (err.httpStatus === 410 || err.is('E-REF-USED'))) {
+				navigate('/login', { state: { onboardingRefId: refId } })
+				return
+			}
 			setProgress('idle')
 			setError(err instanceof Error ? err.message : t('Failed to set password'))
 		}

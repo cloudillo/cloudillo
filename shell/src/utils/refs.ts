@@ -10,29 +10,40 @@
 import { FetchError, type Ref } from '@cloudillo/core'
 
 /**
- * Whether the server replaced this ref's `refId` with an opaque `r1~…` digest, which it does for a
- * share READER who is not a manager (`RefResponse::redact` in cloudillo-rs
- * crates/cloudillo-ref/src/handler.rs).
+ * Whether the server replaced this ref's `id` (normally the stored hash, `sha256(code)`) with an
+ * opaque `r1~…` digest, which it does for a share READER who is not a manager
+ * (`RefResponse::redact` in cloudillo-rs crates/cloudillo-ref/src/handler.rs).
  */
 export function isRefRedacted(ref: Pick<Ref, 'redacted'>): boolean {
 	return ref.redacted === true
 }
 
 /**
- * Copy / QR / edit / delete all address the ref BY its refId. A redacted digest is not one — it
- * builds no working URL, no valid QR, and both `PATCH /refs/:refId` and `DELETE /refs/:refId` 404 on
- * it — and the server withholding the credential outranks any local predicate.
+ * Edit / delete address the ref BY its `id`. A redacted digest is not one — both
+ * `PATCH /refs/:id` and `DELETE /refs/:id` 404 on it — and the server withholding the row outranks
+ * any local predicate.
  */
-export function canUseRefCredential(ref: Pick<Ref, 'redacted'>, canManage: boolean): boolean {
+export function canAddressRef(ref: Pick<Ref, 'redacted'>, canManage: boolean): boolean {
 	return canManage && !isRefRedacted(ref)
 }
 
 /**
- * Reuse candidate for ShareCreate: not redacted, and carrying no `nav` param (a ref pinned to one
- * page cannot stand in for a link to another).
+ * The link credential for copy / QR / reuse, or undefined. `id` is a hash and builds no working
+ * URL; only `code` does, and the server sends it to authorised viewers only.
+ */
+export function refShareCode(
+	ref: Pick<Ref, 'redacted' | 'code'>,
+	canManage: boolean
+): string | undefined {
+	return canAddressRef(ref, canManage) ? ref.code || undefined : undefined
+}
+
+/**
+ * Reuse candidate for ShareCreate: not redacted, carrying its `code`, and no `nav` param (a ref
+ * pinned to one page cannot stand in for a link to another).
  */
 export function isRefReusable(ref: Ref): boolean {
-	if (isRefRedacted(ref)) return false
+	if (!refShareCode(ref, true)) return false
 	if (!ref.params) return true
 	return !new URLSearchParams(ref.params).has('nav')
 }

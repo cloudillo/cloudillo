@@ -487,7 +487,7 @@ export class ApiClient {
 			this.request('POST', '/auth/login/mfa', Types.tLoginResult, { data }),
 
 		/** POST /auth/logout - User logout */
-		logout: (data?: { apiKey?: string }) =>
+		logout: (data?: { apiKey?: string; everywhere?: boolean }) =>
 			this.request('POST', '/auth/logout', T.nullValue, { data: data ?? {} }),
 
 		/** POST /auth/session/renew - Renew the current session's login token; 401 without one */
@@ -506,11 +506,23 @@ export class ApiClient {
 				data: data ?? {}
 			}),
 
-		/** POST /auth/access-token {refId} - Exchange ref for scoped access token (unauthenticated) */
-		getAccessTokenByRef: (refId: string, options?: { refresh?: boolean }) =>
-			this.request('POST', '/auth/access-token', Types.tRefAccessTokenResult, {
-				data: { refId, refresh: options?.refresh }
-			}),
+		/**
+		 * POST /auth/access-token {refId} - Exchange ref for scoped access token (unauthenticated).
+		 * `refresh` spends no use only when `token` (a still-live token from this same ref) rides as
+		 * Bearer; a 401 for it is thrown, leaving redeeming to the caller. An expired (clock skew
+		 * included) or absent `token` is not sent, so the request redeems the link and spends a use.
+		 * No auth recovery: a failed ref exchange never means the home session died.
+		 */
+		getAccessTokenByRef: (refId: string, options?: { refresh?: boolean; token?: string }) => {
+			const token = options?.token
+			const exp = token ? jwtExpiryDate(token) : undefined
+			const live = !!exp && exp.getTime() > Date.now()
+			return this.request('POST', '/auth/access-token', Types.tRefAccessTokenResult, {
+				data: { refId, refresh: options?.refresh },
+				...(live ? { authToken: token } : {}),
+				skipAuthRecovery: true
+			})
+		},
 
 		/** POST /auth/access-token {via, scope} - Get scoped token via cross-document link */
 		getAccessTokenVia: (via: string, scope: string) =>
@@ -528,9 +540,10 @@ export class ApiClient {
 		getVapidPublicKey: () =>
 			this.request('GET', '/notifications/vapid-key', Types.tGetVapidResult),
 
-		/** POST /auth/password - Change password */
+		/** POST /auth/password - Change password; older sessions are cut, so install the
+		 *  returned fresh `token` (and `apiKey`, re-minted only with `remember: true`) */
 		changePassword: (data: Types.PasswordChangeRequest) =>
-			this.request('POST', '/auth/password', T.nullValue, { data }),
+			this.request('POST', '/auth/password', Types.tLoginResult, { data }),
 
 		/** POST /auth/password/set - Set password using a reference token */
 		setPassword: (data: Types.SetPasswordRequest) =>
@@ -563,10 +576,11 @@ export class ApiClient {
 		listWebAuthnCredentials: () =>
 			this.request('GET', '/auth/passkeys', Types.tWebAuthnCredentialList),
 
-		/** POST /auth/passkeys/challenge - Get WebAuthn registration challenge */
-		getWebAuthnRegChallenge: () =>
+		/** POST /auth/passkeys/challenge - Get WebAuthn registration challenge (403 without
+		 *  `reauth`) */
+		getWebAuthnRegChallenge: (reauth?: Types.ReauthRequest) =>
 			this.request('POST', '/auth/passkeys/challenge', Types.tWebAuthnRegChallengeResult, {
-				data: {}
+				data: { reauth }
 			}),
 
 		/** POST /auth/passkeys - Register new WebAuthn credential */

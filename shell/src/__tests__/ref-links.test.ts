@@ -7,18 +7,20 @@
  *
  * The property under test is REDACTION: the backend replaces a ref's `refId` with an opaque `r1~…`
  * digest for a share reader who is not a manager (`RefResponse::redact`, cloudillo-rs
- * crates/cloudillo-ref/src/handler.rs). Nothing addressed BY that refId works - not a URL, not a QR,
- * not `PATCH /refs/:refId`, not `DELETE /refs/:refId` - so the withholding has to outrank every
- * local predicate, at all three surfaces.
+ * crates/cloudillo-ref/src/handler.rs). Nothing addressed BY that refId works - not
+ * `PATCH /refs/:refId`, not `DELETE /refs/:refId` - so the withholding has to outrank every
+ * local predicate, at all three surfaces. A real `id` is the stored hash (`sha256(code)`), so links
+ * and QR codes are built from `code` alone, which the server also withholds.
  */
 
 import { FetchError, type Ref } from '@cloudillo/core'
 
 import {
-	canUseRefCredential,
+	canAddressRef,
 	isRefRedacted,
 	isRefReusable,
 	refLifecycle,
+	refShareCode,
 	shareLinkErrorMessage
 } from '../utils/refs.js'
 
@@ -26,7 +28,8 @@ const NOW = new Date('2026-07-31T12:00:00Z')
 
 function ref(over: Partial<Ref> = {}): Ref {
 	return {
-		id: 'r1abcdef',
+		id: 'a'.repeat(64),
+		code: 'r1abcdef',
 		type: 'share.file',
 		createdAt: '2026-01-01T00:00:00Z',
 		...over
@@ -35,7 +38,7 @@ function ref(over: Partial<Ref> = {}): Ref {
 
 /** What a share READER gets back: the digest in place of the credential. */
 function redacted(over: Partial<Ref> = {}): Ref {
-	return ref({ id: 'r1~9f8e7d', redacted: true, ...over })
+	return ref({ id: 'r1~9f8e7d', code: undefined, redacted: true, ...over })
 }
 
 describe('isRefRedacted', () => {
@@ -46,21 +49,34 @@ describe('isRefRedacted', () => {
 	})
 })
 
-describe('canUseRefCredential', () => {
+describe('canAddressRef', () => {
 	it('lets a manager use a real refId', () => {
-		expect(canUseRefCredential(ref(), true)).toBe(true)
+		expect(canAddressRef(ref(), true)).toBe(true)
 	})
 
 	// The server withholding the credential outranks the local predicate: `canShare` may be true
 	// from an 'A' grant the list call could not see, and the digest still builds nothing that works.
 	it('refuses a manager a redacted one', () => {
-		expect(canUseRefCredential(redacted(), true)).toBe(false)
+		expect(canAddressRef(redacted(), true)).toBe(false)
 	})
 
 	// Handing out the refId IS an act of re-sharing, so reading the list is not enough.
 	it('refuses a reader even a real refId', () => {
-		expect(canUseRefCredential(ref(), false)).toBe(false)
-		expect(canUseRefCredential(redacted(), false)).toBe(false)
+		expect(canAddressRef(ref(), false)).toBe(false)
+		expect(canAddressRef(redacted(), false)).toBe(false)
+	})
+})
+
+describe('refShareCode', () => {
+	it('hands a manager the code, never the hash id', () => {
+		expect(refShareCode(ref(), true)).toBe('r1abcdef')
+	})
+
+	it('yields nothing without a code, when redacted, or to a reader', () => {
+		expect(refShareCode(ref({ code: undefined }), true)).toBeUndefined()
+		expect(refShareCode(ref({ code: '' }), true)).toBeUndefined()
+		expect(refShareCode(redacted({ code: 'leaked' }), true)).toBeUndefined()
+		expect(refShareCode(ref(), false)).toBeUndefined()
 	})
 })
 
@@ -84,6 +100,11 @@ describe('isRefReusable', () => {
 	it('rejects a redacted ref whatever its params', () => {
 		expect(isRefReusable(redacted())).toBe(false)
 		expect(isRefReusable(redacted({ params: 'nav=1' }))).toBe(false)
+	})
+
+	// The id is a hash: without the code there is no URL to hand back
+	it('rejects a ref without a code', () => {
+		expect(isRefReusable(ref({ code: undefined }))).toBe(false)
 	})
 })
 

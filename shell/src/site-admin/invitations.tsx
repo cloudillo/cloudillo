@@ -56,10 +56,8 @@ import { dateInputToExpiryIso, formatRefDate, parseRefDate } from '../utils/pars
 // REGISTRATION INVITES (existing functionality)
 // ============================================================================
 
-interface Ref {
-	id: string
-	type: string
-	description?: string
+/** Core `Ref` with parsed dates and `count` defaulted to 0 */
+type Ref = Omit<Types.Ref, 'createdAt' | 'expiresAt' | 'count'> & {
 	createdAt: Date
 	expiresAt?: Date
 	count: number
@@ -120,7 +118,7 @@ function RegistrationInviteCard({
 }: RegistrationInviteCardProps) {
 	const { t } = useTranslation()
 	const [qrCode, setQrCode] = React.useState<string | undefined>()
-	const url = `https://${location.host}/register/${invite.id}`
+	const url = invite.code ? `https://${location.host}/register/${invite.code}` : undefined
 	const available = !!invite.count && (!invite.expiresAt || invite.expiresAt > new Date())
 
 	return (
@@ -137,13 +135,17 @@ function RegistrationInviteCard({
 						}
 						onClick={() => (isEditing ? onCancelEdit() : onBeginEdit())}
 					/>
-					<CopyButton text={url} label={t('Copy invitation link')} />
-					<Button
-						variant="ghost"
-						icon={<IcQrCode />}
-						aria-label={t('Show QR code')}
-						onClick={() => setQrCode(url)}
-					/>
+					{url && (
+						<>
+							<CopyButton text={url} label={t('Copy invitation link')} />
+							<Button
+								variant="ghost"
+								icon={<IcQrCode />}
+								aria-label={t('Show QR code')}
+								onClick={() => setQrCode(url)}
+							/>
+						</>
+					)}
 					<Button
 						variant="ghost"
 						icon={<IcDelete />}
@@ -485,6 +487,7 @@ function RegistrationInvites() {
 					r.id === ref.id
 						? {
 								...updated,
+								code: updated.code ?? r.code,
 								createdAt: new Date(updated.createdAt),
 								expiresAt: parseRefDate(updated.expiresAt),
 								count: updated.count ?? 0
@@ -696,29 +699,32 @@ function CommunityInvites() {
 	const [expiresInDays, setExpiresInDays] = React.useState(30)
 	const [sending, setSending] = React.useState(false)
 
-	React.useEffect(
-		function loadInvites() {
+	const loadInvites = React.useCallback(
+		async function loadInvites() {
 			if (!auth || !api) return
-			;(async function () {
-				try {
-					const res = await api.refs.list({ type: 'profile.invite' })
-					if (Array.isArray(res)) {
-						setInvites(
-							res.map((ref) => ({
-								...ref,
-								createdAt: new Date(ref.createdAt),
-								expiresAt: parseRefDate(ref.expiresAt)
-							}))
-						)
-					}
-				} catch (err) {
-					console.log('Error loading community invites:', err)
-					setInvites([])
+			try {
+				const res = await api.refs.list({ type: 'profile.invite' })
+				if (Array.isArray(res)) {
+					setInvites(
+						res.map((ref) => ({
+							...ref,
+							createdAt: new Date(ref.createdAt),
+							expiresAt: parseRefDate(ref.expiresAt)
+						}))
+					)
 				}
-			})()
+			} catch (err) {
+				console.log('Error loading community invites:', err)
+				// A failed reload keeps the list; only a failed first load ends the spinner empty
+				setInvites((prev) => prev ?? [])
+			}
 		},
 		[auth, api]
 	)
+
+	React.useEffect(() => {
+		loadInvites()
+	}, [loadInvites])
 
 	async function listProfiles(q: string): Promise<Profile[] | undefined> {
 		if (!api || !q) return []
@@ -730,24 +736,15 @@ function CommunityInvites() {
 
 		setSending(true)
 		try {
-			const res = await api.admin.inviteCommunity({
+			await api.admin.inviteCommunity({
 				targetIdTag: targetProfile.idTag,
 				message: message.trim() || undefined,
 				expiresInDays
 			})
 
-			// Add the new invite to the list
-			setInvites((prev) => [
-				{
-					id: res.refId,
-					type: 'profile.invite',
-					description: res.targetIdTag,
-					createdAt: new Date(),
-					expiresAt: res.expiresAt ? new Date(res.expiresAt) : undefined,
-					count: 1
-				},
-				...(prev || [])
-			])
+			// Reload rather than insert: the response's `refId` is the invite CODE, while the list
+			// (and `api.refs.delete`) key rows by its hash.
+			await loadInvites()
 
 			// Reset form
 			setTargetProfile(undefined)

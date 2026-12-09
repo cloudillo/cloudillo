@@ -289,7 +289,7 @@ export function AccessList({ access, onNavigateToFolder, onManage }: AccessListP
 					{access.links.items && access.links.items.length > 0 ? (
 						<List>
 							{access.links.items.map((link) => (
-								// Never print the refId: unless `redacted`, it is the credential
+								// Never print `code`, the credential; `refId` is only a hash (or `r1~` surrogate) row key
 								<ListItem
 									key={link.refId}
 									leading={<IcLink />}

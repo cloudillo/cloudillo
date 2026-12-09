@@ -41,7 +41,7 @@ export type { Ctx } from './ctx'
 export { CtxProvider, useCtx } from './ctx'
 export type { GuestFileType } from './guest-document'
 // Guest document state (for guest ref link navigation)
-export { isGuestDocumentPath, useGuestDocument } from './guest-document'
+export { exchangeRefToken, isGuestDocumentPath, useGuestDocument } from './guest-document'
 // Hooks
 export {
 	canAdminContext,

@@ -47,7 +47,12 @@ import { useTranslation } from 'react-i18next'
 
 import { useShareOrigin } from '../../../utils/appOrigin.js'
 import { dateInputToExpiryIso, formatRefDate, parseRefDate } from '../../../utils/parseRefDate.js'
-import { canUseRefCredential, refLifecycle, shareLinkErrorMessage } from '../../../utils/refs.js'
+import {
+	canAddressRef,
+	refLifecycle,
+	refShareCode,
+	shareLinkErrorMessage
+} from '../../../utils/refs.js'
 import { isMissingError, isPermissionError } from '../../../utils.js'
 import { useFileAccess } from '../hooks/useFileAccess.js'
 import { type FileOwnerScopeOverride, useFileOwnerScope } from '../hooks/useFileOwnerScope.js'
@@ -178,8 +183,11 @@ export function ShareDialog({
 		if (!open) return []
 		const tags = new Set(userShareEntries.map((e) => e.subjectId.toString()))
 		if (ownerIdTag && !file.owner && ownerIdTag !== auth?.idTag) tags.add(ownerIdTag)
+		for (const ref of shareRefs) {
+			if (ref.createdBy) tags.add(ref.createdBy)
+		}
 		return [...tags]
-	}, [open, userShareEntries, ownerIdTag, file.owner, auth?.idTag])
+	}, [open, userShareEntries, shareRefs, ownerIdTag, file.owner, auth?.idTag])
 	const profiles = useProfiles(peopleIdTags, profileNode)
 
 	// The server's `canManage` is authoritative, inherited admin grants included. Until (or unless)
@@ -477,8 +485,8 @@ export function ShareDialog({
 		}
 	}
 
-	function copyShareLink(refId: string) {
-		const url = `${shareOrigin.href}/s/${refId}`
+	function copyShareLink(code: string) {
+		const url = `${shareOrigin.href}/s/${code}`
 		navigator.clipboard.writeText(url)
 		toast.success(t('Link copied to clipboard'))
 	}
@@ -488,7 +496,11 @@ export function ShareDialog({
 		if (ref.accessLevel === newLevel) return
 		try {
 			const updated = await api.refs.update(ref.id, { accessLevel: newLevel })
-			setShareRefs((refs) => refs.map((r) => (r.id === ref.id ? updated : r)))
+			setShareRefs((refs) =>
+				refs.map((r) =>
+					r.id === ref.id ? { ...updated, code: updated.code ?? r.code } : r
+				)
+			)
 			permissionsChanged()
 		} catch (err) {
 			console.error('Failed to update link access', err)
@@ -543,7 +555,11 @@ export function ShareDialog({
 
 		try {
 			const updated = await api.refs.update(ref.id, patch)
-			setShareRefs((refs) => refs.map((r) => (r.id === ref.id ? updated : r)))
+			setShareRefs((refs) =>
+				refs.map((r) =>
+					r.id === ref.id ? { ...updated, code: updated.code ?? r.code } : r
+				)
+			)
 			toast.success(t('Link updated'))
 			setEditingRefId(null)
 			setEditDraft({ description: '', expiresAt: '', neverExpires: true })
@@ -783,16 +799,24 @@ export function ShareDialog({
 										const expiryText = formattedExpiry
 											? `${lifecycle === 'expired' ? t('Expired') : t('Expires')} ${formattedExpiry}`
 											: t('Never expires')
-										// The refId is the credential; the label must never leak it, and a
-										// `redacted` refId is an opaque digest (r1~…) that is not even a
-										// working one. Copy is the way to obtain the value.
-										const usable = canUseRefCredential(ref, canShare)
+										// `ref.id` is the stored hash (or, when `redacted`, an opaque r1~…
+										// digest) and addresses edit/delete only. `code` is the credential:
+										// the label must never leak it, and Copy is the way to obtain it.
+										const usable = canAddressRef(ref, canShare)
+										const code = refShareCode(ref, canShare)
+										const creator = ref.createdBy
+											? (profiles[ref.createdBy]?.name ?? ref.createdBy)
+											: undefined
 										return (
 											<ListItem
 												key={ref.id}
 												leading={<IcLink />}
 												title={ref.description || t('Share link')}
-												subtitle={expiryText}
+												subtitle={
+													creator
+														? `${expiryText} · ${t('Created by {{name}}', { name: creator })}`
+														: expiryText
+												}
 												trailing={
 													<HBox gap={1} align="center">
 														{lifecycle === 'expired' && (
@@ -805,7 +829,7 @@ export function ShareDialog({
 																{t('Used')}
 															</Badge>
 														)}
-														{/* `refs.update` addresses the ref by its refId too, so a
+														{/* `refs.update` addresses the ref by its id too, so a
 														    redacted row falls back to the read-only badge. A dead
 														    link's level cannot be changed either: the backend
 														    refuses to resurrect a fully-used ref, and widening an
@@ -838,18 +862,18 @@ export function ShareDialog({
 															</Badge>
 														)}
 														{/* Copy and QR need canManageShares, not canReadShares:
-														    the refId IS the credential, so handing it out is
+														    the code IS the credential, so handing it out is
 														    itself an act of re-sharing. A reader may see that a
 														    link exists and at what level, never its value.
-														    `redacted` is the SERVER saying it withheld the
-														    credential, which outranks the local predicate:
-														    the digest builds no working URL and no valid QR.
+														    The server withholding `code` (and digesting the id
+														    when `redacted`) outranks the local predicate: the
+														    id is a hash and builds no working URL or QR.
 														    `shareOrigin.trusted` is the third gate: until the
 														    tenant's real app domain lands, the only origin we
-														    have is our own, and /s/:refId resolves against the
+														    have is our own, and /s/:code resolves against the
 														    origin's tenant — that URL would 404 for the
 														    recipient. A dead link's URL is dead too. */}
-														{usable && !isDead && (
+														{code && !isDead && (
 															<>
 																<Button
 																	variant="ghost"
@@ -861,7 +885,7 @@ export function ShareDialog({
 																		credentialUnavailable
 																	}
 																	onClick={() =>
-																		copyShareLink(ref.id)
+																		copyShareLink(code)
 																	}
 																/>
 																<Button
@@ -875,13 +899,13 @@ export function ShareDialog({
 																	}
 																	onClick={() =>
 																		setQrCodeUrl(
-																			`${shareOrigin.href}/s/${ref.id}`
+																			`${shareOrigin.href}/s/${code}`
 																		)
 																	}
 																/>
 															</>
 														)}
-														{/* Edit/delete address the ref BY its refId, which a
+														{/* Edit/delete address the ref BY its id, which a
 														    redacted digest is not: both calls would 404. They
 														    need no origin, and they stay on DEAD rows too —
 														    deleting one, or pushing its expiry forward, is the

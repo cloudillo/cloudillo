@@ -10,6 +10,7 @@ import {
 	getInstanceUrl,
 	type ReauthRequest,
 	type SigningKey,
+	setApiToken,
 	type TotpEnrollResult,
 	type TotpStatus,
 	type WebAuthnCredential
@@ -56,9 +57,11 @@ import { IcApiKey, IcPasskey } from '../icons.js'
 import {
 	deleteApiKey as swDeleteApiKey,
 	getApiKey as swGetApiKey,
+	installToken,
 	setApiKey as swSetApiKey
 } from '../pwa.js'
 import { registerPasskey } from './passkey.js'
+import { finishPasswordChange } from './password-change.js'
 import { SettingsDenied, SwitchRow, useSettings } from './settings.js'
 
 /** TOTP enroll / status / disable. Hidden while the server's `auth.mfa` is off and the
@@ -485,11 +488,17 @@ function ScopeChecklist({ scopes, selected, onToggle }: ScopeChecklistProps) {
 		</VBox>
 	)
 }
-type ReauthPrompt = () => Promise<ReauthRequest | undefined>
+interface ReauthOptions {
+	description?: string
+	allowWithMfa?: boolean
+}
+type ReauthPrompt = (opts?: ReauthOptions) => Promise<ReauthRequest | undefined>
 
-/** Re-authentication the server requires for an unscoped API key (403 without it): the
- *  password or a fresh passkey assertion. Refused outright while TOTP is enrolled or MFA is
- *  required. Render the returned node; the prompt resolves `undefined` when the user cancels. */
+/** Re-authentication the server requires for an unscoped API key or a new passkey (403
+ *  without it): the password or a fresh passkey assertion. For API keys it is refused outright
+ *  while TOTP is enrolled or MFA is required; the prompt option `allowWithMfa` (passkey
+ *  enrollment) skips that, and its `description` overrides the hook's default.
+ *  Render the returned node; the prompt resolves `undefined` when the user cancels. */
 function useReauth(description?: string): [React.ReactNode, ReauthPrompt] {
 	const { t } = useTranslation()
 	const { api } = useApi()
@@ -499,25 +508,36 @@ function useReauth(description?: string): [React.ReactNode, ReauthPrompt] {
 	// undefined until `getTotp` answers; on failure the server decides
 	const [refused, setRefused] = React.useState<boolean | undefined>()
 	const [error, setError] = React.useState<string>()
+	const [opts, setOpts] = React.useState<ReauthOptions>({})
 
-	const prompt = React.useCallback<ReauthPrompt>(() => {
-		// A still-pending caller is settled as cancelled
-		resolveRef.current?.(undefined)
-		setPassword('')
-		setError(undefined)
-		setRefused(undefined)
-		setOpen(true)
-		api?.auth.getTotp().then(
-			(status) =>
-				setRefused(
-					status.enrolled || status.mode === 'required' || status.mode === 'unknown'
-				),
-			() => setRefused(false)
-		)
-		return new Promise((resolve) => {
-			resolveRef.current = resolve
-		})
-	}, [api])
+	const prompt = React.useCallback<ReauthPrompt>(
+		(nextOpts = {}) => {
+			// A still-pending caller is settled as cancelled
+			resolveRef.current?.(undefined)
+			setOpts(nextOpts)
+			setPassword('')
+			setError(undefined)
+			setOpen(true)
+			if (nextOpts.allowWithMfa) {
+				setRefused(false)
+			} else {
+				setRefused(undefined)
+				api?.auth.getTotp().then(
+					(status) =>
+						setRefused(
+							status.enrolled ||
+								status.mode === 'required' ||
+								status.mode === 'unknown'
+						),
+					() => setRefused(false)
+				)
+			}
+			return new Promise((resolve) => {
+				resolveRef.current = resolve
+			})
+		},
+		[api]
+	)
 
 	function finish(reauth: ReauthRequest | undefined) {
 		setOpen(false)
@@ -550,7 +570,9 @@ function useReauth(description?: string): [React.ReactNode, ReauthPrompt] {
 			onClose={() => finish(undefined)}
 			title={t('Confirm your identity')}
 			description={
-				description ?? t('Creating a full-access API key requires re-authentication.')
+				opts.description ??
+				description ??
+				t('Creating a full-access API key requires re-authentication.')
 			}
 			onSubmit={() => {
 				if (canSubmit) finish({ password })
@@ -997,7 +1019,7 @@ function ApiKeyCreatedModal({ open, result, onClose }: ApiKeyCreatedModalProps) 
 
 export function SecuritySettings() {
 	const { t } = useTranslation()
-	const [auth] = useAuth()
+	const [auth, setAuth] = useAuth()
 	const { api } = useApi()
 	const dialog = useDialog()
 	const { settings, onSettingChange, denied, error, refresh } = useSettings(['sec', 'auth'])
@@ -1085,10 +1107,15 @@ export function SecuritySettings() {
 
 	async function addPasskey() {
 		if (!api) return
+		const reauth = await promptReauth({
+			description: t('Adding a passkey requires re-authentication.'),
+			allowWithMfa: true
+		})
+		if (!reauth) return
 		setIsAddingPasskey(true)
 
 		try {
-			await registerPasskey(api, passkeyDescription || undefined)
+			await registerPasskey(api, passkeyDescription || undefined, reauth)
 
 			setPasskeyDescription('')
 			await loadPasskeys()
@@ -1245,7 +1272,27 @@ export function SecuritySettings() {
 		if (!api) return
 		setPasswordError(undefined)
 		try {
-			await api.auth.changePassword({ currentPassword, newPassword })
+			// Older sessions and remembered-kind keys die with the change; user keys ("Stay logged
+			// in") survive. Ask for a fresh remembered key when this device holds any key, and
+			// settle which kind it was from the key list afterwards.
+			const storedKey = await swGetApiKey()
+			const res = await api.auth.changePassword({
+				currentPassword,
+				newPassword,
+				...(storedKey ? { remember: true, deviceName: deviceName() } : {})
+			})
+			const prefix = await finishPasswordChange(res, storedKey, {
+				setApiToken,
+				setAuth,
+				installToken,
+				listApiKeys: () => api.auth.listApiKeys(),
+				deleteApiKey: (id) => api.auth.deleteApiKey(id),
+				storeKey: swSetApiKey,
+				forgetKey: () => swDeleteApiKey()
+			})
+			setCurrentDeviceKeyPrefix(prefix)
+			setStayLoggedIn(!!prefix)
+			await loadApiKeys()
 			setCurrentPassword('')
 			setNewPassword('')
 			setConfirmNewPassword('')

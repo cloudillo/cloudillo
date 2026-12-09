@@ -15,6 +15,7 @@ import type { AuthState } from '@cloudillo/react'
 import { getDefaultStore } from 'jotai'
 import type * as React from 'react'
 
+import { exchangeRefToken } from '../context/guest-document.js'
 import { recoverHattedAuth } from '../context/hat-recovery.js'
 import { activeKeyFor } from '../context/trust-gate.js'
 // The real instance — `useTranslation().i18n` is a per-language snapshot whose `language` goes stale
@@ -96,10 +97,8 @@ export function createShellBusConfig({
 			const currentApi = apiRef.current
 			if (!currentApi) return undefined
 			try {
-				const res = await currentApi.auth.getAccessTokenByRef(refId, {
-					refresh: true
-				})
-				return res ? { token: res.token } : undefined
+				const res = await exchangeRefToken(currentApi, refId)
+				return { token: res.token }
 			} catch {
 				return undefined
 			}

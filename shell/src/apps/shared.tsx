@@ -1,14 +1,19 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { createApiClient, type FileView, type RefAccessTokenResult } from '@cloudillo/core'
+import {
+	createApiClient,
+	FetchError,
+	type FileView,
+	type RefAccessTokenResult
+} from '@cloudillo/core'
 import { Button, EmptyState, IcFileError, LoadingSpinner, useApi } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useParams } from 'react-router-dom'
 
 import { GuestNameDialog } from '../components/GuestNameDialog.js'
-import { type GuestFileType, useGuestDocument } from '../context/index.js'
+import { exchangeRefToken, type GuestFileType, useGuestDocument } from '../context/index.js'
 import { useAppConfig } from '../utils.js'
 import { SharedFolderView } from './shared/SharedFolderView.js'
 import { BlobViewer, renderSharedApp } from './shared/shared-app.js'
@@ -56,12 +61,18 @@ export function SharedResourceView() {
 			;(async function () {
 				try {
 					// Exchange refId for scoped access token (includes resourceId and accessLevel).
-					// A return visit (the atom still holds this refId from the first open) uses a
-					// non-consuming refresh so revisits never burn a count-limited share.
+					// A return visit (the atom still holds this refId from the first open) refreshes
+					// with the stored token, which spends no count while that token is still live.
+					// A 401 for that token (dead or revoked) redeems once: the user opened the link,
+					// so spending a use is expected, as on the first open.
 					const isReturn = guestDocumentRef.current?.refId === refId
-					const tokenResult = await api.auth.getAccessTokenByRef(
-						refId,
-						isReturn ? { refresh: true } : undefined
+					const tokenResult = await exchangeRefToken(api, refId, isReturn).catch(
+						(err) => {
+							if (isReturn && err instanceof FetchError && err.httpStatus === 401) {
+								return exchangeRefToken(api, refId, false)
+							}
+							throw err
+						}
 					)
 
 					// Create a temporary API client with the scoped token

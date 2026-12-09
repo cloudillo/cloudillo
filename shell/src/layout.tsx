@@ -42,6 +42,7 @@ import { rememberSignedIn } from './auth/device-flag.js'
 import { KeyAccessError } from './auth/KeyAccessError.js'
 import { keyLossAtom } from './auth/key-loss.js'
 import { LogoutDialog } from './auth/LogoutDialog.js'
+import { serverLogout } from './auth/logout.js'
 import { useTokenRenewal } from './auth/useTokenRenewal.js'
 import { type DirtyDocSummary, listDirtyDocs, wipeLocalData } from './auth/wipe-local-data.js'
 import { BusinessCardDialog } from './components/BusinessCard/BusinessCardDialog.js'
@@ -253,18 +254,9 @@ function Header({ inert }: { inert?: boolean }) {
 		setLogoutDialogOpen(true)
 	}
 
-	async function performLogout() {
+	async function performLogout(everywhere: boolean) {
 		setLogoutDialogOpen(false)
-		try {
-			if (api) {
-				const apiKey = await getApiKey()
-				await api.auth
-					.logout({ apiKey })
-					.catch((err) => console.error('[Logout] server logout failed:', err))
-			}
-		} catch (err) {
-			console.error('[Logout] server logout failed:', err)
-		}
+		const serverOk = await serverLogout(api, getApiKey, everywhere)
 		// Wipe local state regardless of server-side outcome — the user has
 		// asked to sign out, and a network failure shouldn't trap their data
 		// on-device.
@@ -274,6 +266,9 @@ function Header({ inert }: { inert?: boolean }) {
 		await deleteApiKey().catch(() => {})
 		await wipeLocalData()
 		navigate('/login')
+		if (everywhere && !serverOk) {
+			toastWarning(t('Could not sign out your other devices. Sign in and try again.'))
+		}
 	}
 
 	const setLoginInitData = useSetAtom(loginInitAtom)

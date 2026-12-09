@@ -91,12 +91,12 @@ export interface VerifyProfileRequest {
 	token?: string // Optional for community creation
 }
 
-export interface PasswordChangeRequest {
+export interface PasswordChangeRequest extends RememberRequest {
 	currentPassword: string
 	newPassword: string
 }
 
-export interface SetPasswordRequest {
+export interface SetPasswordRequest extends RememberRequest {
 	refId: string
 	newPassword: string
 }
@@ -942,7 +942,9 @@ export type FileAccessPerson = T.TypeOf<typeof tFileAccessPerson>
 
 export const tFileAccessLink = T.struct({
 	refId: T.string,
-	redacted: T.optional(T.literal(true)), // refId is a surrogate, not the bearer credential
+	redacted: T.optional(T.literal(true)), // refId is a surrogate, not the stored hash
+	/** The bearer credential; only when not redacted. `refId` is `sha256(code)`, never a link. */
+	code: T.optional(T.string),
 	accessLevel: T.literal('read', 'comment', 'write').catch('unknown'),
 	expiresAt: T.optional(tIsoTime),
 	inheritedFrom: T.optional(tFileAccessSource)
@@ -1439,8 +1441,14 @@ export const tRef = T.struct({
 	count: T.optional(T.number),
 	params: T.optional(T.string),
 	/** `true` when `id` has been replaced by an opaque digest because the caller is a share
-	 *  reader but not a manager. Absent means `id` is the real credential. */
-	redacted: T.optional(T.boolean)
+	 *  reader but not a manager. Absent means `id` is the stored hash (`sha256(code)`), which
+	 *  addresses the ref in `PATCH`/`DELETE /api/refs/{id}` but is never a link credential. */
+	redacted: T.optional(T.boolean),
+	/** The link credential (`/s/{code}`, `/register/{code}`). Only for re-copyable types
+	 *  (share.file, register, profile.invite) and only to authorised viewers. */
+	code: T.optional(T.string),
+	/** idTag of the creator; absent on refs created before it was recorded. */
+	createdBy: T.optional(T.string)
 })
 export type Ref = T.TypeOf<typeof tRef>
 
@@ -1455,7 +1463,7 @@ export const tRefResponse = T.struct({
 	count: T.optional(T.number),
 	params: T.optional(T.string)
 	// No `redacted`: only `list_refs` redacts. `get_ref`, this type's sole consumer, is deliberately
-	// ungated and always serialises the real refId.
+	// ungated: it is looked up BY the code and returns the stored hash as `id`.
 })
 export type RefResponse = T.TypeOf<typeof tRefResponse>
 
@@ -1525,6 +1533,7 @@ export interface InviteCommunityRequest {
 }
 
 export const tInviteCommunityResult = T.struct({
+	/** The invite CODE, not the stored hash: `api.refs.delete(refId)` would 404 on it. */
 	refId: T.string,
 	inviteUrl: T.string,
 	targetIdTag: T.string,

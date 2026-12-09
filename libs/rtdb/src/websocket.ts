@@ -33,7 +33,7 @@ const MAX_TOKEN_REFRESH_FAILURES = 5
 // How long a connection must stay up to count as healthy and replenish the retry budgets.
 // Longer than the accept-then-close-4401 sequence a rejected resource produces, shorter than
 // the 30s ping interval so an idle-but-working connection still counts as healthy.
-const CONNECTION_HEALTHY_MS = 10_000
+export const CONNECTION_HEALTHY_MS = 10_000
 
 /**
  * The client options with the defaults already applied.

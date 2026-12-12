@@ -156,6 +156,8 @@ export class AppTracker {
 	// Per host window, then by embed key ('_embed:<nonce>'): a token is usable only by the
 	// window it was minted for, and only for the one embed instance that relays its key
 	private embedTokens = new WeakMap<Window, Map<string, EmbedTokenEntry>>()
+	// Per host window: every fileId it embedded, kept after the embed closes (render-only embeds)
+	private embeddedFiles = new WeakMap<Window, Set<string>>()
 	private debug: boolean
 
 	constructor(debug = false) {
@@ -278,6 +280,7 @@ export class AppTracker {
 			this.pendingRegistrations.delete(key)
 		}
 		this.embedTokens.delete(window)
+		this.embeddedFiles.delete(window)
 	}
 
 	/**
@@ -372,6 +375,12 @@ export class AppTracker {
 			this.embedTokens.set(window, tokens)
 		}
 		tokens.set(key, entry)
+		let files = this.embeddedFiles.get(window)
+		if (!files) {
+			files = new Set()
+			this.embeddedFiles.set(window, files)
+		}
+		files.add(entry.fileId)
 	}
 
 	/**
@@ -413,6 +422,14 @@ export class AppTracker {
 	}
 
 	/**
+	 * Whether `fileId` was embedded by `window` at any point this session (a closed or
+	 * render-only embed included).
+	 */
+	hasEmbedded(window: Window, fileId: string): boolean {
+		return this.embeddedFiles.get(window)?.has(fileId) ?? false
+	}
+
+	/**
 	 * Clear pending registrations and reset count
 	 * Note: WeakMap connections will be garbage collected automatically
 	 */
@@ -422,6 +439,7 @@ export class AppTracker {
 		this.connectionCount = 0
 		this.pendingRegistrations.clear()
 		this.embedTokens = new WeakMap()
+		this.embeddedFiles = new WeakMap()
 		this.log('Cleared all connections and pending registrations')
 	}
 }

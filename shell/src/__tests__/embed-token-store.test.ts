@@ -84,6 +84,21 @@ describe('the embed token store', () => {
 		expect(tracker.hasEmbed(win, 'f2', 'f2')).toBe(true)
 	})
 
+	it('remembers a closed embed for hasEmbedded until the window unregisters', () => {
+		const tracker = getAppTracker()
+		const win = {} as Window
+		tracker.registerApp({ resId: 'h:f1', window: win })
+		tracker.storeEmbedToken(win, '_embed:n1', entry('t', 'read'))
+		tracker.removeEmbedToken(win, '_embed:n1')
+
+		expect(tracker.hasEmbed(win, 'f2')).toBe(false)
+		expect(tracker.hasEmbedded(win, 'f2')).toBe(true)
+		expect(tracker.hasEmbedded(win, 'f3')).toBe(false)
+
+		tracker.unregisterApp(win)
+		expect(tracker.hasEmbedded(win, 'f2')).toBe(false)
+	})
+
 	it('drops tokens when the same window registers again', () => {
 		const tracker = getAppTracker()
 		const win = {} as Window

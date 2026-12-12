@@ -107,7 +107,9 @@ function createBus(connection: Partial<AppConnection>, api: unknown = null, win 
 			storeEmbedToken: (window: Window, key: string, entry: EmbedTokenEntry) =>
 				getAppTracker().storeEmbedToken(window, key, entry),
 			hasEmbed: (window: Window, fileId: string, parentFileId?: string) =>
-				getAppTracker().hasEmbed(window, fileId, parentFileId)
+				getAppTracker().hasEmbed(window, fileId, parentFileId),
+			hasEmbedded: (window: Window, fileId: string) =>
+				getAppTracker().hasEmbedded(window, fileId)
 		}),
 		getApi,
 		setPendingRegistration: (_key: string, reg: unknown) => {

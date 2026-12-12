@@ -548,9 +548,12 @@ export function initDocumentHandlers(bus: ShellMessageBus): void {
 		const { ref } = msg.payload
 		const parsed = parseDocRef(ref)
 		if (!parsed || !appConfig.apps.some((app) => app.id === parsed.appId)) return
-		// Only a document this app has embedded: the push exists to open an embed's source
+		// Only a document this app window has embedded, live or not (render-only embeds close
+		// right after rendering): the push exists to open an embed's source. The record lives
+		// exactly as long as the embedding document — the app iframe is keyed by resId
+		// (apps/index.tsx), so each document gets a fresh Window and WeakMap entry.
 		const fileId = fileIdFromResId(parsed.resId)
-		if (!fileId || !bus.getAppTracker().hasEmbed(appWindow, fileId)) return
+		if (!fileId || !bus.getAppTracker().hasEmbedded(appWindow, fileId)) return
 		const path = resolveRef(ref)
 		if (path) docOpenCallback?.(path)
 	})

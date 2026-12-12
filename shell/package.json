@@ -29,7 +29,7 @@
 		"@emoji-mart/react": "^1.1.1",
 		"@jest/globals": "^30.5.2",
 		"@popperjs/core": "^2.11.8",
-		"@simplewebauthn/browser": "^14.0.0",
+		"@simplewebauthn/browser": "^14.2.0",
 		"@symbion/opalui": "^0.16.2",
 		"@symbion/runtype": "^1.4.0",
 		"@testing-library/dom": "^10.4.2",
@@ -37,7 +37,7 @@
 		"@types/debounce": "^1.2.4",
 		"@types/jest": "^30.0.0",
 		"@types/jest-axe": "^3.5.9",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"@types/qrcode": "^1.5.6",
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
@@ -45,16 +45,16 @@
 		"cross-env": "^10.1.0",
 		"dayjs": "^1.11.23",
 		"debounce": "^4.0.0",
-		"downshift": "^9.5.0",
+		"downshift": "^9.5.3",
 		"esbuild": "^0.28.2",
-		"i18next": "^27.2.9",
+		"i18next": "^27.2.12",
 		"i18next-browser-languagedetector": "^8.3.1",
-		"i18next-scanner": "^4.6.0",
+		"i18next-scanner": "^4.8.0",
 		"i18next-scanner-typescript": "^1.2.1",
 		"jest": "^30.5.2",
 		"jest-axe": "^11.0.0",
 		"jest-environment-jsdom": "^30.5.2",
-		"jotai": "^3.0.2",
+		"jotai": "^3.1.0",
 		"qr-scanner": "^1.4.2",
 		"quick-lru": "^8.0.0",
 		"quill": "^2.0.3",
@@ -75,10 +75,10 @@
 		"tslib": "^2.9.1",
 		"turndown": "^7.2.5",
 		"typescript": "npm:@typescript/typescript6@^6.0.2",
-		"yet-another-react-lightbox": "^3.33.1"
+		"yet-another-react-lightbox": "^3.33.2"
 	},
 	"dependencies": {
-		"marked": "^18.3.0",
+		"marked": "^18.4.1",
 		"pdfjs-dist": "^6.5.438"
 	}
 }

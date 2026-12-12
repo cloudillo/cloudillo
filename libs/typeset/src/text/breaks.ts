@@ -7,7 +7,6 @@ import hyphenDe from 'hyphen/de'
 import hyphenEn from 'hyphen/en'
 // @ts-expect-error hyphen 1.14.1 ships no types
 import hyphenHu from 'hyphen/hu'
-// @ts-expect-error linebreak 2.0.0 ships no types
 import { LineBreaker } from 'linebreak'
 import type { FontRef } from '../display-list.js'
 import type { shapeRun } from '../shape/hb.js'

@@ -58,7 +58,7 @@
 		"bidi-js": "1.1.0",
 		"harfbuzzjs": "1.6.4",
 		"hyphen": "1.14.1",
-		"linebreak": "2.0.0"
+		"linebreak": "2.2.0"
 	},
 	"peerDependencies": {
 		"pdfkit": "^0.20.1"
@@ -71,7 +71,7 @@
 	"devDependencies": {
 		"@jest/globals": "^30.5.2",
 		"@types/jest": "^30.0.0",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"@typescript/native": "npm:typescript@^7.0.2",
 		"jest": "^30.5.2",
 		"pdfjs-dist": "^6.5.438",

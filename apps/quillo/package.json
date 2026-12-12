@@ -30,16 +30,16 @@
 		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
 		"cross-env": "^10.1.0",
-		"docx": "^9.16.1",
+		"docx": "^9.16.2",
 		"esbuild": "^0.28.2",
-		"i18next": "^27.2.9",
-		"i18next-scanner": "^4.6.0",
+		"i18next": "^27.2.12",
+		"i18next-scanner": "^4.8.0",
 		"i18next-scanner-typescript": "^1.2.1",
 		"jest": "^30.5.2",
 		"jest-environment-jsdom": "^30.5.2",
-		"lucide": "^1.82.0",
+		"lucide": "^1.90.0",
 		"quill": "^2.0.3",
-		"quill-cursors": "^6.0.0",
+		"quill-cursors": "^6.1.1",
 		"quill-delta": "^5.1.0",
 		"quill-table-better": "^1.2.3",
 		"react": "19.3.1",
@@ -57,6 +57,6 @@
 		"yjs": "13.6.33"
 	},
 	"dependencies": {
-		"marked": "^18.3.0"
+		"marked": "^18.4.1"
 	}
 }

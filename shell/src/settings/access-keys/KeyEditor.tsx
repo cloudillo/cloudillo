@@ -10,7 +10,6 @@ import {
 } from '@cloudillo/core'
 import {
 	ActionBar,
-	Affix,
 	Alert,
 	Button,
 	Checkbox,
@@ -33,6 +32,7 @@ import {
 	VBox
 } from '@cloudillo/react'
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { roomLabel } from '../../apps/files/atoms.js'
@@ -44,6 +44,7 @@ import {
 	useContextName,
 	useCurrentContextIdTag
 } from '../../context/index.js'
+import { useSettingsDetails } from '../details-slot.js'
 import { useReauth } from '../reauth.js'
 import { GrantSummary } from './GrantSummary.js'
 import {
@@ -107,6 +108,7 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 	const contextName = useContextName()
 	const rooms = useEnterableRooms(useCurrentContextIdTag())
 	const [reauthDialog, promptReauth] = useReauth()
+	const detailsTarget = useSettingsDetails()
 	const [draft, setDraft] = React.useState(initial)
 	const [customExpiry, setCustomExpiry] = React.useState(false)
 	const [submitting, setSubmitting] = React.useState(false)
@@ -392,6 +394,19 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 		}
 	}
 
+	const summary = (
+		<GrantSummary
+			draft={summaryDraft}
+			actsAs={
+				!community
+					? undefined
+					: owned
+						? t('Acts as {{name}}', { name: contextName })
+						: t('Acts as you, while you lead {{name}}', { name: contextName })
+			}
+		/>
+	)
+
 	function eventLabel(ev: AuditEvent): { title: string; detail?: string } {
 		const d = (ev.details ?? {}) as { by?: unknown; method?: unknown; path?: unknown }
 		const by = typeof d.by === 'string' ? d.by : undefined
@@ -415,385 +430,360 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 	return (
 		<>
 			{reauthDialog}
-			<HBox gap={3} wrap align="start">
-				<VBox gap={3} className="flex-fill">
-					<Panel title={existing ? t('Edit access key') : t('Create access key')}>
-						<VBox gap={3}>
-							{error && <Alert color="error">{error}</Alert>}
-							<Field label={t('Name')} required>
-								<Input
-									placeholder={placeholder}
-									value={draft.name}
-									onChange={(e) => update({ name: e.target.value })}
+			<VBox gap={3}>
+				<Panel title={existing ? t('Edit access key') : t('Create access key')}>
+					<VBox gap={3}>
+						{error && <Alert color="error">{error}</Alert>}
+						<Field label={t('Name')} required>
+							<Input
+								placeholder={placeholder}
+								value={draft.name}
+								onChange={(e) => update({ name: e.target.value })}
+							/>
+						</Field>
+						{community && (
+							<Field label={t('Acts as')}>
+								<RadioGroup<KeyOwner>
+									value={draft.owner}
+									onChange={onOwnerChange}
+									disabled={!!existing}
+									options={[
+										{
+											value: 'community',
+											label: t('Community (survives leadership changes)')
+										},
+										{ value: 'member', label: t('Me, as leader') }
+									]}
 								/>
 							</Field>
-							{community && (
-								<Field label={t('Acts as')}>
-									<RadioGroup<KeyOwner>
-										value={draft.owner}
-										onChange={onOwnerChange}
-										disabled={!!existing}
-										options={[
-											{
-												value: 'community',
-												label: t('Community (survives leadership changes)')
-											},
-											{ value: 'member', label: t('Me, as leader') }
-										]}
-									/>
-								</Field>
-							)}
-							{!community && (
-								<Toggle
-									color="warning"
-									checked={draft.full}
-									onChange={(e) => onFullChange(e.target.checked)}
-									disabled={existing?.kind === 'remember'}
-									label={t('Full access')}
-									description={
-										existing?.kind === 'remember'
-											? t(
-													'This key keeps a device logged in, so it always has full access.'
-												)
-											: t(
-													'Everything your account can do, like being logged in. Use sparingly.'
-												)
-									}
-								/>
-							)}
-						</VBox>
-					</Panel>
-
-					{!draft.full && (
-						<Panel title={t('Files')}>
-							<VBox gap={3}>
-								{hasTarget ? (
-									<VBox gap={2}>
-										{draft.targets.map(({ target, level }) => {
-											const id = targetId(target)
-											const label =
-												target.kind === 'file'
-													? target.name
-													: target.kind === 'drive'
-														? driveLabel(target.drive) ||
-															t('All drives')
-														: ''
-											return (
-												<HBox key={id} gap={2} wrap align="center">
-													<Text className="flex-fill">{label}</Text>
-													<Segmented
-														aria-label={t('Permission')}
-														value={level}
-														onChange={(v) =>
-															setTargetLevel(id, v as 'R' | 'W')
-														}
-													>
-														<SegmentedItem value="R">
-															{t('Read only')}
-														</SegmentedItem>
-														<SegmentedItem value="W">
-															{t('Read and write')}
-														</SegmentedItem>
-													</Segmented>
-													<Button
-														variant="ghost"
-														aria-label={t('Remove {{name}}', {
-															name: label
-														})}
-														onClick={() => removeTarget(id)}
-													>
-														{t('Remove')}
-													</Button>
-												</HBox>
+						)}
+						{!community && (
+							<Toggle
+								color="warning"
+								checked={draft.full}
+								onChange={(e) => onFullChange(e.target.checked)}
+								disabled={existing?.kind === 'remember'}
+								label={t('Full access')}
+								description={
+									existing?.kind === 'remember'
+										? t(
+												'This key keeps a device logged in, so it always has full access.'
 											)
-										})}
-									</VBox>
-								) : (
-									<Text emphasis="muted">{t('No files')}</Text>
-								)}
-								{hasFileTarget && hasDriveTarget && (
-									<Text emphasis="muted">
-										{t(
-											"Folders listed here override the drive's level inside them"
-										)}
-									</Text>
-								)}
-								{duplicate && (
-									<Text emphasis="muted">{t('That is already in the list')}</Text>
-								)}
-								<HBox gap={2} wrap>
-									<Button disabled={targetsFull} onClick={() => pick(true)}>
-										{t('Add folder…')}
-									</Button>
-									<Button disabled={targetsFull} onClick={() => pick(false)}>
-										{t('Add file…')}
-									</Button>
-									<Menu
-										trigger={
-											<Button disabled={targetsFull}>{t('Add drive')}</Button>
+										: t(
+												'Everything your account can do, like being logged in. Use sparingly.'
+											)
+								}
+							/>
+						)}
+					</VBox>
+				</Panel>
+
+				{!draft.full && (
+					<Panel title={t('Files')}>
+						<VBox gap={3}>
+							{hasTarget ? (
+								<VBox gap={2}>
+									{draft.targets.map(({ target, level }) => {
+										const id = targetId(target)
+										const label =
+											target.kind === 'file'
+												? target.name
+												: target.kind === 'drive'
+													? driveLabel(target.drive) || t('All drives')
+													: ''
+										return (
+											<HBox key={id} gap={2} wrap align="center">
+												<Text className="flex-fill">{label}</Text>
+												<Segmented
+													aria-label={t('Permission')}
+													value={level}
+													onChange={(v) =>
+														setTargetLevel(id, v as 'R' | 'W')
+													}
+												>
+													<SegmentedItem value="R">
+														{t('Read only')}
+													</SegmentedItem>
+													<SegmentedItem value="W">
+														{t('Read and write')}
+													</SegmentedItem>
+												</Segmented>
+												<Button
+													variant="ghost"
+													aria-label={t('Remove {{name}}', {
+														name: label
+													})}
+													onClick={() => removeTarget(id)}
+												>
+													{t('Remove')}
+												</Button>
+											</HBox>
+										)
+									})}
+								</VBox>
+							) : (
+								<Text emphasis="muted">{t('No files')}</Text>
+							)}
+							{hasFileTarget && hasDriveTarget && (
+								<Text emphasis="muted">
+									{t(
+										"Folders listed here override the drive's level inside them"
+									)}
+								</Text>
+							)}
+							{duplicate && (
+								<Text emphasis="muted">{t('That is already in the list')}</Text>
+							)}
+							<HBox gap={2} wrap>
+								<Button disabled={targetsFull} onClick={() => pick(true)}>
+									{t('Add folder…')}
+								</Button>
+								<Button disabled={targetsFull} onClick={() => pick(false)}>
+									{t('Add file…')}
+								</Button>
+								<Menu
+									trigger={
+										<Button disabled={targetsFull}>{t('Add drive')}</Button>
+									}
+								>
+									<MenuItem
+										label={roomLabel(null, contextName)}
+										disabled={has('__root__')}
+										onClick={() =>
+											addTarget({
+												kind: 'drive',
+												drive: '__root__',
+												label: ''
+											})
 										}
-									>
+									/>
+									{rooms.map((r) => (
 										<MenuItem
-											label={roomLabel(null, contextName)}
-											disabled={has('__root__')}
+											key={r.name}
+											label={driveLabel(`~${r.name}`)}
+											disabled={has(`~${r.name}`)}
 											onClick={() =>
 												addTarget({
 													kind: 'drive',
-													drive: '__root__',
+													drive: `~${r.name}`,
 													label: ''
 												})
 											}
 										/>
-										{rooms.map((r) => (
-											<MenuItem
-												key={r.name}
-												label={driveLabel(`~${r.name}`)}
-												disabled={has(`~${r.name}`)}
-												onClick={() =>
-													addTarget({
-														kind: 'drive',
-														drive: `~${r.name}`,
-														label: ''
-													})
-												}
-											/>
-										))}
-										{!owned && (
-											<MenuItem
-												label={t('All drives')}
-												disabled={has('*')}
-												onClick={() =>
-													addTarget({
-														kind: 'drive',
-														drive: '*',
-														label: ''
-													})
-												}
-											/>
-										)}
-									</Menu>
-								</HBox>
-								{targetsFull && (
-									<Text emphasis="muted">
-										{t('A key holds at most {{count}} files and drives', {
-											count: MAX_TARGETS
-										})}
-									</Text>
-								)}
-							</VBox>
-						</Panel>
-					)}
-
-					{!draft.full && (
-						<Panel title={t('Post messages')}>
-							<VBox gap={2} role="group" aria-label={t('Post messages')}>
+									))}
+									{!owned && (
+										<MenuItem
+											label={t('All drives')}
+											disabled={has('*')}
+											onClick={() =>
+												addTarget({
+													kind: 'drive',
+													drive: '*',
+													label: ''
+												})
+											}
+										/>
+									)}
+								</Menu>
+							</HBox>
+							{targetsFull && (
 								<Text emphasis="muted">
-									{t('Let the key post messages in these rooms.')}
+									{t('A key holds at most {{count}} files and drives', {
+										count: MAX_TARGETS
+									})}
 								</Text>
-								{postRooms.map((r) => {
-									const checked = draft.postChannels.includes(r.name)
-									return (
-										<Checkbox
-											key={r.name}
-											checked={checked}
-											disabled={!checked && postFull}
-											onChange={() => togglePost(r.name)}
-											label={`~${r.name}`}
-											description={r.title}
-										/>
-									)
-								})}
-								{!postRooms.length && (
-									<Text emphasis="muted">{t('No rooms to post in')}</Text>
-								)}
-								{postFull && (
-									<Text emphasis="muted">
-										{t('A key can post in at most {{count}} rooms', {
-											count: MAX_POST_CHANNELS
-										})}
-									</Text>
-								)}
-							</VBox>
-						</Panel>
-					)}
-
-					{!draft.full && !community && (
-						<Panel title={t('Capabilities')}>
-							<VBox gap={2} role="group" aria-label={t('Capabilities')}>
-								{getAvailableScopes(t).map((scope) => {
-									const impliedBy = IMPLIED_BY[scope.value]
-									const implied = !!impliedBy && draft.caps.includes(impliedBy)
-									const blocked =
-										scope.value === 'apkg:publish' && (hasTarget || hasPost)
-									return (
-										<Checkbox
-											key={scope.value}
-											checked={
-												implied ||
-												(!blocked && draft.caps.includes(scope.value))
-											}
-											disabled={implied || blocked}
-											onChange={() => toggleCap(scope.value)}
-											label={scope.label}
-											description={
-												blocked
-													? t(
-															'A key holds either files and rooms or app publishing: remove all files and rooms to publish apps.'
-														)
-													: scope.description
-											}
-										/>
-									)
-								})}
-							</VBox>
-						</Panel>
-					)}
-
-					<Panel title={t('Expiry')}>
-						<VBox gap={2}>
-							<Field label={t('Expires')}>
-								<NativeSelect
-									value={expiryMode}
-									onChange={(e) => onExpiryChange(e.target.value)}
-								>
-									{presetFits(30) && (
-										<option value="30">{t('In 30 days')}</option>
-									)}
-									{presetFits(90) && (
-										<option value="90">{t('In 90 days')}</option>
-									)}
-									{presetFits(365) && (
-										<option value="365">{t('In 1 year')}</option>
-									)}
-									<option value="custom">{t('On a date…')}</option>
-									{/* Community keys need an expiry; an old member key may still have none */}
-									{((!draft.full && !community) ||
-										draft.expiry.kind === 'never') && (
-										<option value="never">{t('Never')}</option>
-									)}
-								</NativeSelect>
-							</Field>
-							{expiryMode === 'custom' && (
-								<Field
-									label={t('Expiry date')}
-									hint={t('Key is valid until the end of this day.')}
-								>
-									<Input
-										type="date"
-										value={expiryDate}
-										min={dateInDays(0)}
-										max={maxDate}
-										onChange={(e) =>
-											e.target.value &&
-											update({
-												expiry: { kind: 'date', date: e.target.value }
-											})
-										}
-									/>
-								</Field>
-							)}
-							{!community && (
-								<Field label={t('Traffic')}>
-									<NativeSelect
-										value={draft.rateTier}
-										onChange={(e) =>
-											update({
-												rateTier: e.target.value as KeyDraft['rateTier']
-											})
-										}
-									>
-										<option value="normal">{t('Normal')}</option>
-										<option value="bulk">
-											{t('Bulk — for indexing and sync')}
-										</option>
-									</NativeSelect>
-								</Field>
 							)}
 						</VBox>
 					</Panel>
+				)}
 
-					{existing && (
-						<Panel
-							title={t('Usage')}
-							actions={
-								existing.kind !== 'remember' && (
-									<Button size="sm" disabled={submitting} onClick={handleRoll}>
-										{t('Roll secret')}
-									</Button>
-								)
-							}
-						>
-							<VBox gap={2}>
-								<Text emphasis={existing.lastUsedAt ? undefined : 'muted'}>
-									{existing.lastUsedAt
-										? t('Last used {{date}}', {
-												date: new Date(existing.lastUsedAt).toLocaleString()
-											}) +
-											(existing.lastUsedIp && !community
-												? ` · ${existing.lastUsedIp}`
-												: '')
-										: t('Never used')}
-								</Text>
-								{events === null ? (
-									<Text emphasis="muted">
-										{t("Couldn't load the key's activity")}
-									</Text>
-								) : events?.length ? (
-									<List variant="divided">
-										{events.map((ev) => {
-											const { title, detail } = eventLabel(ev)
-											return (
-												<ListItem
-													key={ev.id}
-													title={title}
-													subtitle={[
-														new Date(ev.ts).toLocaleString(),
-														detail
-													]
-														.filter(Boolean)
-														.join(' · ')}
-												/>
-											)
-										})}
-									</List>
-								) : null}
-							</VBox>
-						</Panel>
-					)}
-
-					<ActionBar>
-						{empty && (
+				{!draft.full && (
+					<Panel title={t('Post messages')}>
+						<VBox gap={2} role="group" aria-label={t('Post messages')}>
 							<Text emphasis="muted">
-								{t('Pick at least one folder, drive or capability')}
+								{t('Let the key post messages in these rooms.')}
 							</Text>
-						)}
-						<Button onClick={onDone}>{t('Cancel')}</Button>
-						<Button
-							color="primary"
-							loading={submitting}
-							disabled={empty || !draft.name.trim()}
-							onClick={handleSave}
-						>
-							{existing ? t('Save changes') : t('Create access key')}
-						</Button>
-					</ActionBar>
-				</VBox>
+							{postRooms.map((r) => {
+								const checked = draft.postChannels.includes(r.name)
+								return (
+									<Checkbox
+										key={r.name}
+										checked={checked}
+										disabled={!checked && postFull}
+										onChange={() => togglePost(r.name)}
+										label={`~${r.name}`}
+										description={r.title}
+									/>
+								)
+							})}
+							{!postRooms.length && (
+								<Text emphasis="muted">{t('No rooms to post in')}</Text>
+							)}
+							{postFull && (
+								<Text emphasis="muted">
+									{t('A key can post in at most {{count}} rooms', {
+										count: MAX_POST_CHANNELS
+									})}
+								</Text>
+							)}
+						</VBox>
+					</Panel>
+				)}
 
-				<Affix mode="sticky" position="top">
-					<GrantSummary
-						draft={summaryDraft}
-						actsAs={
-							!community
-								? undefined
-								: owned
-									? t('Acts as {{name}}', { name: contextName })
-									: t('Acts as you, while you lead {{name}}', {
-											name: contextName
+				{!draft.full && !community && (
+					<Panel title={t('Capabilities')}>
+						<VBox gap={2} role="group" aria-label={t('Capabilities')}>
+							{getAvailableScopes(t).map((scope) => {
+								const impliedBy = IMPLIED_BY[scope.value]
+								const implied = !!impliedBy && draft.caps.includes(impliedBy)
+								const blocked =
+									scope.value === 'apkg:publish' && (hasTarget || hasPost)
+								return (
+									<Checkbox
+										key={scope.value}
+										checked={
+											implied ||
+											(!blocked && draft.caps.includes(scope.value))
+										}
+										disabled={implied || blocked}
+										onChange={() => toggleCap(scope.value)}
+										label={scope.label}
+										description={
+											blocked
+												? t(
+														'A key holds either files and rooms or app publishing: remove all files and rooms to publish apps.'
+													)
+												: scope.description
+										}
+									/>
+								)
+							})}
+						</VBox>
+					</Panel>
+				)}
+
+				<Panel title={t('Expiry')}>
+					<VBox gap={2}>
+						<Field label={t('Expires')}>
+							<NativeSelect
+								value={expiryMode}
+								onChange={(e) => onExpiryChange(e.target.value)}
+							>
+								{presetFits(30) && <option value="30">{t('In 30 days')}</option>}
+								{presetFits(90) && <option value="90">{t('In 90 days')}</option>}
+								{presetFits(365) && <option value="365">{t('In 1 year')}</option>}
+								<option value="custom">{t('On a date…')}</option>
+								{/* Community keys need an expiry; an old member key may still have none */}
+								{((!draft.full && !community) || draft.expiry.kind === 'never') && (
+									<option value="never">{t('Never')}</option>
+								)}
+							</NativeSelect>
+						</Field>
+						{expiryMode === 'custom' && (
+							<Field
+								label={t('Expiry date')}
+								hint={t('Key is valid until the end of this day.')}
+							>
+								<Input
+									type="date"
+									value={expiryDate}
+									min={dateInDays(0)}
+									max={maxDate}
+									onChange={(e) =>
+										e.target.value &&
+										update({
+											expiry: { kind: 'date', date: e.target.value }
 										})
+									}
+								/>
+							</Field>
+						)}
+						{!community && (
+							<Field label={t('Traffic')}>
+								<NativeSelect
+									value={draft.rateTier}
+									onChange={(e) =>
+										update({
+											rateTier: e.target.value as KeyDraft['rateTier']
+										})
+									}
+								>
+									<option value="normal">{t('Normal')}</option>
+									<option value="bulk">
+										{t('Bulk — for indexing and sync')}
+									</option>
+								</NativeSelect>
+							</Field>
+						)}
+					</VBox>
+				</Panel>
+
+				{existing && (
+					<Panel
+						title={t('Usage')}
+						actions={
+							existing.kind !== 'remember' && (
+								<Button size="sm" disabled={submitting} onClick={handleRoll}>
+									{t('Roll secret')}
+								</Button>
+							)
 						}
-					/>
-				</Affix>
-			</HBox>
+					>
+						<VBox gap={2}>
+							<Text emphasis={existing.lastUsedAt ? undefined : 'muted'}>
+								{existing.lastUsedAt
+									? t('Last used {{date}}', {
+											date: new Date(existing.lastUsedAt).toLocaleString()
+										}) +
+										(existing.lastUsedIp && !community
+											? ` · ${existing.lastUsedIp}`
+											: '')
+									: t('Never used')}
+							</Text>
+							{events === null ? (
+								<Text emphasis="muted">
+									{t("Couldn't load the key's activity")}
+								</Text>
+							) : events?.length ? (
+								<List variant="divided">
+									{events.map((ev) => {
+										const { title, detail } = eventLabel(ev)
+										return (
+											<ListItem
+												key={ev.id}
+												title={title}
+												subtitle={[new Date(ev.ts).toLocaleString(), detail]
+													.filter(Boolean)
+													.join(' · ')}
+											/>
+										)
+									})}
+								</List>
+							) : null}
+						</VBox>
+					</Panel>
+				)}
+
+				{/* Docked column when there is room, else inline above the actions */}
+				{!detailsTarget && summary}
+				<ActionBar>
+					{empty && (
+						<Text emphasis="muted">
+							{t('Pick at least one folder, drive or capability')}
+						</Text>
+					)}
+					<Button onClick={onDone}>{t('Cancel')}</Button>
+					<Button
+						color="primary"
+						loading={submitting}
+						disabled={empty || !draft.name.trim()}
+						onClick={handleSave}
+					>
+						{existing ? t('Save changes') : t('Create access key')}
+					</Button>
+				</ActionBar>
+			</VBox>
+			{detailsTarget && createPortal(summary, detailsTarget)}
 		</>
 	)
 }

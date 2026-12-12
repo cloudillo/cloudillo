@@ -3,12 +3,15 @@
 
 import {
 	Fcd,
+	FcdFilterContext,
 	IcAppearance,
 	LoadingSpinner,
 	Nav,
 	PageHeader,
 	ProfilePicture,
-	useAuth
+	useAuth,
+	useFcdDocked,
+	VBox
 } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -33,6 +36,7 @@ import {
 import { isNativeApp } from '../native-bridge.js'
 import { AccessKeysSettings, KeyEdit, KeyNew } from './access-keys/index.js'
 import { AppearanceSettings } from './appearance.js'
+import { SettingsDetailsContext } from './details-slot.js'
 import { DeviceSettings } from './device.js'
 import { NotificationSettings } from './notifications.js'
 import { SecuritySettings } from './security.js'
@@ -137,53 +141,93 @@ interface SettingsProps {
 export function Settings({ title, children }: SettingsProps) {
 	const { t } = useTranslation()
 	const [auth] = useAuth()
-	const location = useLocation()
 	const basePath = settingsPath(useCtx().base)
 	const community = useActiveCommunity()
 	const pages = allowedPages(community, auth?.idTag)
+	const [target, setTarget] = React.useState<HTMLElement | null>(null)
+	const [users, setUsers] = React.useState(0)
+	const register = React.useCallback(() => {
+		setUsers((n) => n + 1)
+		return () => setUsers((n) => n - 1)
+	}, [])
+	const details = React.useMemo(() => ({ target, register }), [target, register])
 
 	return (
-		// Keyed on the path so the mobile rail drawer closes once a page is picked: the
-		// built-in `filterLabel` state has no close-on-navigate of its own.
-		<Fcd.Container key={location.pathname} className="g-1" filterLabel={title}>
-			<Fcd.Filter>
-				<Nav aria-label={t('Settings')}>
-					{pages.map((page) => (
-						<Nav.Item
-							key={page}
-							href={`${basePath}/${page}`}
-							icon={PAGE_ICONS[page]}
-							label={settingsTitle(t, page)}
+		<SettingsDetailsContext.Provider value={details}>
+			<Fcd.Container className="g-1" filterLabel={title}>
+				<CloseFilterOnNavigate />
+				<Fcd.Filter>
+					<Nav aria-label={t('Settings')}>
+						{pages.map((page) => (
+							<Nav.Item
+								key={page}
+								href={`${basePath}/${page}`}
+								icon={PAGE_ICONS[page]}
+								label={settingsTitle(t, page)}
+							/>
+						))}
+					</Nav>
+				</Fcd.Filter>
+				<Fcd.Content
+					width="form"
+					header={
+						<PageHeader
+							title={
+								community
+									? `${community.name || community.idTag} · ${title}`
+									: title
+							}
+							leading={
+								community && (
+									<ProfilePicture
+										profile={{
+											profilePic: community.profilePic,
+											type: 'community'
+										}}
+										srcTag={community.idTag}
+										size="sm"
+									/>
+								)
+							}
 						/>
-					))}
-				</Nav>
-			</Fcd.Filter>
-			<Fcd.Content
-				width="form"
-				header={
-					<PageHeader
-						title={
-							community ? `${community.name || community.idTag} · ${title}` : title
-						}
-						leading={
-							community && (
-								<ProfilePicture
-									profile={{
-										profilePic: community.profilePic,
-										type: 'community'
-									}}
-									srcTag={community.idTag}
-									size="sm"
-								/>
-							)
-						}
-					/>
-				}
-			>
-				{children}
-			</Fcd.Content>
-		</Fcd.Container>
+					}
+				>
+					{children}
+				</Fcd.Content>
+				<SettingsDetailsColumn used={users > 0} setTarget={setTarget} />
+			</Fcd.Container>
+		</SettingsDetailsContext.Provider>
 	)
+}
+
+/** The mobile rail drawer has no close-on-navigate of its own: close it once a page is picked */
+function CloseFilterOnNavigate() {
+	const setFilterOpen = React.useContext(FcdFilterContext)?.setFilterOpen
+	const { pathname } = useLocation()
+	React.useEffect(() => {
+		setFilterOpen?.(false)
+	}, [pathname])
+	return null
+}
+
+/**
+ * Docked details column, mounted only while the Fcd docks and a page uses it
+ * (`useSettingsDetails`). Unmounting nulls the target, so the page renders inline instead.
+ */
+function SettingsDetailsColumn({
+	used,
+	setTarget
+}: {
+	used: boolean
+	setTarget: (el: HTMLElement | null) => void
+}) {
+	const { t } = useTranslation()
+	const docked = useFcdDocked()
+	return docked && used ? (
+		<Fcd.Details isVisible fit>
+			<VBox ref={setTarget} role="complementary" aria-label={t('Summary')} />
+		</Fcd.Details>
+	) : null
 }
 
 /**

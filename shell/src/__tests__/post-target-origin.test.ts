@@ -50,7 +50,7 @@ describe('sendToApp target origin', () => {
 describe('broadcastThemeUpdate', () => {
 	beforeEach(() => resetAppTracker())
 
-	it('sends only the picked theme fields', () => {
+	it('sends only the picked theme fields, plus the UI language', () => {
 		const bus = new ShellMessageBus({
 			...config,
 			getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)', extra: 1 })
@@ -62,7 +62,8 @@ describe('broadcastThemeUpdate', () => {
 		expect(posts).toHaveLength(1)
 		expect((posts[0].message as { payload: unknown }).payload).toEqual({
 			darkMode: false,
-			neutral: 'lch(35 8 250)'
+			neutral: 'lch(35 8 250)',
+			language: 'en'
 		})
 	})
 })

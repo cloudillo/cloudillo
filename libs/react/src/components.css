@@ -1619,7 +1619,7 @@ body.theme-glass {
    narrower than the viewport (app rail). @container can't read var(), so it
    is a literal: rail 17.5 + content floor 36 + details 22.25 + 4 gutters at
    the largest --gap Fcd pages use (g-3, 1rem) = 79.75rem. Keep it in step
-   with "Fcd layout tokens".
+   with "Fcd layout tokens", and also `FCD_DOCK_REM` in `Fcd/FcdContainer.tsx`.
    ========================================================================== */
 
 /* inline-size containment brings style containment, not layout or paint
@@ -1742,6 +1742,11 @@ body.theme-glass {
 
 		& > .c-fcd-details .c-fcd-details-header {
 			padding-right: 0.5rem;
+		}
+
+		/* Fcd.Details fit: a content-high card at the top, not a full-height column */
+		& > .c-fcd-details.fit {
+			align-self: start;
 		}
 	}
 }

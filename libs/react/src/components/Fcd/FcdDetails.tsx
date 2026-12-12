@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { IcClose } from '../../icons.js'
 import { Button } from '../Button/Button.js'
@@ -20,14 +21,18 @@ export interface FcdDetailsProps {
 	 * details has no close button, the page's own toggle closes it).
 	 */
 	header?: React.ReactNode
+	/** Content-high card at the top of the docked column instead of a full-height one */
+	fit?: boolean
 	children?: React.ReactNode
 }
 
-export function FcdDetails({ isVisible, className, hide, header, children }: FcdDetailsProps) {
+export function FcdDetails({ isVisible, className, hide, header, fit, children }: FcdDetailsProps) {
+	const { t } = useTranslation()
 	return (
 		<div
 			className={mergeClasses(
-				'c-fcd-details c-vbox sm-hide-dyn md-hide-dyn hide-right h-100',
+				'c-fcd-details c-vbox sm-hide-dyn md-hide-dyn hide-right',
+				fit ? 'fit' : 'h-100',
 				className,
 				isVisible && 'show'
 			)}
@@ -36,6 +41,7 @@ export function FcdDetails({ isVisible, className, hide, header, children }: Fcd
 			<Button
 				variant="link"
 				className="c-fcd-details-close pos-absolute top-0 right-0 m-1 p-2 z-4"
+				aria-label={t('Close')}
 				onClick={hide}
 			>
 				<IcClose />

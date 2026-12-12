@@ -192,7 +192,16 @@ export type {
 	FcdFilterProps
 } from './Fcd/index.js'
 // Fcd Components (Filter/Content/Details layout)
-export { Fcd, FcdContainer, FcdContent, FcdDetails, FcdFilter } from './Fcd/index.js'
+export {
+	FCD_DOCK_REM,
+	Fcd,
+	FcdContainer,
+	FcdContent,
+	FcdDetails,
+	FcdFilter,
+	FcdFilterContext,
+	useFcdDocked
+} from './Fcd/index.js'
 export type { FileTileProps } from './FileTile/index.js'
 // FileTile Component
 export { FileTile } from './FileTile/index.js'

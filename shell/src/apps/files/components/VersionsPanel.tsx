@@ -301,7 +301,11 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 						{v.current && ` · ${t('Current')}`}
 					</Text>
 					<Text size="sm" emphasis="muted" truncate>
-						{[author, v.size != null && formatBytes(v.size)]
+						{[
+							author,
+							v.savedVia && t('via key “{{name}}”', { name: v.savedVia }),
+							v.size != null && formatBytes(v.size)
+						]
 							.filter(Boolean)
 							.join(' · ')}
 					</Text>

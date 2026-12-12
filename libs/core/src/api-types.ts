@@ -490,7 +490,17 @@ export const tApiKeyListItem = T.struct({
 	scopes: T.optional(T.string),
 	expiresAt: T.optional(tIsoTime),
 	lastUsedAt: T.optional(tIsoTime),
-	createdAt: tIsoTime
+	createdAt: tIsoTime,
+	/** Member-bound keys: the leader the key acts as */
+	sub: T.optional(T.string),
+	/** 'user' | 'remember' | 'community' */
+	kind: T.optional(T.string),
+	/** The id_tag that minted the key (member and community keys) */
+	createdBy: T.optional(T.string),
+	/** Client IP of the last use (written at most once a minute) */
+	lastUsedIp: T.optional(T.string),
+	/** 'normal' | 'bulk' — the key's own rate bucket */
+	rateTier: T.optional(T.string)
 })
 export type ApiKeyListItem = T.TypeOf<typeof tApiKeyListItem>
 
@@ -502,7 +512,20 @@ export interface CreateApiKeyRequest {
 	name?: string
 	scopes?: string
 	expiresAt?: string // ISO
+	rateTier?: ApiKeyRateTier
 	reauth?: ReauthRequest
+}
+
+/** A key's rate bucket; 'bulk' is for indexers and sync (raising it counts as widening) */
+export type ApiKeyRateTier = 'normal' | 'bulk'
+
+// Create a community key (leader only): bound to the leader, or owned by the community
+export interface CreateMemberApiKeyRequest {
+	name?: string
+	scopes: string
+	expiresAt?: string // ISO; mandatory for owner 'community'
+	owner?: 'member' | 'community'
+	rateTier?: ApiKeyRateTier
 }
 
 // Update API key request (all fields optional; omitted = unchanged, null = clear)
@@ -510,6 +533,13 @@ export interface UpdateApiKeyRequest {
 	name?: string | null
 	scopes?: string | null
 	expiresAt?: string | null // ISO
+	rateTier?: ApiKeyRateTier
+	reauth?: ReauthRequest
+}
+
+// Roll an API key's secret: same id, new secret, the old one dies at once
+export interface RollApiKeyRequest {
+	/** Required when the key is unscoped (full access) */
 	reauth?: ReauthRequest
 }
 
@@ -843,6 +873,7 @@ export const tVersionView = T.struct({
 	size: T.optional(T.nullable(T.number)),
 	// Optional so an older server (without named versions) still decodes
 	savedBy: T.optional(T.nullable(T.string)), // idTag of whoever saved this content
+	savedVia: T.optional(T.nullable(T.string)), // label of the API key that saved it
 	savedAt: T.optional(T.nullable(tIsoTime)), // when this content was saved
 	name: T.optional(T.nullable(T.string)), // version name ("named version" in the UI)
 	namedBy: T.optional(T.nullable(T.string)),
@@ -1600,6 +1631,8 @@ export interface AuditListQuery {
 	outcome?: string
 	limit?: number
 	cursor?: string
+	/** Only events about this API key (`details.keyId`) */
+	keyId?: string | number
 }
 
 /** Site-admin query: the tenant filters plus tenant and actor scoping. */

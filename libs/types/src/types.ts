@@ -454,6 +454,7 @@ export interface ActionView {
 	issuer: ProfileInfo
 	audience?: ProfileInfo
 	hat?: ProfileInfo
+	via?: string // label of the API key that created it
 	channel?: string
 	content?: unknown
 	attachments?: Array<{
@@ -511,6 +512,7 @@ export const tActionView: T.Type<ActionView> = T.struct({
 	issuer: tProfileInfo,
 	audience: T.optional(tProfileInfo),
 	hat: T.optional(tProfileInfo),
+	via: T.optional(T.string),
 	channel: T.optional(T.string),
 	content: T.optional(T.unknown),
 	attachments: T.optional(

@@ -8,7 +8,7 @@ import { jest } from '@jest/globals'
 import type { TFunction } from 'i18next'
 
 import { getKind, type KindOps } from '../notifications/kinds.js'
-import { filesPath, HOME_BASE } from '../routes.js'
+import { filesPath, HOME_BASE, settingsPath } from '../routes.js'
 
 const t = ((key: string) => key) as unknown as TFunction
 
@@ -120,6 +120,13 @@ describe('action.FSHR', () => {
 		await acts?.[1].run()
 		expect(ops.pickFolder).toHaveBeenCalled()
 		expect(ops.accept).toHaveBeenCalledWith('a1', { parentId: 'folder1' })
+	})
+
+	it('links an access-key widening to the active context’s Access keys page', () => {
+		const base = '/@comm.tld' as KindOps['base']
+		expect(
+			getKind('security.apikey.widen').href?.(notif('security.apikey.widen'), { base })
+		).toBe(settingsPath(base, 'keys'))
 	})
 
 	it('links to the home Shared view, even from a community', () => {

@@ -29,9 +29,9 @@ import {
 import { useAtomValue, useSetAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
-import { lastFilesUrlAtom } from './apps/files/atoms.js'
+import { clearFeedSnapshot } from './apps/feed/snapshot.js'
 import { useGlobalMessageUnreadProbe } from './apps/messages/index.js'
 import { appRoutes, ContextRoot } from './apps/routes.js'
 import { SharedResourceView } from './apps/shared.js'
@@ -100,11 +100,13 @@ import { unreadCountAtom, useGlobalUnreadProbe } from './read-position.js'
 import { roomsRoutes } from './rooms/index.js'
 import { ContextGuard, RequireAuth } from './route-guards.js'
 import {
+	appPath,
 	ctxBase,
 	filesPath,
 	loginPath,
 	matchAppRoute,
 	messagesPath,
+	originBefore,
 	profilePath,
 	settingsPath
 } from './routes.js'
@@ -128,6 +130,19 @@ import { useWsBus, WsBusRoot } from './ws-bus.js'
 // Library CSS is imported first thing in `index.tsx` so shell CSS overrides it.
 import './style.css'
 import { IcHelp, IcLogin, IcLogout, IcMessages, IcProfile } from './icons.js'
+
+/**
+ * History idx → href of every non-doc page visited in this tab, so a document's Close finds
+ * the page it was entered from even after later pages were visited. Grows with the
+ * tab's history length, which is small.
+ */
+const docOrigins = new Map<number, string>()
+
+/** A document route — feed/<actionId> and messages/<convId> carry a resId but are not docs. */
+function isDocRoute(pathname: string): boolean {
+	const m = matchAppRoute(pathname)
+	return !!m?.resId && m.appId !== 'feed' && m.appId !== 'messages'
+}
 
 declare global {
 	interface Window {
@@ -171,11 +186,40 @@ function Header({ inert }: { inert?: boolean }) {
 	const [businessCardOpen, setBusinessCardOpen] = React.useState(false)
 	const urlContext = useCtx().base
 	// An app document fills the screen on mobile (app-shell.css doc mode) — this is the way out.
-	const docMode = !!matchAppRoute(location.pathname)?.resId
-	const lastFiles = useAtomValue(lastFilesUrlAtom)
+	const appMatch = matchAppRoute(location.pathname)
+	const docMode = !!appMatch?.resId
 	const filesBase = filesPath(urlContext)
-	// Return to the folder/room the doc was opened from — only when it was this context's Files.
-	const closeHref = lastFiles.pathname === filesBase ? filesBase + lastFiles.search : filesBase
+	const navigationType = useNavigationType()
+	const curIdx: number = window.history.state?.idx ?? 0
+	const docOrigin = originBefore(docOrigins, curIdx)
+	// A feed post / conversation is its own origin; Close goes up to its list.
+	const closeHref =
+		appMatch?.resId && !isDocRoute(location.pathname)
+			? appPath(urlContext, appMatch.appId)
+			: (docOrigin?.href ?? filesBase)
+	React.useEffect(() => {
+		const idx: number = window.history.state?.idx ?? 0
+		// A push drops the forward history, and the origins recorded there with it.
+		if (navigationType === 'PUSH') {
+			for (const k of docOrigins.keys()) if (k >= idx) docOrigins.delete(k)
+		}
+		// A REPLACE onto a doc must drop the origin it overwrote
+		if (isDocRoute(location.pathname)) docOrigins.delete(idx)
+		else docOrigins.set(idx, location.pathname + location.search)
+	}, [location.pathname, location.search, navigationType])
+	// Close goes *back* to the origin when it is in history (no doc→origin push, so browser
+	// Back doesn't reopen the doc). If history was rewound past the origin, push it.
+	function closeDoc(evt: React.MouseEvent) {
+		// Let modified / non-primary clicks open the link in a new tab
+		if (evt.button !== 0 || evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return
+		evt.preventDefault()
+		if (!isDocRoute(location.pathname)) {
+			navigate(closeHref)
+			return
+		}
+		if (docOrigin) navigate(docOrigin.idx - curIdx)
+		else navigate(filesBase)
+	}
 	const unreadCounts = useAtomValue(unreadCountAtom)
 	// Conversations with anything unread — consistent across DMs (per-message counts)
 	// and groups (0/1 dots). See read-position.ts.
@@ -265,6 +309,8 @@ function Header({ inert }: { inert?: boolean }) {
 		await clearAuthToken().catch(() => {})
 		await deleteApiKey().catch(() => {})
 		await wipeLocalData()
+		clearFeedSnapshot()
+		docOrigins.clear()
 		navigate('/login')
 		if (everywhere && !serverOk) {
 			toastWarning(t('Could not sign out your other devices. Sign in and try again.'))
@@ -350,6 +396,7 @@ function Header({ inert }: { inert?: boolean }) {
 									icon={<IcClose />}
 									aria-label={t('Close')}
 									href={closeHref}
+									onClick={closeDoc}
 								/>
 							</AppHeaderItem>
 						)}

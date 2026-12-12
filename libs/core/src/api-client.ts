@@ -627,6 +627,42 @@ export class ApiClient {
 		deleteApiKey: (keyId: string) =>
 			this.request('DELETE', `/auth/api-keys/${keyId}`, T.nullValue),
 
+		/** GET /auth/member-api-keys - The caller's member-bound keys plus every community key */
+		listMemberApiKeys: () => this.request('GET', '/auth/member-api-keys', Types.tApiKeyList),
+
+		/** POST /auth/member-api-keys - Create a member-bound or community-owned key (leader) */
+		createMemberApiKey: (data: Types.CreateMemberApiKeyRequest) =>
+			this.request('POST', '/auth/member-api-keys', Types.tCreateApiKeyResult, { data }),
+
+		/** PATCH /auth/member-api-keys/{keyId} - Update a member or community key (no reauth) */
+		updateMemberApiKey: (keyId: string, data: Types.UpdateApiKeyRequest) =>
+			this.request('PATCH', `/auth/member-api-keys/${keyId}`, Types.tApiKeyListItem, {
+				data
+			}),
+
+		/** DELETE /auth/member-api-keys/{keyId} - Delete a member or community key */
+		deleteMemberApiKey: (keyId: string) =>
+			this.request('DELETE', `/auth/member-api-keys/${keyId}`, T.nullValue),
+
+		/** POST /auth/api-keys/{keyId}/roll - New secret, same key; reauth when unscoped */
+		rollApiKey: (keyId: string, data: Types.RollApiKeyRequest = {}) =>
+			this.request('POST', `/auth/api-keys/${keyId}/roll`, Types.tCreateApiKeyResult, {
+				data
+			}),
+
+		/** POST /auth/member-api-keys/{keyId}/roll - New secret for a member or community key */
+		rollMemberApiKey: (keyId: string) =>
+			this.request('POST', `/auth/member-api-keys/${keyId}/roll`, Types.tCreateApiKeyResult),
+
+		/** GET /auth/member-api-keys/{keyId}/audit - A member or community key's events (no IPs) */
+		listMemberApiKeyAudit: (keyId: string, query?: Types.AuditListQuery) =>
+			this.requestWithMeta(
+				'GET',
+				`/auth/member-api-keys/${keyId}/audit`,
+				Types.tAdminAuditListResult,
+				{ query: query as Record<string, string | number | boolean | undefined> }
+			),
+
 		// ====================================================================
 		// SIGNING KEYS (owner only)
 		// ====================================================================

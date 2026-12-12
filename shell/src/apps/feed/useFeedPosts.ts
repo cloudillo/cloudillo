@@ -28,6 +28,8 @@ export interface UseFeedPostsOptions {
 	// Absolute room (`@tenant~name`); live arrivals from other rooms are dropped.
 	channel?: string
 	enabled?: boolean
+	/** Seed list (a snapshot restored on Back) — see `useInfiniteScroll`'s `initial`. */
+	initial?: { items: ActionView[]; cursor: string | null; hasMore: boolean }
 }
 
 const PAGE_SIZE = 15
@@ -49,7 +51,8 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		sort,
 		hiddenAudiences,
 		channel,
-		enabled = true
+		enabled = true,
+		initial
 	} = options
 	const { api } = useContextAwareApi()
 	const contextIdTag = useCurrentContextIdTag()
@@ -127,6 +130,7 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		error,
 		isOffline,
 		hasMore,
+		cursor,
 		loadMore,
 		reset,
 		prepend,
@@ -145,7 +149,8 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 			sort,
 			channel
 		],
-		enabled: !!api && enabled
+		enabled: !!api && enabled,
+		initial
 	})
 
 	// Keep refs in sync for use in WebSocket callback
@@ -256,6 +261,7 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		error,
 		isOffline,
 		hasMore,
+		cursor,
 		loadMore,
 		reset,
 		sentinelRef,

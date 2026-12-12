@@ -481,6 +481,8 @@ export interface UseInfiniteScrollOptions<T> {
 	deps?: React.DependencyList
 	/** Whether infinite scroll is enabled (default: true) */
 	enabled?: boolean
+	/** Seed state (e.g. a snapshot restored on Back) — read on mount only; no first fetch. */
+	initial?: { items: T[]; cursor: string | null; hasMore: boolean }
 }
 
 export interface UseInfiniteScrollReturn<T> {
@@ -498,6 +500,8 @@ export interface UseInfiniteScrollReturn<T> {
 	isOffline: boolean
 	/** Whether there are more items to load */
 	hasMore: boolean
+	/** Cursor of the next page (null before the first page and after the last) */
+	cursor: string | null
 	/** Function to load next page */
 	loadMore: () => void
 	/** Function to reset and reload */
@@ -540,20 +544,20 @@ export interface UseInfiniteScrollReturn<T> {
 export function useInfiniteScroll<T>(
 	options: UseInfiniteScrollOptions<T>
 ): UseInfiniteScrollReturn<T> {
-	const { fetchPage, pageSize = 20, deps = [], enabled = true } = options
+	const { fetchPage, pageSize = 20, deps = [], enabled = true, initial } = options
 
-	const [items, setItems] = React.useState<T[]>([])
-	const [cursor, setCursor] = React.useState<string | null>(null)
+	const [items, setItems] = React.useState<T[]>(initial?.items ?? [])
+	const [cursor, setCursor] = React.useState<string | null>(initial?.cursor ?? null)
 	const [isLoading, setIsLoading] = React.useState(false)
 	const [isLoadingMore, setIsLoadingMore] = React.useState(false)
 	const [error, setError] = React.useState<Error | null>(null)
 	const [isOffline, setIsOffline] = React.useState(false)
-	const [hasMore, setHasMore] = React.useState(true)
+	const [hasMore, setHasMore] = React.useState(initial?.hasMore ?? true)
 	// True from the synchronous deps reset until the first page for those deps
 	// settles. `isLoading` cannot express this: the reset clears it during render and
 	// the initial-load effect sets it only a commit later, so a consumer branching on
 	// `!items.length && !isLoading` flashes its empty state on every deps change.
-	const [isPending, setIsPending] = React.useState(enabled)
+	const [isPending, setIsPending] = React.useState(enabled && !initial)
 
 	const sentinelRef = React.useRef<HTMLDivElement | null>(null)
 	const isMountedRef = React.useRef(true)
@@ -730,6 +734,7 @@ export function useInfiniteScroll<T>(
 		error,
 		isOffline,
 		hasMore,
+		cursor,
 		loadMore,
 		reset,
 		prepend,

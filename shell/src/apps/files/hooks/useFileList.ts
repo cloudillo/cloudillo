@@ -153,6 +153,7 @@ export function useFileList({ query, perm, permRoles, remoteApi }: UseFileListOp
 		items: files,
 		isLoading,
 		isLoadingMore,
+		isPending,
 		error,
 		isOffline,
 		hasMore,
@@ -263,6 +264,8 @@ export function useFileList({ query, perm, permRoles, remoteApi }: UseFileListOp
 				// Infinite scroll
 				isLoading: isLoading || (permAutoLoading && files.length === 0),
 				isLoadingMore,
+				/** The first page for the current query has arrived (or failed) */
+				settled: !!api && !isPending && !isLoading,
 				error,
 				isOffline,
 				hasMore,
@@ -276,6 +279,8 @@ export function useFileList({ query, perm, permRoles, remoteApi }: UseFileListOp
 		},
 		[
 			files,
+			api,
+			isPending,
 			isLoading,
 			permAutoLoading,
 			isLoadingMore,

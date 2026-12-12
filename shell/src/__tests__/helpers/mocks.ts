@@ -24,6 +24,7 @@ export async function mockCloudilloReact(overrides: Record<string, unknown> = {}
 /** `t` returns its string fallback, or else the key */
 export function mockI18n() {
 	jest.unstable_mockModule('react-i18next', () => ({
+		Trans: ({ i18nKey }: { i18nKey?: string }) => i18nKey ?? null,
 		useTranslation: () => ({
 			t: (key: string, fallback?: unknown) => (typeof fallback === 'string' ? fallback : key),
 			i18n: { language: 'en' }

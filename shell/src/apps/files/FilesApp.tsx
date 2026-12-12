@@ -27,10 +27,10 @@ import {
 	VBox
 } from '@cloudillo/react'
 import { ROLE_LEVELS, roleLevel } from '@cloudillo/types'
-import { useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
 import {
 	useActiveCommunity,
@@ -44,7 +44,7 @@ import { usePorch } from '../../lib/porch.js'
 import { getDirtyDocIds } from '../../message-bus/handlers/crdt.js'
 import { appPath, type QueryInit } from '../../routes.js'
 import { isPermissionError, useAppConfig } from '../../utils.js'
-import { displayModeAtom, lastFilesUrlAtom, roomLabel } from './atoms.js'
+import { displayModeAtom, lastFilesUrlAtom, lastOpenedFileAtom, roomLabel } from './atoms.js'
 import { audienceText, confirmAudienceDialog, widensAudience } from './audience.js'
 import type { ContextMenuPosition } from './components/index.js'
 import {
@@ -303,6 +303,46 @@ export function FilesApp() {
 		resetKey: location.search
 	})
 
+	// Back from a doc opened here: reselect it and bring it into view.
+	// Only within the loaded pages — not found once the first page has loaded
+	// means forgotten, so a file deeper in pagination isn't restored.
+	const [lastOpened, setLastOpened] = useAtom(lastOpenedFileAtom)
+	const listSettled = fileListData.settled
+	const navigationType = useNavigationType()
+	React.useEffect(() => {
+		if (!lastOpened) return
+		// Only Back re-enters Files at the doc's origin; arriving any other way forgets it.
+		// A render still at the opening entry (stale PUSH type, before unmount) is not an arrival.
+		if (navigationType !== 'POP') {
+			if (location.key !== lastOpened.key) setLastOpened(null)
+			return
+		}
+		if (lastOpened.search !== location.search) return
+		const file = files.find((f) => f.id === lastOpened.entryId)
+		if (!file) {
+			if (listSettled) setLastOpened(null)
+			return
+		}
+		setLastOpened(null)
+		multiSelect.handleClick(file, {
+			ctrlKey: false,
+			metaKey: false,
+			shiftKey: false
+		} as React.MouseEvent)
+		document
+			.querySelector(`[data-file-id="${CSS.escape(file.id)}"]`)
+			?.scrollIntoView({ block: 'nearest' })
+	}, [
+		lastOpened,
+		navigationType,
+		location.search,
+		location.key,
+		files,
+		listSettled,
+		multiSelect,
+		setLastOpened
+	])
+
 	// Get the first selected file for the details panel
 	const selectedFile = multiSelect.getFirstSelected()
 
@@ -541,6 +581,7 @@ export function FilesApp() {
 					query[k] = v
 				}
 			}
+			setLastOpened({ search: location.search, entryId: file.id, key: location.key })
 			navigate(appPath(urlContextIdTag, appName, `${srcIdTag}:${file.contentId}`, query))
 		}
 
@@ -957,7 +998,10 @@ export function FilesApp() {
 		contextName,
 		isHome,
 		filters.starred,
-		pickNewVersion
+		pickNewVersion,
+		location.search,
+		location.key,
+		setLastOpened
 	])
 
 	// Keyboard shortcuts

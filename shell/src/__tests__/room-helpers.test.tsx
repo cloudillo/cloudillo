@@ -64,7 +64,14 @@ describe('canAdminContext / allowedPages', () => {
 	it('a leader may open every admin page', () => {
 		const c = community(['leader'])
 		expect(canAdminContext(c, 'me.tld')).toBe(true)
-		expect(allowedPages(c, 'me.tld')).toEqual(['general', 'privacy', 'files', 'rooms', 'site'])
+		expect(allowedPages(c, 'me.tld')).toEqual([
+			'general',
+			'privacy',
+			'files',
+			'rooms',
+			'keys',
+			'site'
+		])
 	})
 
 	it('a moderator may open rooms only', () => {

@@ -3,12 +3,8 @@
 
 import {
 	type ApiClient,
-	type ApiKeyListItem,
-	type CreateApiKeyResult,
 	errorMessage,
 	FetchError,
-	getInstanceUrl,
-	type ReauthRequest,
 	type SigningKey,
 	setApiToken,
 	type TotpEnrollResult,
@@ -20,15 +16,10 @@ import {
 	Alert,
 	Badge,
 	Button,
-	Checkbox,
-	CodeBlock,
-	Dialog,
 	Field,
 	HBox,
 	IcAdd,
-	IcClose,
 	IcDelete,
-	IcEdit,
 	IcRefresh,
 	Input,
 	InputGroup,
@@ -46,13 +37,14 @@ import {
 	useToast,
 	VBox
 } from '@cloudillo/react'
-import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser'
-import type { TFunction } from 'i18next'
+import { browserSupportsWebAuthn } from '@simplewebauthn/browser'
 import * as React from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
 import { AuditCategorySwitches } from '../audit/audit-log.js'
-import { deviceName, TotpCodeField, TotpEnrollInfo, webAuthnErrorMessage } from '../auth/auth.js'
+import { deviceName, TotpCodeField, TotpEnrollInfo } from '../auth/auth.js'
+import { useCtx } from '../context/index.js'
 import { IcApiKey, IcPasskey } from '../icons.js'
 import {
 	deleteApiKey as swDeleteApiKey,
@@ -60,8 +52,10 @@ import {
 	installToken,
 	setApiKey as swSetApiKey
 } from '../pwa.js'
+import { settingsPath } from '../routes.js'
 import { registerPasskey } from './passkey.js'
 import { finishPasswordChange } from './password-change.js'
+import { useReauth } from './reauth.js'
 import { SettingsDenied, SwitchRow, useSettings } from './settings.js'
 
 /** TOTP enroll / status / disable. Hidden while the server's `auth.mfa` is off and the
@@ -422,601 +416,6 @@ function AuditCategoriesPanel() {
 	)
 }
 
-interface ScopeDef {
-	value: string
-	label: string
-	description: string
-}
-
-const getAvailableScopes = (t: TFunction): ScopeDef[] => [
-	{
-		value: 'apkg:publish',
-		label: t('App Package Publish'),
-		description: t('Allows publishing app packages to the repository.')
-	},
-	{
-		value: 'carddav:read',
-		label: t('CardDAV (read)'),
-		description: t('Read contacts via CardDAV (Apple Contacts, Thunderbird, DAVx⁵).')
-	},
-	{
-		value: 'carddav:write',
-		label: t('CardDAV (read/write)'),
-		description: t('Read and modify contacts via CardDAV. Implies CardDAV (read).')
-	},
-	{
-		value: 'caldav:read',
-		label: t('CalDAV (read)'),
-		description: t('Read calendars via CalDAV (Apple Calendar, Thunderbird, DAVx⁵).')
-	},
-	{
-		value: 'caldav:write',
-		label: t('CalDAV (read/write)'),
-		description: t('Read and modify calendars via CalDAV. Implies CalDAV (read).')
-	}
-]
-
-function scopeLabel(t: TFunction, scope: string): string {
-	return getAvailableScopes(t).find((s) => s.value === scope)?.label ?? scope
-}
-
-// Scope checkboxes shared by the create and edit dialogs (submitted with the form → Checkbox)
-interface ScopeChecklistProps {
-	scopes: ScopeDef[]
-	selected: string[]
-	onToggle: (scope: string) => void
-}
-
-function ScopeChecklist({ scopes, selected, onToggle }: ScopeChecklistProps) {
-	const { t } = useTranslation()
-
-	return (
-		<VBox gap={2} role="group" aria-label={t('Permissions')}>
-			<Text emphasis="strong">{t('Permissions')}</Text>
-			<Text size="sm" emphasis="muted">
-				{t('Leave all unchecked for full access.')}
-			</Text>
-			{scopes.map((scope) => (
-				<Checkbox
-					key={scope.value}
-					checked={selected.includes(scope.value)}
-					onChange={() => onToggle(scope.value)}
-					label={scope.label}
-					description={scope.description}
-				/>
-			))}
-		</VBox>
-	)
-}
-interface ReauthOptions {
-	description?: string
-	allowWithMfa?: boolean
-}
-type ReauthPrompt = (opts?: ReauthOptions) => Promise<ReauthRequest | undefined>
-
-/** Re-authentication the server requires for an unscoped API key or a new passkey (403
- *  without it): the password or a fresh passkey assertion. For API keys it is refused outright
- *  while TOTP is enrolled or MFA is required; the prompt option `allowWithMfa` (passkey
- *  enrollment) skips that, and its `description` overrides the hook's default.
- *  Render the returned node; the prompt resolves `undefined` when the user cancels. */
-function useReauth(description?: string): [React.ReactNode, ReauthPrompt] {
-	const { t } = useTranslation()
-	const { api } = useApi()
-	const resolveRef = React.useRef<(reauth: ReauthRequest | undefined) => void>(undefined)
-	const [open, setOpen] = React.useState(false)
-	const [password, setPassword] = React.useState('')
-	// undefined until `getTotp` answers; on failure the server decides
-	const [refused, setRefused] = React.useState<boolean | undefined>()
-	const [error, setError] = React.useState<string>()
-	const [opts, setOpts] = React.useState<ReauthOptions>({})
-
-	const prompt = React.useCallback<ReauthPrompt>(
-		(nextOpts = {}) => {
-			// A still-pending caller is settled as cancelled
-			resolveRef.current?.(undefined)
-			setOpts(nextOpts)
-			setPassword('')
-			setError(undefined)
-			setOpen(true)
-			if (nextOpts.allowWithMfa) {
-				setRefused(false)
-			} else {
-				setRefused(undefined)
-				api?.auth.getTotp().then(
-					(status) =>
-						setRefused(
-							status.enrolled ||
-								status.mode === 'required' ||
-								status.mode === 'unknown'
-						),
-					() => setRefused(false)
-				)
-			}
-			return new Promise((resolve) => {
-				resolveRef.current = resolve
-			})
-		},
-		[api]
-	)
-
-	function finish(reauth: ReauthRequest | undefined) {
-		setOpen(false)
-		setPassword('')
-		resolveRef.current?.(reauth)
-		resolveRef.current = undefined
-	}
-
-	async function onPasskey() {
-		if (!api) return
-		setError(undefined)
-		try {
-			const challenge = await api.auth.getWebAuthnLoginChallenge()
-			const response = await startAuthentication({
-				optionsJSON: challenge.options as Parameters<
-					typeof startAuthentication
-				>[0]['optionsJSON']
-			})
-			finish({ webauthn: { token: challenge.token, response } })
-		} catch (err) {
-			const msg = webAuthnErrorMessage(err, t)
-			if (msg) setError(msg)
-		}
-	}
-
-	const canSubmit = refused === false && !!password
-	const node = (
-		<Dialog
-			open={open}
-			onClose={() => finish(undefined)}
-			title={t('Confirm your identity')}
-			description={
-				opts.description ??
-				description ??
-				t('Creating a full-access API key requires re-authentication.')
-			}
-			onSubmit={() => {
-				if (canSubmit) finish({ password })
-			}}
-			footer={
-				<ActionBar>
-					<Button onClick={() => finish(undefined)}>{t('Cancel')}</Button>
-					{!refused && browserSupportsWebAuthn() && (
-						<Button icon={<IcPasskey />} onClick={onPasskey}>
-							{t('Use passkey')}
-						</Button>
-					)}
-					<Button type="submit" color="primary" disabled={!canSubmit}>
-						{t('Confirm')}
-					</Button>
-				</ActionBar>
-			}
-		>
-			<VBox gap={3}>
-				{error && <Alert color="error">{error}</Alert>}
-				{refused ? (
-					<Alert color="error">
-						{t(
-							'Full-access API keys are unavailable while two-factor authentication is enabled or required. Choose at least one scope instead.'
-						)}
-					</Alert>
-				) : (
-					<Field label={t('Password')}>
-						<PasswordInput
-							autoComplete="current-password"
-							value={password}
-							onChange={(evt) => setPassword(evt.target.value)}
-						/>
-					</Field>
-				)}
-			</VBox>
-		</Dialog>
-	)
-	return [node, prompt]
-}
-
-// Create API Key Modal
-interface CreateApiKeyModalProps {
-	open: boolean
-	onClose: () => void
-	onCreated: (result: CreateApiKeyResult) => void
-}
-
-export function CreateApiKeyModal({ open, onClose, onCreated }: CreateApiKeyModalProps) {
-	const { t } = useTranslation()
-	const { api } = useApi()
-	const availableScopes = React.useMemo(() => getAvailableScopes(t), [t])
-	const [name, setName] = React.useState('')
-	const [selectedScopes, setSelectedScopes] = React.useState<string[]>([])
-	const [isSubmitting, setIsSubmitting] = React.useState(false)
-	const [error, setError] = React.useState<string | undefined>()
-	const [reauthDialog, promptReauth] = useReauth()
-
-	React.useEffect(() => {
-		if (open) {
-			setName('')
-			setSelectedScopes([])
-			setError(undefined)
-		}
-	}, [open])
-
-	function toggleScope(scope: string) {
-		setSelectedScopes((prev) =>
-			prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]
-		)
-	}
-
-	async function handleCreate() {
-		if (!api) return
-		setIsSubmitting(true)
-		setError(undefined)
-
-		// Server-side, write access requires read in the same protocol family.
-		// Auto-add the matching read scope so users don't have to think about it.
-		const finalScopes = new Set(selectedScopes)
-		if (finalScopes.has('carddav:write')) finalScopes.add('carddav:read')
-		if (finalScopes.has('caldav:write')) finalScopes.add('caldav:read')
-
-		try {
-			let reauth: ReauthRequest | undefined
-			if (finalScopes.size === 0) {
-				reauth = await promptReauth()
-				if (!reauth) return
-			}
-			const result = await api.auth.createApiKey({
-				name: name || undefined,
-				scopes: finalScopes.size > 0 ? Array.from(finalScopes).join(',') : undefined,
-				reauth
-			})
-			onCreated(result)
-			onClose()
-		} catch (err: unknown) {
-			if (err instanceof Error) {
-				setError(err.message)
-			} else {
-				setError(t('Failed to create API key'))
-			}
-		} finally {
-			setIsSubmitting(false)
-		}
-	}
-
-	return (
-		<>
-			{reauthDialog}
-			<Dialog
-				open={open}
-				onClose={onClose}
-				title={t('Create API Key')}
-				footer={
-					<ActionBar>
-						<Button onClick={onClose}>{t('Cancel')}</Button>
-						<Button color="primary" loading={isSubmitting} onClick={handleCreate}>
-							{t('Create API Key')}
-						</Button>
-					</ActionBar>
-				}
-			>
-				<VBox gap={3}>
-					{error && <Alert color="error">{error}</Alert>}
-
-					<Field label={t('Name (optional)')}>
-						<Input
-							placeholder={t('e.g., CI pipeline')}
-							value={name}
-							onChange={(e) => setName(e.target.value)}
-						/>
-					</Field>
-
-					<ScopeChecklist
-						scopes={availableScopes}
-						selected={selectedScopes}
-						onToggle={toggleScope}
-					/>
-				</VBox>
-			</Dialog>
-		</>
-	)
-}
-
-// Edit API Key Modal
-interface EditApiKeyModalProps {
-	open: boolean
-	apiKey: ApiKeyListItem | undefined
-	onClose: () => void
-	onSaved: () => void
-}
-
-// Convert an ISO time → "YYYY-MM-DD" in the user's local timezone for <input type="date">.
-function expiresAtToDateInput(expiresAt: string | undefined): string {
-	if (!expiresAt) return ''
-	const d = new Date(expiresAt)
-	const y = d.getFullYear()
-	const m = String(d.getMonth() + 1).padStart(2, '0')
-	const day = String(d.getDate()).padStart(2, '0')
-	return `${y}-${m}-${day}`
-}
-
-// Convert "YYYY-MM-DD" → ISO time at end-of-day in the user's *local*
-// timezone. This matches the UX of "valid through this date where I am";
-// near the international date line the resulting instant can land on a
-// different UTC calendar day, which is acceptable as long as the server
-// compares against the timestamp (not a UTC calendar date).
-function dateInputToExpiresAt(value: string): string | null {
-	if (!value) return null
-	return new Date(`${value}T23:59:59`).toISOString()
-}
-
-function EditApiKeyModal({ open, apiKey, onClose, onSaved }: EditApiKeyModalProps) {
-	const { t } = useTranslation()
-	const { api } = useApi()
-	const availableScopes = React.useMemo(() => getAvailableScopes(t), [t])
-	const [name, setName] = React.useState('')
-	const [selectedScopes, setSelectedScopes] = React.useState<string[]>([])
-	const [expiresAtInput, setExpiresAtInput] = React.useState('')
-	const [isSubmitting, setIsSubmitting] = React.useState(false)
-	const [error, setError] = React.useState<string | undefined>()
-	const [reauthDialog, promptReauth] = useReauth()
-
-	React.useEffect(() => {
-		if (open && apiKey) {
-			setName(apiKey.name ?? '')
-			setSelectedScopes(apiKey.scopes?.split(',').filter(Boolean) ?? [])
-			setExpiresAtInput(expiresAtToDateInput(apiKey.expiresAt))
-			setError(undefined)
-		}
-	}, [open, apiKey])
-
-	function toggleScope(scope: string) {
-		setSelectedScopes((prev) =>
-			prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]
-		)
-	}
-
-	async function handleSave() {
-		if (!api || !apiKey) return
-		setIsSubmitting(true)
-		setError(undefined)
-
-		// Server-side, write access requires read in the same protocol family.
-		// Auto-add the matching read scope so users don't have to think about it.
-		const finalScopes = new Set(selectedScopes)
-		if (finalScopes.has('carddav:write')) finalScopes.add('carddav:read')
-		if (finalScopes.has('caldav:write')) finalScopes.add('caldav:read')
-
-		// Only send expiresAt if the date part changed — avoids overwriting the
-		// original second-precision timestamp when the user didn't touch the field.
-		const originalInput = expiresAtToDateInput(apiKey.expiresAt)
-		const expiresAtChanged = expiresAtInput !== originalInput
-
-		try {
-			// Widening a scoped key to full access needs the same re-auth as creating one
-			let reauth: ReauthRequest | undefined
-			if (finalScopes.size === 0 && apiKey.scopes) {
-				reauth = await promptReauth()
-				if (!reauth) return
-			}
-			await api.auth.updateApiKey(apiKey.id, {
-				name: name || null,
-				scopes: finalScopes.size > 0 ? Array.from(finalScopes).join(',') : null,
-				...(expiresAtChanged && { expiresAt: dateInputToExpiresAt(expiresAtInput) }),
-				reauth
-			})
-			onSaved()
-		} catch (err: unknown) {
-			if (err instanceof Error) {
-				setError(err.message)
-			} else {
-				setError(t('Failed to update API key'))
-			}
-		} finally {
-			setIsSubmitting(false)
-		}
-	}
-
-	return (
-		<>
-			{reauthDialog}
-			<Dialog
-				open={open}
-				onClose={onClose}
-				title={t('Edit API key')}
-				footer={
-					<ActionBar>
-						<Button onClick={onClose}>{t('Cancel')}</Button>
-						<Button color="primary" loading={isSubmitting} onClick={handleSave}>
-							{t('Save changes')}
-						</Button>
-					</ActionBar>
-				}
-			>
-				<VBox gap={3}>
-					{error && <Alert color="error">{error}</Alert>}
-
-					<Field label={t('Name (optional)')}>
-						<Input
-							placeholder={t('e.g., CI pipeline')}
-							value={name}
-							onChange={(e) => setName(e.target.value)}
-						/>
-					</Field>
-
-					<Field
-						label={t('Expires (optional)')}
-						hint={
-							expiresAtInput
-								? t('Key is valid until the end of this day.')
-								: t('No expiration — the key is valid until revoked.')
-						}
-					>
-						<InputGroup>
-							<Input
-								type="date"
-								className="flex-fill pe-4"
-								value={expiresAtInput}
-								min={expiresAtToDateInput(new Date().toISOString())}
-								onChange={(e) => setExpiresAtInput(e.target.value)}
-							/>
-							{expiresAtInput && (
-								// biome-ignore lint/plugin/no-raw-intrinsic: ds-allow: .c-input-clear has no component
-								<button
-									type="button"
-									className="c-input-clear"
-									aria-label={t('Clear expiry')}
-									onClick={() => setExpiresAtInput('')}
-								>
-									<IcClose />
-								</button>
-							)}
-						</InputGroup>
-					</Field>
-
-					<ScopeChecklist
-						scopes={availableScopes}
-						selected={selectedScopes}
-						onToggle={toggleScope}
-					/>
-				</VBox>
-			</Dialog>
-		</>
-	)
-}
-
-// One row in the DAV setup helper (CardDAV or CalDAV).
-interface DavSetupRowProps {
-	label: string
-	idTag: string
-	plaintextKey: string
-	hint: string
-	comingSoon?: boolean
-}
-
-function DavSetupRow({ label, idTag, plaintextKey, hint, comingSoon }: DavSetupRowProps) {
-	const { t } = useTranslation()
-	const serverUrl = `${getInstanceUrl(idTag)}/dav/principal/`
-
-	return (
-		<Panel padding={3}>
-			<VBox gap={2}>
-				<HBox align="center">
-					<Text emphasis="strong" className="flex-fill">
-						{label}
-					</Text>
-					{comingSoon && (
-						<Badge size="sm" title={t('Server support not yet available')}>
-							{t('Coming soon')}
-						</Badge>
-					)}
-				</HBox>
-				<VBox gap={1}>
-					<Text size="sm">{t('Server URL')}</Text>
-					<CodeBlock copyable>{serverUrl}</CodeBlock>
-				</VBox>
-				<VBox gap={1}>
-					<Text size="sm">{t('Username')}</Text>
-					<CodeBlock copyable>cloudillo</CodeBlock>
-					<Text size="sm" emphasis="muted">
-						{t('Any value works — the server ignores the username.')}
-					</Text>
-				</VBox>
-				<VBox gap={1}>
-					<Text size="sm">{t('Password')}</Text>
-					<CodeBlock copyable>{plaintextKey}</CodeBlock>
-				</VBox>
-				<Text size="sm" emphasis="muted">
-					{hint}
-				</Text>
-			</VBox>
-		</Panel>
-	)
-}
-
-// API Key Created Modal (one-time plaintext key display)
-interface ApiKeyCreatedModalProps {
-	open: boolean
-	result: CreateApiKeyResult | null
-	onClose: () => void
-}
-
-function ApiKeyCreatedModal({ open, result, onClose }: ApiKeyCreatedModalProps) {
-	const { t } = useTranslation()
-	const [auth] = useAuth()
-
-	if (!result) return null
-
-	const scopes = result.scopes?.split(',').filter(Boolean)
-	const hasCardDav = scopes?.some((s) => s.startsWith('carddav:'))
-	const hasCalDav = scopes?.some((s) => s.startsWith('caldav:'))
-	const idTag = auth?.idTag
-
-	return (
-		<Dialog
-			open={open}
-			onClose={onClose}
-			dismissable={false}
-			size="md"
-			icon={<IcApiKey />}
-			title={t('API Key Created')}
-			footer={
-				<ActionBar>
-					<Button color="primary" onClick={onClose}>
-						{t("I've saved the key")}
-					</Button>
-				</ActionBar>
-			}
-		>
-			<VBox gap={3}>
-				<Alert color="warning" title={t('Save this key now!')}>
-					{t('This key will only be shown once. Store it securely.')}
-				</Alert>
-
-				<VBox gap={1}>
-					<Text emphasis="strong">{t('API Key')}</Text>
-					<CodeBlock copyable>{result.plaintextKey}</CodeBlock>
-				</VBox>
-
-				{scopes && scopes.length > 0 && (
-					<VBox gap={1}>
-						<Text emphasis="strong">{t('Scopes')}</Text>
-						<HBox gap={1} wrap>
-							{scopes.map((scope) => (
-								<Badge key={scope} size="sm">
-									{scopeLabel(t, scope)}
-								</Badge>
-							))}
-						</HBox>
-					</VBox>
-				)}
-
-				{(hasCardDav || hasCalDav) && idTag && (
-					<VBox gap={2}>
-						<Text emphasis="strong">{t('Connect a DAV client')}</Text>
-						{hasCardDav && (
-							<DavSetupRow
-								label={t('CardDAV (contacts)')}
-								idTag={idTag}
-								plaintextKey={result.plaintextKey}
-								hint={t(
-									'Apple Contacts → Internet Accounts → Other / Thunderbird → Address Book → New CardDAV / DAVx⁵ → Add account.'
-								)}
-							/>
-						)}
-						{hasCalDav && (
-							<DavSetupRow
-								label={t('CalDAV (calendars)')}
-								idTag={idTag}
-								plaintextKey={result.plaintextKey}
-								hint={t(
-									'Apple Calendar → Add Account → Other / Thunderbird → New Calendar → On the Network / DAVx⁵ → Add account.'
-								)}
-							/>
-						)}
-					</VBox>
-				)}
-			</VBox>
-		</Dialog>
-	)
-}
-
 export function SecuritySettings() {
 	const { t } = useTranslation()
 	const [auth, setAuth] = useAuth()
@@ -1040,9 +439,8 @@ export function SecuritySettings() {
 	const [isAddingPasskey, setIsAddingPasskey] = React.useState(false)
 	const [webAuthnSupported] = React.useState(() => browserSupportsWebAuthn())
 
-	// API Key state
-	const [apiKeys, setApiKeys] = React.useState<ApiKeyListItem[]>([])
-	const [apiKeysError, setApiKeysError] = React.useState<unknown>()
+	const keysPath = settingsPath(useCtx().base, 'keys')
+
 	const [stayLoggedIn, setStayLoggedIn] = React.useState(false)
 	const [totpBlocks, setTotpBlocks] = React.useState(false)
 	const onTotpStatus = React.useCallback((s: TotpStatus) => {
@@ -1051,21 +449,14 @@ export function SecuritySettings() {
 	const stayLoggedInBlocked = !stayLoggedIn && totpBlocks
 	const [currentDeviceKeyPrefix, setCurrentDeviceKeyPrefix] = React.useState<string | undefined>()
 
-	// Modal state
-	const [showCreateModal, setShowCreateModal] = React.useState(false)
-	const [showKeyCreatedModal, setShowKeyCreatedModal] = React.useState(false)
-	const [createdKeyResult, setCreatedKeyResult] = React.useState<CreateApiKeyResult | null>(null)
 	const [reauthDialog, promptReauth] = useReauth(
 		t('Keeping you logged in on this device requires re-authentication.')
 	)
-	const [editingKey, setEditingKey] = React.useState<ApiKeyListItem | undefined>()
 
-	// Load passkeys and API keys on mount
 	React.useEffect(
 		function loadCredentials() {
 			if (!api) return
 			loadPasskeys()
-			loadApiKeys()
 			checkStayLoggedIn()
 		},
 		[api]
@@ -1080,18 +471,6 @@ export function SecuritySettings() {
 		} catch (err) {
 			console.error('Failed to load passkeys:', err)
 			setPasskeysError(err)
-		}
-	}
-
-	async function loadApiKeys() {
-		if (!api) return
-		try {
-			const keys = await api.auth.listApiKeys()
-			setApiKeys(keys)
-			setApiKeysError(undefined)
-		} catch (err) {
-			console.error('Failed to load API keys:', err)
-			setApiKeysError(err)
 		}
 	}
 
@@ -1158,39 +537,6 @@ export function SecuritySettings() {
 		}
 	}
 
-	async function deleteApiKey(keyId: string, keyPrefix: string) {
-		if (!api) return
-
-		// Check if this is the current device's key
-		const isCurrentDevice = currentDeviceKeyPrefix === keyPrefix
-
-		const confirmed = await dialog.confirm(
-			t('Delete API key?'),
-			isCurrentDevice
-				? t(
-						'This is the API key for this device. Deleting it will log you out on next visit.'
-					)
-				: t('This API key will be permanently revoked.'),
-			{ color: 'error', confirmLabel: t('Delete') }
-		)
-
-		if (!confirmed) return
-
-		try {
-			await api.auth.deleteApiKey(keyId)
-			if (isCurrentDevice) {
-				await swDeleteApiKey()
-				setStayLoggedIn(false)
-				setCurrentDeviceKeyPrefix(undefined)
-			}
-			await loadApiKeys()
-		} catch (err: unknown) {
-			if (err instanceof Error) {
-				await dialog.tell(t('Error'), err.message || t('Failed to delete API key'))
-			}
-		}
-	}
-
 	async function toggleStayLoggedIn(enabled: boolean) {
 		if (!api) return
 
@@ -1219,7 +565,6 @@ export function SecuritySettings() {
 				await swSetApiKey(result.plaintextKey)
 				setStayLoggedIn(true)
 				setCurrentDeviceKeyPrefix(result.plaintextKey.substring(0, 8))
-				await loadApiKeys()
 			} catch (err: unknown) {
 				if (err instanceof Error) {
 					await dialog.tell(t('Error'), err.message || t('Failed to create API key'))
@@ -1227,13 +572,12 @@ export function SecuritySettings() {
 			}
 		} else {
 			// Find and delete the API key for this device. Fetch a fresh list
-			// from the server — the `apiKeys` state can be stale if another
+			// from the server — a cached list can be stale if another
 			// session rotated keys, and a stale find() would silently leak an
 			// active server-side key while we delete only the local SW copy.
 			if (currentDeviceKeyPrefix) {
 				try {
 					const freshKeys = await api.auth.listApiKeys()
-					setApiKeys(freshKeys)
 					const matchingKey = freshKeys.find(
 						(k) => k.keyPrefix === currentDeviceKeyPrefix
 					)
@@ -1258,14 +602,7 @@ export function SecuritySettings() {
 			await swDeleteApiKey()
 			setStayLoggedIn(false)
 			setCurrentDeviceKeyPrefix(undefined)
-			await loadApiKeys()
 		}
-	}
-
-	function handleApiKeyCreated(result: CreateApiKeyResult) {
-		setCreatedKeyResult(result)
-		setShowKeyCreatedModal(true)
-		loadApiKeys()
 	}
 
 	async function onChangePassword() {
@@ -1292,7 +629,6 @@ export function SecuritySettings() {
 			})
 			setCurrentDeviceKeyPrefix(prefix)
 			setStayLoggedIn(!!prefix)
-			await loadApiKeys()
 			setCurrentPassword('')
 			setNewPassword('')
 			setConfirmNewPassword('')
@@ -1489,137 +825,16 @@ export function SecuritySettings() {
 				)}
 			</Panel>
 
-			<Panel
-				title={t('API Keys')}
-				description={t(
-					'API keys allow programmatic access or keeping devices logged in. Revoking a key will revoke its access.'
-				)}
-				actions={
-					<Button
-						color="primary"
-						size="sm"
-						icon={<IcAdd />}
-						onClick={() => setShowCreateModal(true)}
-					>
-						{t('Create API key')}
-					</Button>
-				}
-			>
-				{apiKeysError && apiKeys.length === 0 ? (
-					<LoadError
-						error={apiKeysError}
-						onRetry={loadApiKeys}
-						title={t("Couldn't load API keys")}
-					/>
-				) : apiKeys.length === 0 ? (
-					<Text emphasis="muted">{t('No API keys yet.')}</Text>
-				) : (
-					<List variant="divided">
-						{apiKeys.map((key) => {
-							const isCurrentDevice = currentDeviceKeyPrefix === key.keyPrefix
-							const scopes = key.scopes?.split(',').filter(Boolean)
-							return (
-								<ListItem
-									key={key.id}
-									leading={<IcApiKey />}
-									title={
-										<>
-											{key.name || t('Unnamed key')}{' '}
-											{scopes && scopes.length > 0 ? (
-												scopes.map((scope) => (
-													<Badge key={scope} size="sm" className="ms-1">
-														{scopeLabel(t, scope)}
-													</Badge>
-												))
-											) : (
-												<Badge size="sm" color="success" className="ms-1">
-													{t('Full access')}
-												</Badge>
-											)}
-										</>
-									}
-									subtitle={
-										<>
-											{key.keyPrefix}...
-											{isCurrentDevice && (
-												<Text color="primary" className="ms-2">
-													({t('this device')})
-												</Text>
-											)}
-											{key.expiresAt &&
-												(Date.parse(key.expiresAt) < Date.now() ? (
-													<Text color="error" className="ms-2">
-														{t('Expired {{date}}', {
-															date: new Date(
-																key.expiresAt
-															).toLocaleDateString()
-														})}
-													</Text>
-												) : (
-													<Text className="ms-2">
-														{t('Expires {{date}}', {
-															date: new Date(
-																key.expiresAt
-															).toLocaleDateString()
-														})}
-													</Text>
-												))}
-										</>
-									}
-									trailing={
-										<HBox gap={2}>
-											<Button
-												variant="ghost"
-												size="sm"
-												icon={<IcEdit />}
-												aria-label={t('Edit API key')}
-												onClick={() => setEditingKey(key)}
-											/>
-											<Button
-												variant="ghost"
-												size="sm"
-												className="danger-hover"
-												icon={<IcDelete />}
-												aria-label={t('Delete API key')}
-												onClick={() => deleteApiKey(key.id, key.keyPrefix)}
-											/>
-										</HBox>
-									}
-								/>
-							)
-						})}
-					</List>
-				)}
-			</Panel>
+			<Text emphasis="muted">
+				<Trans
+					i18nKey="API keys moved to <0>Access keys</0>"
+					components={[<Link key="k" to={keysPath} />]}
+				/>
+			</Text>
 
 			<SigningKeysPanel />
 
 			<AuditCategoriesPanel />
-
-			<CreateApiKeyModal
-				open={showCreateModal}
-				onClose={() => setShowCreateModal(false)}
-				onCreated={handleApiKeyCreated}
-			/>
-
-			<ApiKeyCreatedModal
-				open={showKeyCreatedModal}
-				result={createdKeyResult}
-				onClose={() => {
-					setShowKeyCreatedModal(false)
-					setCreatedKeyResult(null)
-				}}
-			/>
-
-			<EditApiKeyModal
-				open={!!editingKey}
-				apiKey={editingKey}
-				onClose={() => setEditingKey(undefined)}
-				onSaved={() => {
-					setEditingKey(undefined)
-					loadApiKeys()
-				}}
-			/>
 		</>
 	)
 }

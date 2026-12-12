@@ -46,11 +46,15 @@ jest.unstable_mockModule('../auth/auth.js', () => ({
 jest.unstable_mockModule('../pwa.js', () => ({
 	deleteApiKey: async () => {},
 	getApiKey: async () => undefined,
+	installToken: async () => {},
 	setApiKey: async () => {}
 }))
 
 // useSettings (security.tsx) reads the active context's client; the real module pulls in pwa.js
-jest.unstable_mockModule('../context/index.js', () => ({ useContextAwareApi: () => API_HOOK }))
+jest.unstable_mockModule('../context/index.js', () => ({
+	useContextAwareApi: () => API_HOOK,
+	useCtx: () => ({ base: '/~' })
+}))
 
 const { TwoFactorPanel } = await import('../settings/security.js')
 

@@ -114,6 +114,7 @@ jest.unstable_mockModule('../context/index.js', () => ({
 	activeContextAtom: atom<{ idTag: string; roles: string[] } | null>(null),
 	contextRolesAtom: atom(new Map<string, string[]>()),
 	fileViewUpdateAtom: atom<{ version: number; file: unknown } | undefined>(undefined),
+	isContextLeader: () => false,
 	useApiContext: () => ({ getClientFor: () => null }),
 	// read-position.js (reached via useFilesFilters → secondsToIso) imports it.
 	useCommunitiesList: () => [],

@@ -199,6 +199,14 @@ const postHref: NotificationKind['href'] = (n, { base }) => {
 	return isFileId(root) ? feedPath(base, root) : undefined
 }
 
+/**
+ * `security.apikey*`: the Access keys page of the tenant whose inbox carries the notification.
+ * A notification has no tenant field; the inbox is the active context's, so `base` is it.
+ */
+function apiKeysHref(_n: Notification, { base }: { base: CtxBase }): string {
+	return settingsPath(base, 'keys')
+}
+
 const KINDS: Record<string, NotificationKind> = {
 	'action.CONN': {
 		decision: true,
@@ -410,7 +418,27 @@ const KINDS: Record<string, NotificationKind> = {
 		IcSecurity,
 		'security',
 		(n, t) => ({ title: t('API keys changed'), body: str(n.data.summary) }),
-		{ href: () => settingsPath(HOME_BASE, 'security') }
+		{ href: apiKeysHref }
+	),
+	'security.apikey.widen': withRender(
+		IcSecurity,
+		'security',
+		(n, t) => ({ title: t('API key access widened'), body: str(n.data.summary) }),
+		{ href: apiKeysHref }
+	),
+	'security.apikey.expiring': withRender(
+		IcSecurity,
+		'security',
+		(n, t) => ({ title: t('API key expires soon'), body: str(n.data.summary) }),
+		{
+			// The key's editor, whose expiry field is the "Extend" action
+			href: (n, ctx) => {
+				const keyId = n.data.keyId
+				return typeof keyId === 'number' || (typeof keyId === 'string' && keyId)
+					? settingsPath(ctx.base, ['keys', String(keyId)])
+					: apiKeysHref(n, ctx)
+			}
+		}
 	),
 	'calendar.alarm': withRender(
 		IcCalendar,

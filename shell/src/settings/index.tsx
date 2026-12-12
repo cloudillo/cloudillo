@@ -31,6 +31,7 @@ import {
 	settingsPath
 } from '../routes.js'
 import { isNativeApp } from '../native-bridge.js'
+import { AccessKeysSettings, KeyEdit, KeyNew } from './access-keys/index.js'
 import { AppearanceSettings } from './appearance.js'
 import { DeviceSettings } from './device.js'
 import { NotificationSettings } from './notifications.js'
@@ -39,6 +40,7 @@ import { SecuritySettings } from './security.js'
 export { applyTheme, readStoredTheme, setTheme } from './appearance.js'
 
 import {
+	IcApiKey,
 	IcApps,
 	IcCalendar,
 	IcFilesApp,
@@ -71,6 +73,7 @@ import { TrustSettings } from './trust.js'
 const PERSONAL_PAGES = [
 	'profile',
 	'security',
+	'keys',
 	'audit-log',
 	'privacy',
 	'trust',
@@ -90,7 +93,7 @@ const PERSONAL_PAGES = [
  * entry here, a `settingsTitle` case, a `PAGE_ICONS` entry and a route in `settingsRoutes`;
  * who may see it is `canAdminContext` in `context/hooks.ts`.
  */
-const COMMUNITY_ADMIN_PAGES = ['general', 'privacy', 'files', 'rooms', 'site']
+const COMMUNITY_ADMIN_PAGES = ['general', 'privacy', 'files', 'rooms', 'keys', 'site']
 
 /**
  * The settings pages the user may open: the admin pages they hold in a community, else all
@@ -98,7 +101,12 @@ const COMMUNITY_ADMIN_PAGES = ['general', 'privacy', 'files', 'rooms', 'site']
  */
 export function allowedPages(community: ActiveContext | undefined, authIdTag: string | undefined) {
 	return community
-		? COMMUNITY_ADMIN_PAGES.filter((page) => canAdminContext(community, authIdTag, page))
+		? COMMUNITY_ADMIN_PAGES.filter(
+				// The backend refuses key management under a hat
+				(page) =>
+					canAdminContext(community, authIdTag, page) &&
+					!(page === 'keys' && community.hat)
+			)
 		: PERSONAL_PAGES.filter((page) => page !== 'device' || isNativeApp())
 }
 
@@ -106,6 +114,7 @@ const PAGE_ICONS: Record<string, React.ReactNode> = {
 	general: <IcGeneral />,
 	profile: <IcProfile />,
 	security: <IcSecurity />,
+	keys: <IcApiKey />,
 	'audit-log': <IcHistory />,
 	privacy: <IcPrivacy />,
 	trust: <IcTrust />,
@@ -190,6 +199,8 @@ function settingsTitle(t: (key: string) => string, page: string | undefined): st
 			return t('Profile')
 		case 'security':
 			return t('Security')
+		case 'keys':
+			return t('Access keys')
 		case 'audit-log':
 			return t('Audit log')
 		case 'privacy':
@@ -284,6 +295,9 @@ export function settingsRoutes(pwa: UsePWA) {
 			<Route path="general" element={<CommunityGeneralSettings />} />
 			<Route path="profile" element={<ProfileTabSettings />} />
 			<Route path="security" element={<SecuritySettings />} />
+			<Route path="keys" element={<AccessKeysSettings />} />
+			<Route path="keys/new" element={<KeyNew />} />
+			<Route path="keys/:keyId" element={<KeyEdit />} />
 			<Route path="audit-log" element={<AuditLogSettings />} />
 			<Route path="privacy" element={<PrivacySettings />} />
 			<Route path="trust" element={<TrustSettings />} />

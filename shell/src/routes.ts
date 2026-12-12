@@ -123,6 +123,21 @@ export function isBootstrapPath(pathname: string): boolean {
 }
 
 /**
+ * The closest history entry before `curIdx` that was a non-doc page — where a document's
+ * Close button returns to. `origins` maps history idx → that page's href.
+ */
+export function originBefore(
+	origins: ReadonlyMap<number, string>,
+	curIdx: number
+): { idx: number; href: string } | undefined {
+	let best: { idx: number; href: string } | undefined
+	for (const [idx, href] of origins) {
+		if (idx < curIdx && (!best || idx > best.idx)) best = { idx, href }
+	}
+	return best
+}
+
+/**
  * A `?next=` value is untrusted: accept only a same-origin absolute path — no `//host`, no
  * backslash, no control character — and never `/login` itself. Anything else is `undefined`.
  */

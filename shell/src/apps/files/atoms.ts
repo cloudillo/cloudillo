@@ -50,6 +50,12 @@ export const fileNavStackAtom = atom<NavigationEntry[]>([])
 /** Last Files URL seen (pathname + search), so a doc's Close can return to it. */
 export const lastFilesUrlAtom = atom({ pathname: '', search: '' })
 
+/** The file last opened from Files (and the Files query it was opened at), so returning
+ *  there reselects it. */
+export const lastOpenedFileAtom = atom<{ search: string; entryId: string; key: string } | null>(
+	null
+)
+
 export const displayModeAtom = atomWithStorage<DisplayMode>('cloudillo:files-display-mode', 'list')
 
 export type FilesSortField = 'name' | 'modified' | 'created'

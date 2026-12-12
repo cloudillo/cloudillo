@@ -62,7 +62,14 @@ import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { selectAtom } from 'jotai/utils'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+	Link,
+	useLocation,
+	useNavigate,
+	useNavigationType,
+	useParams,
+	useSearchParams
+} from 'react-router-dom'
 import '@cloudillo/react/components.css'
 
 import type { CommunityRef } from '../context/index.js'
@@ -119,6 +126,12 @@ import { parseLiveDocContent } from './feed/live-doc.js'
 import { Document, hasPlayableVariant, Images, Video } from './feed/PostMedia.js'
 import { pendingQuoteAtom } from './feed/quote-intent.js'
 import { getVisibilityMeta } from './feed/VisibilitySelector.js'
+import {
+	feedSnapshotEpoch,
+	getFeedSnapshot,
+	pickSnapshot,
+	setFeedSnapshot
+} from './feed/snapshot.js'
 import { useEnterableRooms } from './shared/RoomPicker.js'
 
 //////////////////////
@@ -827,6 +840,9 @@ function Post({
 							<Meta className="d-flex flex-wrap align-items-center">
 								<Text>@{action.issuer.idTag}</Text>
 								{action.hat && <HatVia hat={action.hat} srcTag={fileIdTag} />}
+								{action.via && (
+									<Text>{t('via key “{{name}}”', { name: action.via })}</Text>
+								)}
 								{vis && VisIcon && (
 									<IconText icon={<VisIcon style={{ color: vis.color }} />}>
 										{vis.label}
@@ -1086,6 +1102,16 @@ export type SourceFilter =
 	| 'public'
 	| 'following'
 
+const SOURCE_FILTERS: readonly string[] = [
+	'all',
+	'mine',
+	'direct',
+	'people',
+	'communities',
+	'public',
+	'following'
+] satisfies SourceFilter[]
+
 interface SourceOption {
 	value: SourceFilter
 	label: string
@@ -1154,10 +1180,16 @@ const FilterBar = React.memo(function FilterBar({
 }: FilterBarProps) {
 	const { t } = useTranslation()
 	const sourceOptions = getSourceFilters(t, isOwnContext)
+	// The box is uncontrolled; remount it only when Back/Forward changes `q`, never for the
+	// debounced navigate of its own typing (that would drop focus mid-word).
+	const navigationType = useNavigationType()
+	const searchKeyRef = React.useRef(searchQuery)
+	if (navigationType === 'POP') searchKeyRef.current = searchQuery
 
 	return (
 		<VBox gap={2} className="pt-2">
 			<SearchInput
+				key={searchKeyRef.current ?? ''}
 				defaultValue={searchQuery}
 				debounce={300}
 				onSearch={(q) => onSearchChange(q || undefined)}
@@ -1340,16 +1372,42 @@ export function FeedApp() {
 	const [auth] = useAuth()
 	const contextIdTag = useCurrentContextIdTag()
 	const [showFilter, setShowFilter] = React.useState<boolean>(false)
-	const [viewMode, setViewMode] = React.useState<'unread' | 'feed' | 'drafts'>('feed')
-	const [sourceFilter, setSourceFilter] = React.useState<SourceFilter>('all')
-	const [narrowToCommunity, setNarrowToCommunity] = React.useState<string | undefined>()
-	const [searchQuery, setSearchQuery] = React.useState<string | undefined>()
-	const [tagFilter, setTagFilter] = React.useState<string | undefined>()
+	// The view and filters live in the query string, so Back from a document restores them.
 	// `?room=name` is relative to the context feed; `?room=@tenant~name` is absolute (a chip's
 	// "Show only" on another tenant's room, e.g. from the home feed). Switching context navigates
-	// to a new path, which drops it.
-	const [searchParams, setSearchParams] = useSearchParams()
+	// to a new path, which drops them all.
+	const [searchParams] = useSearchParams()
 	const room = searchParams.get('room') || undefined
+	const tabParam = searchParams.get('tab')
+	const viewMode = tabParam === 'unread' || tabParam === 'drafts' ? tabParam : 'feed'
+	const sourceParam = searchParams.get('source') ?? ''
+	const sourceFilter = (
+		SOURCE_FILTERS.includes(sourceParam) ? sourceParam : 'all'
+	) as SourceFilter
+	const narrowToCommunity = searchParams.get('community') || undefined
+	const searchQuery = searchParams.get('q') || undefined
+	const tagFilter = searchParams.get('tag') || undefined
+	// `setSearchParams` reads the render-time params, so two calls in one handler would clobber
+	// each other; this accumulates through a ref and is stable for `[]`-deps callbacks.
+	const paramsRef = React.useRef(searchParams)
+	paramsRef.current = searchParams
+	const setParams = React.useCallback(
+		(
+			patch: Record<string, string | undefined>,
+			// Adding or removing `room` pushes, so Back returns to/from the room view; other filters replace
+			replace = !('room' in patch && (patch.room || null) !== paramsRef.current.get('room'))
+		) => {
+			const p = new URLSearchParams(paramsRef.current)
+			for (const [k, v] of Object.entries(patch)) {
+				if (v) p.set(k, v)
+				else p.delete(k)
+			}
+			paramsRef.current = p
+			const qs = p.toString()
+			navigate({ search: qs ? `?${qs}` : '' }, { replace })
+		},
+		[navigate]
+	)
 	const { communities } = useCommunitiesList()
 	const [composeOpen, setComposeOpen] = React.useState(false)
 	const [editingDraft, setEditingDraft] = React.useState<ActionView | undefined>()
@@ -1397,13 +1455,6 @@ export function FeedApp() {
 		[isOwnContext, communities]
 	)
 
-	// Reset source filter when switching context (e.g. don't carry 'communities'
-	// into a community context where it's invalid).
-	React.useEffect(() => {
-		setSourceFilter('all')
-		setNarrowToCommunity(undefined)
-	}, [contextIdTag])
-
 	// Feed read-position watermark for this context (Pillar A). The watermark is
 	// seeded from the context profile's feedState.readAt by the global probe (which
 	// already fetches every context's profile at the layout level), so FeedApp no
@@ -1419,10 +1470,28 @@ export function FeedApp() {
 	const readStateTracked = !!ownIdTag
 	const feedScopeKey = `feed:${contextIdTag || ownIdTag || ''}`
 	const { readPosition, advanceTo, markReadNow } = useReadMarker(feedScopeKey)
+	const navigationType = useNavigationType()
+	// Back (POP) into the same feed query within the TTL picks up the list where it was left.
+	const snapshotKey = [
+		ownIdTag,
+		feedScopeKey,
+		sourceFilter,
+		narrowToCommunity,
+		tagFilter,
+		searchQuery,
+		channel
+	].join('|')
+	const [restored] = React.useState(() =>
+		navigationType === 'POP' && viewMode === 'feed'
+			? pickSnapshot(getFeedSnapshot(), snapshotKey, Date.now())
+			: undefined
+	)
 	const unreadCounts = useAtomValue(unreadCountAtom)
 	const setUnreadCounts = useSetAtom(unreadCountAtom)
 	const ctxKey = contextIdTag ?? ''
 	const ctxUnread = unreadCounts[ctxKey] ?? 0
+	// A restored feed skips the unread auto-switch, but only in the context it was restored in
+	const restoredCtxRef = React.useRef(restored ? ctxKey : null)
 	// The probe marks an entity ready once its profile has been fetched and the
 	// watermark seeded; bootstrap waits on this so it can distinguish "server
 	// confirmed no watermark" from "still loading".
@@ -1457,15 +1526,15 @@ export function FeedApp() {
 		userTouchedViewRef.current = false
 	}, [contextIdTag])
 	React.useEffect(() => {
-		if (userTouchedViewRef.current) return
+		if (userTouchedViewRef.current || restoredCtxRef.current === ctxKey) return
 		if (viewModeSetRef.current === ctxKey) return
 		// the Unread list has no room filter, so a room view stays on the feed.
 		if (channel) return
 		if (readPosition > 0 && ctxUnread > 0) {
 			viewModeSetRef.current = ctxKey
-			setViewMode((m) => (m === 'feed' ? 'unread' : m))
+			if (!paramsRef.current.get('tab')) setParams({ tab: 'unread' })
 		}
-	}, [ctxKey, readPosition, ctxUnread, channel])
+	}, [ctxKey, readPosition, ctxUnread, channel, setParams])
 
 	// Snapshot the watermark when the Unread tab opens. The list is fetched from
 	// this fixed boundary, while reading advances the live `readPosition` (which
@@ -1507,6 +1576,7 @@ export function FeedApp() {
 		error,
 		isOffline,
 		hasMore,
+		cursor: feedCursor,
 		loadMore,
 		reset,
 		sentinelRef,
@@ -1524,7 +1594,12 @@ export function FeedApp() {
 		sort: 'received',
 		hiddenAudiences: hiddenHomeAudiences,
 		channel,
-		enabled: !!api?.idTag
+		enabled: !!api?.idTag,
+		initial: restored && {
+			items: restored.posts,
+			cursor: restored.cursor,
+			hasMore: restored.hasMore
+		}
 	})
 	const feed = React.useMemo(
 		() =>
@@ -1665,7 +1740,9 @@ export function FeedApp() {
 		function onLocationEffect() {
 			setShowFilter(false)
 		},
-		[location]
+		// Pathname only: filters and search rewrite the query string, and must not close
+		// the mobile filter drawer they are typed in.
+		[location.pathname]
 	)
 
 	// Handle STAT and POST updates from WebSocket
@@ -1823,6 +1900,44 @@ export function FeedApp() {
 		)
 	}, [feed, feedUpdates, statOverlay, deletedIds, focusedId])
 
+	// Snapshot the feed list on unmount (layout cleanup: `scrollEl` is still attached, so its
+	// scrollTop is real). Unread/Drafts are not kept — their watermark logic wants a fresh list.
+	const takeSnapshot = () =>
+		// An empty list with more to load: the first page has not landed yet
+		viewMode === 'feed' && scrollEl && (sourceFeed.length || !hasMore)
+			? {
+					key: snapshotKey,
+					posts: sourceFeed
+						.filter((p) => !deletedIds.has(p.id))
+						.map((p) => {
+							const u = feedUpdates[p.id]
+							const o = statOverlay[p.id]
+							if (!u && !o) return p
+							return { ...p, ...u, stat: { ...p.stat, ...o } } as ActionView
+						}),
+					cursor: feedCursor,
+					hasMore,
+					scrollTop: scrollEl.scrollTop,
+					at: Date.now()
+				}
+			: undefined
+	const takeSnapshotRef = React.useRef(takeSnapshot)
+	takeSnapshotRef.current = takeSnapshot
+	// A logout while mounted bumps the epoch, so this feed must not store the old user's posts
+	const epochRef = React.useRef(feedSnapshotEpoch())
+	React.useLayoutEffect(
+		() => () => {
+			if (epochRef.current === feedSnapshotEpoch()) setFeedSnapshot(takeSnapshotRef.current())
+		},
+		[]
+	)
+	const scrollRestoredRef = React.useRef(!restored)
+	React.useLayoutEffect(() => {
+		if (scrollRestoredRef.current || !scrollEl || !restored || !mergedFeed.length) return
+		scrollRestoredRef.current = true
+		scrollEl.scrollTop = restored.scrollTop
+	}, [scrollEl, restored, mergedFeed.length])
+
 	// The feed is keyset-cursor paged, so there is no way to seek to an arbitrary post
 	// — paging until it appears could walk the whole feed. Fetch the permalinked post
 	// directly and pin it above the list instead, leaving the normal paging, the read
@@ -1864,8 +1979,8 @@ export function FeedApp() {
 	React.useEffect(() => {
 		if (!focusedId) return
 		userTouchedViewRef.current = true
-		setViewMode('feed')
-	}, [focusedId])
+		setParams({ tab: undefined })
+	}, [focusedId, setParams])
 
 	React.useEffect(() => {
 		if (focusedPost) focusedRef.current?.scrollIntoView({ block: 'start' })
@@ -1976,28 +2091,31 @@ export function FeedApp() {
 		setComposeOpen(true)
 	}
 
-	const handleQuote = React.useCallback(function handleQuote(
-		original: ActionView,
-		target: AudienceTarget
-	) {
-		setComposeMedia(undefined)
-		setEditingDraft(undefined)
-		setQuoteAction(original)
-		setQuoteTarget(target)
-		setComposeDoc(undefined)
-		setViewMode('feed')
-		setComposeOpen(true)
-	}, [])
+	const handleQuote = React.useCallback(
+		function handleQuote(original: ActionView, target: AudienceTarget) {
+			setComposeMedia(undefined)
+			setEditingDraft(undefined)
+			setQuoteAction(original)
+			setQuoteTarget(target)
+			setComposeDoc(undefined)
+			setParams({ tab: undefined })
+			setComposeOpen(true)
+		},
+		[setParams]
+	)
 
-	const handleDocPost = React.useCallback(function handleDocPost(doc: DocPostIntent) {
-		setComposeMedia(undefined)
-		setEditingDraft(undefined)
-		setQuoteAction(undefined)
-		setQuoteTarget(undefined)
-		setComposeDoc(doc)
-		setViewMode('feed')
-		setComposeOpen(true)
-	}, [])
+	const handleDocPost = React.useCallback(
+		function handleDocPost(doc: DocPostIntent) {
+			setComposeMedia(undefined)
+			setEditingDraft(undefined)
+			setQuoteAction(undefined)
+			setQuoteTarget(undefined)
+			setComposeDoc(doc)
+			setParams({ tab: undefined })
+			setComposeOpen(true)
+		},
+		[setParams]
+	)
 
 	// Consume a cross-page quote intent (e.g. set by a profile page repost) so
 	// the feed composer opens in quote mode. One-shot: cleared after handling so
@@ -2028,14 +2146,9 @@ export function FeedApp() {
 	const setRoom = React.useCallback(
 		(next: string | undefined) => {
 			userTouchedViewRef.current = true
-			setViewMode('feed')
-			setSearchParams((p) => {
-				if (next) p.set('room', next)
-				else p.delete('room')
-				return p
-			})
+			setParams({ tab: undefined, room: next })
 		},
-		[setSearchParams]
+		[setParams]
 	)
 
 	// A room chip's "Show only": the bare name when it is this context's room, else absolute.
@@ -2051,12 +2164,9 @@ export function FeedApp() {
 		userTouchedViewRef.current = true
 		if (v === 'unread') {
 			// Unread is an all-source, read-state view.
-			if (room) setRoom(undefined)
-			setViewMode('unread')
-			setSourceFilter('all')
-			setNarrowToCommunity(undefined)
+			setParams({ room: undefined, tab: 'unread', source: undefined, community: undefined })
 		} else {
-			setViewMode('drafts')
+			setParams({ tab: 'drafts' })
 			setComposeOpen(false)
 			setEditingDraft(undefined)
 		}
@@ -2069,12 +2179,12 @@ export function FeedApp() {
 		setComposeDoc(undefined)
 		setEditingDraft(draft)
 		setComposeOpen(true)
-		setViewMode('feed')
+		setParams({ tab: undefined })
 	}
 
 	function handleDraftPublished(action: ActionView) {
 		addPost(action)
-		setViewMode('feed')
+		setParams({ tab: undefined })
 	}
 
 	// The bar's `sub` is the active narrowing: the room (a distinct title, else `~name`, or the
@@ -2121,7 +2231,7 @@ export function FeedApp() {
 									channel ? t('Remove room filter') : t('Remove tag filter')
 								}
 								onClick={() =>
-									channel ? setRoom(undefined) : setTagFilter(undefined)
+									channel ? setRoom(undefined) : setParams({ tag: undefined })
 								}
 							/>
 						)
@@ -2139,18 +2249,20 @@ export function FeedApp() {
 						sourceFilter={sourceFilter}
 						onSourceChange={(s) => {
 							userTouchedViewRef.current = true
-							if (room) setRoom(undefined)
-							setViewMode('feed')
-							setSourceFilter(s)
-							setNarrowToCommunity(undefined)
+							setParams({
+								room: undefined,
+								tab: undefined,
+								source: s === 'all' ? undefined : s,
+								community: undefined
+							})
 						}}
 						narrowToCommunity={narrowToCommunity}
-						onNarrowToCommunityChange={setNarrowToCommunity}
+						onNarrowToCommunityChange={(c) => setParams({ community: c })}
 						communities={communities}
 						searchQuery={searchQuery}
-						onSearchChange={setSearchQuery}
+						onSearchChange={(q) => setParams({ q })}
 						tagFilter={tagFilter}
-						onTagChange={setTagFilter}
+						onTagChange={(tag) => setParams({ tag })}
 						tags={feedTags}
 						rooms={isOwnContext ? [] : inRooms}
 						room={room}

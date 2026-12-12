@@ -26,10 +26,17 @@ import {
 import { useAtom, useStore } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 
-import { activeContextAtom, useCurrentContextIdTag } from '../../../context/index.js'
+import {
+	activeContextAtom,
+	isContextLeader,
+	useCtx,
+	useCurrentContextIdTag
+} from '../../../context/index.js'
 import { getIcon } from '../../../icon-registry.js'
 import {
+	IcApiKey,
 	IcDeleteForever,
 	IcHand,
 	IcOpen,
@@ -41,6 +48,7 @@ import {
 	IcUnstar
 } from '../../../icons.js'
 import { getHandlersForContentType } from '../../../manifest-registry.js'
+import { settingsPath } from '../../../routes.js'
 import { type FileHandItem, HandTypeConflictError, pickUp } from '../../../state/hand.js'
 import { fly, handTargetElAtom, prefersReducedMotion } from '../../../state/hand-fly.js'
 import { triggerFileDownload } from '../../viewer/MediaViewer.js'
@@ -184,6 +192,8 @@ export function ContextMenu({
 	const [activeContext] = useAtom(activeContextAtom)
 	const store = useStore()
 	const toast = useToast()
+	const navigate = useNavigate()
+	const { base } = useCtx()
 
 	// Detect mobile for ActionSheet vs Menu
 	const isMobile = useIsMobile()
@@ -400,6 +410,28 @@ export function ContextMenu({
 					onClick={handleAction(() => onShare(file))}
 				/>
 			)}
+
+			{/* Create access key - personal context or community leader (not under a hat: the
+			    backend refuses key management there), own (non-mirrored) entries */}
+			{!isRemoteBrowsing &&
+				!isManagedView &&
+				isSingleSelect &&
+				!file.upstream?.idTag &&
+				(activeContext?.type !== 'community' ||
+					(isContextLeader(activeContext, auth?.idTag) && !activeContext.hat)) && (
+					<Item
+						icon={<IcApiKey />}
+						label={t('Create access key…')}
+						onClick={handleAction(() =>
+							navigate(
+								settingsPath(base, 'keys/new', {
+									template: 'folder',
+									root: file.id
+								})
+							)
+						)}
+					/>
+				)}
 
 			{/* Visibility submenu - only for single selection and owner/manager. Never for a
 			    cross-owner row: the menu holds no owner-scoped client to route the write to, so it

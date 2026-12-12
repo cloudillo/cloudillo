@@ -274,10 +274,16 @@ export function SettingsOverview({ pwa }: SettingsOverviewProps) {
 							)}
 						</IconText>
 					</HBox>
-					<Link href={`${basePath}/security`} className="mt-2">
-						{t('Security Settings')}
-						<IcGoTo />
-					</Link>
+					<HBox gap={4} className="mt-2">
+						<Link href={`${basePath}/security`}>
+							{t('Security Settings')}
+							<IcGoTo />
+						</Link>
+						<Link href={`${basePath}/keys`}>
+							{t('Access keys')}
+							<IcGoTo />
+						</Link>
+					</HBox>
 				</Panel>
 			)}
 

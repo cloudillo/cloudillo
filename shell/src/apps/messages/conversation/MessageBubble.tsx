@@ -170,6 +170,12 @@ function MessageBubbleComponent({
 								name={<Text weight="semibold">{senderName}</Text>}
 								hat={action.hat}
 							/>
+							{action.via && (
+								<Text emphasis="muted">
+									{' · '}
+									{t('via key “{{name}}”', { name: action.via })}
+								</Text>
+							)}
 						</Text>
 					</Link>
 				</PersonHover>

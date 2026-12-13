@@ -55,7 +55,7 @@ export function formatBytes(n: number): string {
 		n /= 1024
 		i++
 	}
-	return `${i ? n.toFixed(1) : n} ${units[i]}`
+	return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: i ? 1 : 0 }).format(n)} ${units[i]}`
 }
 
 export function formatUnixTime(secs: number, fmt = 'YYYY-MM-DD'): string {

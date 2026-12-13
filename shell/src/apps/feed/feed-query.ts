@@ -8,6 +8,16 @@ import { absChannel, actionContextTag } from '@cloudillo/react'
 import type { ActionView } from '@cloudillo/types'
 
 import type { SourceFilter } from './FeedSidebar.js'
+import { parseLiveDocContent } from './live-doc.js'
+
+/** A post's (or draft's) text. An LDOC post keeps its commentary in `content.text`. */
+export function postText(action: ActionView): string | undefined {
+	if (action.subType === 'LDOC') {
+		const text = parseLiveDocContent(action.content)?.text
+		if (text !== undefined) return text
+	}
+	return typeof action.content === 'string' ? action.content : undefined
+}
 
 /** URL `type` values */
 export type FeedType = 'posts' | 'images' | 'videos' | 'docs' | 'reposts'

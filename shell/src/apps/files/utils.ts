@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { ShareEntry, SharePermission } from '@cloudillo/core'
+import { effectiveContentType, type ShareEntry, type SharePermission } from '@cloudillo/core'
 import { IcConnection, IcFollowers, IcPublic } from '@cloudillo/react'
 import dayjs from 'dayjs'
 import type { TFunction } from 'i18next'
@@ -543,6 +543,16 @@ export function isCrossOwnerFile(upstreamIdTag: string | undefined, hasOverride:
  * node's listing while the active context is still ours: those rows originate there, so
  * they carry no `upstream` and the context fallback would address the wrong node.
  */
+/** The app that opens `file`: its MIME handler, else the built-in viewer for BLOBs; undefined for a CRDT/RTDB doc nothing handles */
+export function fileAppName(
+	mime: Record<string, string> | undefined,
+	file: { contentType: string; fileName: string; fileType?: string | null }
+): string | undefined {
+	const app = mime?.[effectiveContentType(file.contentType, file.fileName)]
+	if (app) return app.split('/').pop()
+	if (!file.fileType || file.fileType === 'BLOB') return 'view'
+}
+
 export function fileSrcIdTag(
 	file: Pick<File, 'upstream'>,
 	opts: { remoteOwner?: string | null; contextIdTag?: string; authIdTag?: string }

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { effectiveContentType } from '@cloudillo/core'
 import {
 	Alert,
 	Button,
@@ -82,7 +81,7 @@ import {
 import { useFilesFilters } from './hooks/useFilesFilters.js'
 import type { File, FileOps, ViewMode } from './types.js'
 import { isFileProcessing } from './types.js'
-import { canWrite, type FileDateField, fileSrcIdTag } from './utils.js'
+import { canWrite, type FileDateField, fileAppName, fileSrcIdTag } from './utils.js'
 import { fileExt } from './version-format.js'
 
 export function FilesApp() {
@@ -629,13 +628,10 @@ export function FilesApp() {
 					)
 					return
 				}
-				const app = appConfig?.mime[effectiveContentType(file.contentType, file.fileName)]
-				if (app) {
-					const appName = app.split('/').pop()!
+				// An unknown binary opens the built-in viewer, which shows a Download fallback
+				const appName = fileAppName(appConfig?.mime, file)
+				if (appName) {
 					navigateToFile(file, appName, access)
-				} else if (!file.fileType || file.fileType === 'BLOB') {
-					// Unknown binary: open the built-in viewer, which shows a Download fallback
-					navigateToFile(file, 'view', access)
 				} else {
 					// CRDT/RTDB docs with no handler: leave as-is (handled elsewhere as
 					// "Unsupported file type")

@@ -19,7 +19,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IcDraft, IcSchedule } from '../../icons.js'
-import { draftText } from './DraftCard.js'
+import { postText } from './feed-query.js'
 
 const DRAFT_MENU_LIMIT = 5
 const DRAFT_STATUSES = ['draft', 'scheduled']
@@ -121,7 +121,7 @@ export function NewPostButton({
 			<MenuHeader>{t('Drafts')}</MenuHeader>
 			{drafts.map((d) => {
 				const scheduled = d.status === 'scheduled'
-				const text = draftText(d)
+				const text = postText(d)
 				return (
 					<MenuItem
 						key={d.id}

@@ -19,7 +19,7 @@ import { Link } from 'react-router-dom'
 
 import { useApiContext, useCtx } from '../../context/index.js'
 import { feedPath, profilePath } from '../../routes.js'
-import { draftText } from './DraftCard.js'
+import { postText } from './feed-query.js'
 
 const STACK_MAX = 5
 
@@ -209,8 +209,8 @@ function StarredBlock({
 								</Text>
 							</HBox>
 							<Text size="sm" emphasis="muted" truncate>
-								{draftText(a) ||
-									(a.subjectAction ? draftText(a.subjectAction) : '') ||
+								{postText(a) ||
+									(a.subjectAction ? postText(a.subjectAction) : '') ||
 									''}
 							</Text>
 						</VBox>

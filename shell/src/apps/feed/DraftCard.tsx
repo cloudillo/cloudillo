@@ -29,16 +29,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IcDraft, IcSchedule, IcUnschedule } from '../../icons.js'
-import { parseLiveDocContent } from './live-doc.js'
-
-/** A draft's text. An LDOC draft keeps its commentary in `content.text`. */
-export function draftText(draft: ActionView): string | undefined {
-	if (draft.subType === 'LDOC') {
-		const text = parseLiveDocContent(draft.content)?.text
-		if (text !== undefined) return text
-	}
-	return typeof draft.content === 'string' ? draft.content : undefined
-}
+import { postText } from './feed-query.js'
 
 export interface DraftCardProps {
 	draft: ActionView
@@ -66,7 +57,7 @@ export function DraftCard({
 	// For scheduled drafts, the backend stores publish_at in created_at
 	const publishAt = isScheduled ? new Date(draft.createdAt) : undefined
 	const isOverdue = isScheduled && publishAt && publishAt.getTime() < Date.now()
-	const text = draftText(draft)
+	const text = postText(draft)
 	const contentPreview = text && text.length > 120 ? text.slice(0, 120) + '...' : text
 	const attachmentCount = draft.attachments?.length ?? 0
 

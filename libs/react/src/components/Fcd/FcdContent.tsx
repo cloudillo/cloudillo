@@ -12,6 +12,11 @@ export interface FcdContentProps {
 	className?: string
 	onScroll?: () => void
 	header?: React.ReactNode
+	/**
+	 * A bar above the content (filters): on the Fcd plate, outside the `surface="raised"`
+	 * card, and like `header` it never scrolls.
+	 */
+	toolbar?: React.ReactNode
 	children?: React.ReactNode
 	/**
 	 * `'scroll'` (default): children scroll, with extra bottom padding for mobile browser chrome.
@@ -31,19 +36,38 @@ export interface FcdContentProps {
 	surface?: 'raised' | 'none'
 }
 
+/** DOM: `.c-fcd-content > [.c-fcd-content-toolbar] + .c-fcd-content-card > header + .c-fcd-content-scroll`. */
 export const FcdContent = React.forwardRef<HTMLDivElement, FcdContentProps>(
 	function FcdContentInside(
-		{ className, onScroll, header, children, layout, width = 'form', surface },
+		{ className, onScroll, header, toolbar, children, layout, width = 'form', surface },
 		ref
 	) {
 		const ctx = React.useContext(FcdFilterContext)
+		const raised = surface === 'raised' && 'surface-raised'
+
+		const body = (
+			<>
+				{header}
+				<div
+					ref={ref}
+					className={mergeClasses(
+						'c-fcd-content-scroll fill overflow-y-auto',
+						layout === 'column' && 'column',
+						className
+					)}
+					onScroll={onScroll}
+				>
+					{children}
+				</div>
+			</>
+		)
 
 		return (
 			<div
 				className={mergeClasses(
 					'c-fcd-content h-100',
 					`width-${width}`,
-					surface === 'raised' && 'surface-raised',
+					!toolbar && raised,
 					className
 				)}
 			>
@@ -60,17 +84,10 @@ export const FcdContent = React.forwardRef<HTMLDivElement, FcdContentProps>(
 						</Button>
 					</div>
 				)}
-				{header}
-				<div
-					ref={ref}
-					className={mergeClasses(
-						'c-fcd-content-scroll fill overflow-y-auto',
-						layout === 'column' && 'column',
-						className
-					)}
-					onScroll={onScroll}
-				>
-					{children}
+				{/* Always wrapped, so toggling `toolbar` never reparents (remounts) the children */}
+				{toolbar && <div className="c-fcd-content-toolbar">{toolbar}</div>}
+				<div className={mergeClasses('c-fcd-content-card fill', !!toolbar && raised)}>
+					{body}
 				</div>
 			</div>
 		)

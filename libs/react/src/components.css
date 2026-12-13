@@ -26,6 +26,12 @@ body.dark {
 	--color-primary: lch(68 60 236);
 	--color-accent: lch(68 60 53);
 }
+
+/* The view surface: one step below inset, behind a view's bar,
+   rail and raised content. Shared with iframe apps, which paint their DocBar with it. */
+body {
+	--col-plate: lch(from var(--col-inset) calc(l - 5) c h);
+}
 body.theme-opaque.light {
 	--color-primary: lch(45 60 236);
 }
@@ -1300,7 +1306,7 @@ body.theme-glass {
 	--fcd-details-width: 22.25rem; /* 356px — docked / overlay details panel */
 	--fcd-content-floor: 36rem; /* below this, details overlays instead of docking */
 	--fcd-content-max: 48rem; /* width="form", the default */
-	--fcd-plate-col: lch(from var(--col-inset) calc(l - 5) c h); /* one step below inset */
+	--fcd-plate-col: var(--col-plate);
 
 	&:has(> .row > .c-fcd-content.width-reading) {
 		--fcd-content-max: 42rem;
@@ -1424,6 +1430,12 @@ body.theme-glass {
 		backdrop-filter: blur(var(--blur-radius));
 	}
 
+	/* The bar row continues the plate, so bar, rail and content share one surface */
+	.c-fcd > .c-fcd-bar {
+		background-color: lch(from var(--fcd-plate-col) l c h / var(--op-panel));
+		backdrop-filter: blur(var(--blur-radius));
+	}
+
 	.c-fcd > .row > .c-fcd-filter {
 		grid-row: 1;
 		grid-column: 1;
@@ -1444,7 +1456,8 @@ body.theme-glass {
 	/* surface="raised": the column is one L1 surface; the scroller inside it
 	   keeps the scrollbar within the border. No backdrop-filter, for the same
 	   containing-block reason as the plate (the plate already blurs). */
-	.c-fcd > .row > .c-fcd-content.surface-raised {
+	.c-fcd > .row > .c-fcd-content.surface-raised,
+	.c-fcd > .row > .c-fcd-content > .c-fcd-content-card.surface-raised {
 		background-color: lch(from var(--col-raised) l c h / var(--op-panel));
 		border: 1px solid var(--col-outline);
 		box-shadow: 0 1px 3px var(--col-shadow);
@@ -1457,7 +1470,11 @@ body.theme-glass {
 	}
 
 	/* Same weight as `.c-dialog :where(.c-panel)`: panel variants still win */
-	:where(.c-fcd > .row > .c-fcd-content.surface-raised) .c-panel {
+	:where(
+			.c-fcd > .row > .c-fcd-content.surface-raised,
+			.c-fcd > .row > .c-fcd-content > .c-fcd-content-card.surface-raised
+		)
+		.c-panel {
 		--col-bg: var(--col-inset);
 		box-shadow: none;
 		border-color: transparent;
@@ -1467,6 +1484,7 @@ body.theme-glass {
 /* M8: what c-vbox gave these (one c-* per element); must precede S2 */
 .c-fcd-filter,
 .c-fcd-content,
+.c-fcd-content-card,
 .c-fcd-content-scroll {
 	display: flex;
 	flex-direction: column;
@@ -1475,6 +1493,16 @@ body.theme-glass {
 		flex: 1;
 		min-width: 0;
 		min-height: 0;
+	}
+}
+
+/* Fcd.Content `toolbar`: part of the view surface, so its toolbars paint nothing of their own */
+.c-fcd-content-toolbar {
+	flex-shrink: 0;
+}
+@media (width >= 48rem) {
+	.c-fcd-content-toolbar .c-toolbar {
+		background: none;
 	}
 }
 
@@ -2578,8 +2606,31 @@ dialog.c-modal.c-bottom-sheet-modal {
 /* `nav.c-nav > .c-docbar` (COMP-15): the nav keeps the surface, the bar its own padding */
 .c-nav:has(> .c-docbar) {
 	padding: 0;
-	/* DocBar is app chrome: part of the frame */
+	/* Below md the DocBar is frame, like the slim header */
 	--col-bg: var(--col-frame);
+}
+
+/* md+: the DocBar sits on the view surface. In an Fcd bar the
+   bar row paints the plate, so the nav is see-through; inside a raised column it stays
+   frame. Elsewhere (iframe apps) it paints the plate itself. */
+@media (width >= 48rem) {
+	.c-nav:has(> .c-docbar) {
+		--col-bg: lch(from var(--col-plate) l c h / var(--op-panel));
+	}
+	/* On the plate the bar is no surface of its own: drop the glass theme's nav edge
+	   (`--glass-border` + glow, a light line under the bar). Its selector is (0,4,1). */
+	.c-nav:has(> .c-docbar):not(.c-fcd-content .c-nav) {
+		border: 0 !important;
+		box-shadow: none !important;
+	}
+	.c-fcd-bar > .c-nav:has(> .c-docbar) {
+		--col-bg: transparent;
+		backdrop-filter: none;
+		border-radius: 0;
+	}
+	.c-fcd-content .c-nav:has(> .c-docbar) {
+		--col-bg: var(--col-frame);
+	}
 }
 
 .c-docbar {

@@ -442,6 +442,10 @@ export const tProfileInfo = T.struct({
 })
 export type ProfileInfo = T.TypeOf<typeof tProfileInfo>
 
+// Viewer's per-action data (`PATCH /actions/:id/user-data` response)
+export const tActionUserData = T.struct({ starred: T.boolean })
+export type ActionUserData = T.TypeOf<typeof tActionUserData>
+
 // Explicit interface so `subjectAction` can recursively reference ActionView.
 // (A plain `T.TypeOf<typeof tActionView>` cannot type a self-referential
 // runtype — TS would infer `any`.)
@@ -500,6 +504,8 @@ export interface ActionView {
 	// Reader's own `A:<type>` reader-state row (read watermark, notify level,
 	// …; private, never federated). Absent = no row (not subscribed).
 	readerState?: ReaderState
+	// Viewer's per-action data; absent without a viewer and on live WS arrivals.
+	userData?: ActionUserData
 	extra?: unknown // Extensible metadata (extra.role for SUBS, etc.)
 	deliveryError?: string
 }
@@ -544,6 +550,7 @@ export const tActionView: T.Type<ActionView> = T.struct({
 	visibility: T.optional(tActionVisibility.catch('unknown')),
 	flags: T.optional(tActionFlags),
 	readerState: tEmbeddedReaderState,
+	userData: T.optional(tActionUserData),
 	extra: T.optional(T.unknown),
 	deliveryError: T.optional(T.string),
 	token: T.optional(T.string)

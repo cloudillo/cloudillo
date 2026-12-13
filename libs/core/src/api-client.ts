@@ -840,6 +840,32 @@ export class ApiClient {
 				data: patch
 			}),
 
+		/** PATCH /actions/:actionId/user-data - Star/unstar; owner only, so call the home node */
+		setStarred: (actionId: string, starred: boolean) =>
+			this.request(
+				'PATCH',
+				`/actions/${encodeURIComponent(actionId)}/user-data`,
+				Types.tActionUserData,
+				{
+					data: { starred }
+				}
+			),
+
+		/** GET /actions/user-data?ids= - The owner's data per action id; ids without any are absent.
+		 * The backend takes at most 100 ids a request, so longer lists go in parallel chunks. */
+		getUserData: async (actionIds: string[]) => {
+			const chunks: string[][] = []
+			for (let i = 0; i < actionIds.length; i += 100) chunks.push(actionIds.slice(i, i + 100))
+			const results = await Promise.all(
+				chunks.map((ids) =>
+					this.request('GET', '/actions/user-data', T.record(Types.tActionUserData), {
+						query: { ids: ids.join(',') }
+					})
+				)
+			)
+			return Object.assign({}, ...results) as Record<string, Types.ActionUserData>
+		},
+
 		/** DELETE /actions/:actionId - Delete action */
 		delete: (actionId: string) => this.request('DELETE', `/actions/${actionId}`, T.nullValue),
 
@@ -1284,6 +1310,13 @@ export class ApiClient {
 		/** GET /profiles - List profiles */
 		list: (query?: Types.ListProfilesQuery, opts?: { signal?: AbortSignal }) =>
 			this.request('GET', '/profiles', Types.tListProfilesResult, {
+				query: query as QueryParams,
+				signal: opts?.signal
+			}),
+
+		/** GET /profiles with the envelope meta (`next`; `total` on the first page) */
+		listWithMeta: (query?: Types.ListProfilesQuery, opts?: { signal?: AbortSignal }) =>
+			this.requestWithMeta('GET', '/profiles', Types.tListProfilesResult, {
 				query: query as QueryParams,
 				signal: opts?.signal
 			}),

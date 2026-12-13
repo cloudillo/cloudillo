@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { type BadgeLevel, type BadgeSlot, isBadge, tIsoTime } from '@cloudillo/types'
+import {
+	type BadgeLevel,
+	type BadgeSlot,
+	type CommunityRole,
+	isBadge,
+	tIsoTime
+} from '@cloudillo/types'
 import * as T from '@symbion/runtype'
 
 // ============================================================================
@@ -613,6 +619,8 @@ export interface ListActionsQuery {
 	// action into `ActionView.subjectAction` (with full `stat`) — reposts and the group list.
 	include?: ('tokens' | 'subject')[]
 	channel?: string // Only actions posted in this room
+	starred?: boolean // only actions the viewer starred
+	subType?: string | string[] // OR-ed; token `none` = no sub-type
 }
 
 // Response types
@@ -744,6 +752,8 @@ export const tFileUserData = T.struct({
 	accessLevel: T.optional(T.literal('read', 'comment', 'write', 'admin', 'none').catch('unknown'))
 })
 export type FileUserData = T.TypeOf<typeof tFileUserData>
+
+// tActionUserData / ActionUserData come through the `@cloudillo/types` re-export above
 
 // Response types
 export const tFileView = T.struct({
@@ -1030,6 +1040,7 @@ export interface ListTagsQuery {
 	prefix?: string
 	include?: 'counts'[]
 	limit?: number
+	source?: 'files' | 'posts' // absent = files
 }
 
 // Response types
@@ -1223,6 +1234,9 @@ export interface ListProfilesQuery {
 	limit?: number
 	/** Keyset cursor from the previous page's `meta.next`. */
 	cursor?: string
+	sort?: 'role' // Role rank (highest first by default), then idTag; members only
+	sortDir?: 'asc' | 'desc' // Sort direction
+	role?: Exclude<CommunityRole, 'public'> // Minimum role; members only (else empty)
 }
 
 // Response types

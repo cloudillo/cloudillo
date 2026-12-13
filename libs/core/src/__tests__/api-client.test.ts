@@ -85,3 +85,20 @@ describe('boolean query params', () => {
 		expect(urls[0]).toMatch(/\/files\/e1\/versions\?current=true$/)
 	})
 })
+
+describe('actions.getUserData', () => {
+	it('splits ids into requests of at most 100 and merges the results', async () => {
+		const batches: string[][] = []
+		;(globalThis as unknown as { fetch: unknown }).fetch = async (url: string) => {
+			const ids = decodeURIComponent(new URL(url).searchParams.get('ids') ?? '').split(',')
+			batches.push(ids)
+			const data = Object.fromEntries(ids.map((id) => [id, { starred: true }]))
+			return { ok: true, status: 200, text: async () => JSON.stringify({ data }) }
+		}
+		const ids = Array.from({ length: 250 }, (_, i) => `a${i}`)
+		const out = await createApiClient({ idTag: 'user.example' }).actions.getUserData(ids)
+		expect(batches.map((b) => b.length)).toEqual([100, 100, 50])
+		expect(Object.keys(out).sort()).toEqual([...ids].sort())
+		expect(out.a249).toEqual({ starred: true })
+	})
+})

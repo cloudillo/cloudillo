@@ -238,7 +238,7 @@ export function FeedInfoPanel({
 			{/* Keyed: a community switch remounts with empty state, so nothing stale flashes */}
 			{community && <CommunityBlock key={community} community={community} />}
 			<StarredBlock
-				key={community ?? '~'}
+				key={`starred:${community ?? '~'}`}
 				community={community}
 				refreshKey={starRefreshKey}
 				onSeeAll={onSeeAllStarred}

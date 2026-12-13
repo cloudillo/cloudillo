@@ -31,6 +31,15 @@ import { useTranslation } from 'react-i18next'
 import { IcDraft, IcSchedule, IcUnschedule } from '../../icons.js'
 import { parseLiveDocContent } from './live-doc.js'
 
+/** A draft's text. An LDOC draft keeps its commentary in `content.text`. */
+export function draftText(draft: ActionView): string | undefined {
+	if (draft.subType === 'LDOC') {
+		const text = parseLiveDocContent(draft.content)?.text
+		if (text !== undefined) return text
+	}
+	return typeof draft.content === 'string' ? draft.content : undefined
+}
+
 export interface DraftCardProps {
 	draft: ActionView
 	onEdit: (draft: ActionView) => void
@@ -57,16 +66,8 @@ export function DraftCard({
 	// For scheduled drafts, the backend stores publish_at in created_at
 	const publishAt = isScheduled ? new Date(draft.createdAt) : undefined
 	const isOverdue = isScheduled && publishAt && publishAt.getTime() < Date.now()
-	// An LDOC draft keeps its commentary in `content.text`; without this it falls
-	// through to the "no text" branch even when the author wrote something.
-	const draftText =
-		typeof draft.content === 'string'
-			? draft.content
-			: draft.subType === 'LDOC'
-				? parseLiveDocContent(draft.content)?.text
-				: undefined
-	const contentPreview =
-		draftText && draftText.length > 120 ? draftText.slice(0, 120) + '...' : draftText
+	const text = draftText(draft)
+	const contentPreview = text && text.length > 120 ? text.slice(0, 120) + '...' : text
 	const attachmentCount = draft.attachments?.length ?? 0
 
 	async function handlePublishNow() {

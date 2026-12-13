@@ -8,6 +8,8 @@ import * as React from 'react'
 import { useContextAwareApi } from '../../context/index.js'
 import { feedReadTs, secondsToIso } from '../../read-position.js'
 import { useWsBus } from '../../ws-bus.js'
+import { mergeHomeUserData } from './feed-query.js'
+import { useHomeApi } from './useHomeApi.js'
 
 export interface UseUnreadPostsOptions {
 	since: number // read-position watermark (epoch seconds)
@@ -49,6 +51,7 @@ export function useUnreadPosts(options: UseUnreadPostsOptions) {
 		enabled = true
 	} = options
 	const { api } = useContextAwareApi()
+	const { homeApi } = useHomeApi()
 
 	const visibilityKey = Array.isArray(visibility) ? visibility.join(',') : visibility
 	const active = enabled && !!api && since > 0
@@ -79,11 +82,11 @@ export function useUnreadPosts(options: UseUnreadPostsOptions) {
 				limit
 			})
 			return {
-				items: result.data,
+				items: homeApi ? await mergeHomeUserData(homeApi, result.data) : result.data,
 				next: result.meta.next
 			}
 		},
-		[api, since, audience, audienceType, tag, search, visibilityKey, issuer, sort]
+		[api, homeApi, since, audience, audienceType, tag, search, visibilityKey, issuer, sort]
 	)
 
 	const { items, isLoading, isLoadingMore, error, hasMore, loadMore, reset, sentinelRef } =

@@ -1,13 +1,20 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { absChannel, actionContextTag, useInfiniteScroll } from '@cloudillo/react'
+import { useInfiniteScroll } from '@cloudillo/react'
 import type { ActionView } from '@cloudillo/types'
 import * as React from 'react'
 
 import { createCachedActionFetchPage } from '../../cache/index.js'
 import { useContextAwareApi, useCurrentContextIdTag } from '../../context/index.js'
 import { useWsBus } from '../../ws-bus.js'
+import {
+	type FeedAccess,
+	type LiveFilters,
+	mergeHomeUserData,
+	passesLiveFilters
+} from './feed-query.js'
+import { useHomeApi } from './useHomeApi.js'
 
 export interface UseFeedPostsOptions {
 	audience?: string
@@ -27,12 +34,22 @@ export interface UseFeedPostsOptions {
 	hiddenAudiences?: Set<string>
 	// Absolute room (`@tenant~name`); live arrivals from other rooms are dropped.
 	channel?: string
+	// Only posts the viewer starred; live arrivals are dropped (they carry no userData).
+	// Stars live on the reader's home node, so a community context lists these from home.
+	starred?: boolean
+	// Sub-type filter, OR-ed; token `none` = no sub-type.
+	subType?: string[]
+	// Overrides the default type list `['POST', 'REPOST', 'PTNR']`.
+	types?: string[]
+	// Live filtering only: the fetch already carries Access via `visibility`/`audienceType`.
+	access?: FeedAccess
 	enabled?: boolean
 	/** Seed list (a snapshot restored on Back) — see `useInfiniteScroll`'s `initial`. */
 	initial?: { items: ActionView[]; cursor: string | null; hasMore: boolean }
 }
 
 const PAGE_SIZE = 15
+const DEFAULT_TYPES = ['POST', 'REPOST', 'PTNR']
 
 // Updater-side dedup: refs lag a render, so same-tick double deliveries pass the ref checks
 function pushNew(prev: ActionView[], action: ActionView): ActionView[] {
@@ -51,29 +68,36 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		sort,
 		hiddenAudiences,
 		channel,
+		starred,
+		subType,
+		types,
+		access,
 		enabled = true,
 		initial
 	} = options
 	const { api } = useContextAwareApi()
 	const contextIdTag = useCurrentContextIdTag()
+	const { isHome, homeApi } = useHomeApi()
 	const [newPosts, setNewPosts] = React.useState<ActionView[]>([])
 	const postsRef = React.useRef<ActionView[]>([])
 	const newPostsRef = React.useRef<ActionView[]>([])
 
 	const visibilityKey = Array.isArray(visibility) ? visibility.join(',') : visibility
+	const subTypeKey = subType?.join(',')
+	const typesKey = types?.join(',')
 
 	// Raw network fetch function
 	const rawFetchPage = React.useCallback(
 		async (cursor: string | null, limit: number) => {
-			if (!api) {
-				return { items: [] as ActionView[] }
-			}
+			// Starred in a community: home's federated copies addressed to it
+			const listApi = starred && homeApi ? homeApi : api
+			if (!listApi) return { items: [] as ActionView[] }
 
-			const result = await api.actions.listPaginated({
-				type: ['POST', 'REPOST', 'PTNR'],
+			const result = await listApi.actions.listPaginated({
+				type: types ?? DEFAULT_TYPES,
 				// Active only — exclude soft-deleted/draft
 				status: ['active'],
-				audienceIdTag: audience,
+				audienceIdTag: listApi === homeApi ? (audience ?? contextIdTag) : audience,
 				audienceType,
 				tag,
 				q: search,
@@ -82,6 +106,8 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 				subscribed,
 				sort,
 				channel,
+				starred,
+				subType,
 				// Embed each REPOST's original in subjectAction so EmbeddedPostCard
 				// renders without a second fetch.
 				include: ['subject'],
@@ -89,13 +115,34 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 				limit
 			})
 
+			const items =
+				homeApi && listApi !== homeApi
+					? await mergeHomeUserData(homeApi, result.data)
+					: result.data
+
 			return {
-				items: result.data,
+				items,
 				next: result.meta.next
 			}
 		},
-		// visibility may be an array; key on the joined string for stable identity
-		[api, audience, audienceType, tag, search, visibilityKey, issuer, subscribed, sort, channel]
+		// Arrays (visibility, subType, types) are keyed on their joined string for stable identity
+		[
+			api,
+			homeApi,
+			contextIdTag,
+			audience,
+			audienceType,
+			tag,
+			search,
+			visibilityKey,
+			issuer,
+			subscribed,
+			sort,
+			channel,
+			starred,
+			subTypeKey,
+			typesKey
+		]
 	)
 
 	// Cache query params for offline fallback. Including the filter fields
@@ -103,7 +150,8 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 	// offline doesn't show a cached set from a different filter.
 	const cacheQueryParams = React.useMemo(
 		() => ({
-			type: ['POST', 'REPOST', 'PTNR'],
+			// `types` set → skipCache bypasses the cache, so the default list is all it sees
+			type: DEFAULT_TYPES,
 			audience,
 			audienceType,
 			visibility: visibilityKey,
@@ -116,10 +164,16 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		[audience, audienceType, visibilityKey, issuer, sort, channel]
 	)
 
-	// Fetch page with offline cache fallback
+	// Fetch page with offline cache fallback. The offline cache can't filter by
+	// starred/subType/type, so those filters go network-only (no offline rows)
+	// rather than show unfiltered cached posts.
+	const skipCache = !!starred || !!subType?.length || !!types
 	const fetchPage = React.useMemo(
-		() => createCachedActionFetchPage(contextIdTag, rawFetchPage, cacheQueryParams),
-		[contextIdTag, rawFetchPage, cacheQueryParams]
+		() =>
+			skipCache
+				? rawFetchPage
+				: createCachedActionFetchPage(contextIdTag, rawFetchPage, cacheQueryParams),
+		[skipCache, contextIdTag, rawFetchPage, cacheQueryParams]
 	)
 
 	// Use infinite scroll hook
@@ -147,37 +201,40 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 			issuer,
 			subscribed,
 			sort,
-			channel
+			channel,
+			starred,
+			subTypeKey,
+			typesKey
 		],
-		enabled: !!api && enabled,
+		// Starred in a community lists from home: hold until that client exists
+		enabled: !!api && enabled && (!starred || isHome || !!homeApi),
 		initial
 	})
 
 	// Keep refs in sync for use in WebSocket callback
 	postsRef.current = posts
 	newPostsRef.current = newPosts
-	const hiddenAudiencesRef = React.useRef<Set<string> | undefined>(hiddenAudiences)
-	hiddenAudiencesRef.current = hiddenAudiences
-	const channelRef = React.useRef(channel)
-	channelRef.current = channel
+	const liveFilters: LiveFilters & { enabled: boolean } = {
+		enabled,
+		hiddenAudiences,
+		channel,
+		starred,
+		types,
+		subType,
+		access,
+		visibility: visibility === undefined ? undefined : [visibility].flat(),
+		issuer
+	}
+	const liveFiltersRef = React.useRef(liveFilters)
+	liveFiltersRef.current = liveFilters
 
 	// Handle WebSocket updates for real-time posts
 	useWsBus({ types: ['action'] }, function handleAction(msg) {
 		const action = msg.data as ActionView
+		const live = liveFiltersRef.current
 
-		// Home feed: drop live arrivals addressed to a community the reader opted
-		// out of home (matches the server-side `exclude_audiences` paginated filter).
-		const aud = action.audience
-		if (aud?.type === 'community' && aud.idTag && hiddenAudiencesRef.current?.has(aud.idTag)) {
-			return
-		}
-		// A bare channel is a room of the audience (else the issuer); ours is absolute
-		if (
-			channelRef.current &&
-			(!action.channel ||
-				absChannel(action.channel, actionContextTag(action)) !== channelRef.current)
-		)
-			return
+		// A disabled feed (e.g. an empty Access intersection) buffers nothing
+		if (!live.enabled || !passesLiveFilters(action, live)) return
 
 		switch (action.type) {
 			case 'POST':

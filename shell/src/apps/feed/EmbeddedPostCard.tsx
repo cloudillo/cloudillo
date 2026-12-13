@@ -24,6 +24,7 @@ import { profilePath } from '../../routes.js'
 import { LiveDocCard } from './LiveDocCard.js'
 import { parseLiveDocContent } from './live-doc.js'
 import { Document, Images, Video } from './PostMedia.js'
+import { PostThumb } from './PostThumb.js'
 
 export interface EmbeddedPostCardProps {
 	/** The hydrated original action being shared (REPOST subject). */
@@ -32,6 +33,8 @@ export interface EmbeddedPostCardProps {
 	width: number
 	/** Source tenant the original's files live on (defaults to its issuer). */
 	srcTag?: string
+	/** Dense inset: 2-line text + thumbnail, like the compact feed card. */
+	compact?: boolean
 	className?: string
 }
 
@@ -46,6 +49,7 @@ export function EmbeddedPostCard({
 	subjectAction,
 	width,
 	srcTag,
+	compact,
 	className
 }: EmbeddedPostCardProps) {
 	const { t } = useTranslation()
@@ -106,36 +110,60 @@ export function EmbeddedPostCard({
 					)}
 					<TimeFormat time={subjectAction.createdAt} />
 				</HBox>
-				<VBox
-					ref={contentRef}
-					className="pos-relative overflow-hidden"
-					style={expanded ? undefined : { maxHeight: `${CLAMP_MAX_HEIGHT}px` }}
-				>
-					{!!content && <RichText text={content} />}
-					{/* Never an iframe inside a quote inset. */}
-					{liveDoc && <LiveDocCard docRef={liveDoc} width={width * 0.85} collapsedOnly />}
-					{!!subjectAction.attachments?.length &&
-						(subjectAction.subType === 'VIDEO' ? (
-							<Video attachments={subjectAction.attachments} idTag={fileIdTag} />
-						) : subjectAction.subType === 'DOC' ? (
-							<Document
-								attachments={subjectAction.attachments}
-								idTag={fileIdTag}
-								token={auth?.token}
-							/>
-						) : (
-							<Images attachments={subjectAction.attachments} idTag={fileIdTag} />
-						))}
-				</VBox>
-				{overflowing && !expanded && (
-					<Button
-						variant="link"
-						color="primary"
-						size="sm"
-						onClick={() => setExpanded(true)}
-					>
-						{t('Show more')}
-					</Button>
+				{compact ? (
+					<HBox align="start" gap={2}>
+						<VBox className="flex-fill w-min-0">
+							{!!content && <RichText text={content} clamp={2} />}
+						</VBox>
+						<PostThumb
+							action={subjectAction}
+							idTag={fileIdTag}
+							token={fileIdTag === auth?.idTag ? auth?.token : undefined}
+							liveDoc={liveDoc}
+						/>
+					</HBox>
+				) : (
+					<>
+						<VBox
+							ref={contentRef}
+							className="pos-relative overflow-hidden"
+							style={expanded ? undefined : { maxHeight: `${CLAMP_MAX_HEIGHT}px` }}
+						>
+							{!!content && <RichText text={content} />}
+							{/* Never an iframe inside a quote inset. */}
+							{liveDoc && (
+								<LiveDocCard docRef={liveDoc} width={width * 0.85} collapsedOnly />
+							)}
+							{!!subjectAction.attachments?.length &&
+								(subjectAction.subType === 'VIDEO' ? (
+									<Video
+										attachments={subjectAction.attachments}
+										idTag={fileIdTag}
+									/>
+								) : subjectAction.subType === 'DOC' ? (
+									<Document
+										attachments={subjectAction.attachments}
+										idTag={fileIdTag}
+										token={fileIdTag === auth?.idTag ? auth?.token : undefined}
+									/>
+								) : (
+									<Images
+										attachments={subjectAction.attachments}
+										idTag={fileIdTag}
+									/>
+								))}
+						</VBox>
+						{overflowing && !expanded && (
+							<Button
+								variant="link"
+								color="primary"
+								size="sm"
+								onClick={() => setExpanded(true)}
+							>
+								{t('Show more')}
+							</Button>
+						)}
+					</>
 				)}
 			</VBox>
 		</Card>

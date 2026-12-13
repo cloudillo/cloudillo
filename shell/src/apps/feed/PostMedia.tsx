@@ -41,6 +41,11 @@ function hasPosterVariant(variants: readonly string[] | undefined): boolean {
 	return POSTER_VARIANTS.some((v) => variants.includes(v))
 }
 
+/** A video's still poster variant; undefined while none exists (still processing). */
+export function videoPosterVariant(variants?: string[]): string | undefined {
+	return hasPosterVariant(variants) ? getOptimalVideoVariant('preview', variants) : undefined
+}
+
 interface VideoProps {
 	attachments: ActionView['attachments']
 	idTag: string | undefined
@@ -50,12 +55,10 @@ export function Video({ attachments, idTag }: VideoProps) {
 	const videoAtt = attachments?.[0]
 	const variants = videoAtt?.localVariants
 	const playable = hasPlayableVariant(variants)
-	const hasPoster = hasPosterVariant(variants)
+	const poster = videoPosterVariant(variants)
 
 	const posterUrl =
-		idTag && videoAtt && hasPoster
-			? getFileUrl(idTag, videoAtt.contentId, getOptimalVideoVariant('preview', variants))
-			: undefined
+		idTag && videoAtt && poster ? getFileUrl(idTag, videoAtt.contentId, poster) : undefined
 
 	const { activeSrc: activePoster } = useRetriedImageUrl(posterUrl)
 

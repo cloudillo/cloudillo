@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { ApiClient, PorchEntry } from '@cloudillo/core'
+import type { ApiClient } from '@cloudillo/core'
 import {
 	Alert,
 	absChannel,
@@ -17,15 +17,16 @@ import {
 	friendlyError,
 	HatVia,
 	HBox,
+	Heading,
+	IcAdd,
 	IcAll,
+	IcBack,
 	IcCamera,
 	IcClose,
-	IcCommunity,
 	IcImage,
 	IcOffline,
 	IconText,
-	IcPerson,
-	IcPublic,
+	IcSearch,
 	IcSend,
 	IcTag,
 	IcVideo,
@@ -34,7 +35,6 @@ import {
 	Menu,
 	MenuItem,
 	Meta,
-	Nav,
 	Panel,
 	PersonHover,
 	ProfilePicture,
@@ -49,15 +49,17 @@ import {
 	Tag,
 	Text,
 	TimeFormat,
+	Toolbar,
 	useApi,
 	useAuth,
+	useIsDesktop,
+	useIsMobile,
 	useProfileBadges,
 	useToast,
 	VBox
 } from '@cloudillo/react'
 import type { ActionView, NewAction } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
-import type { TFunction } from 'i18next'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { selectAtom } from 'jotai/utils'
 import * as React from 'react'
@@ -72,7 +74,6 @@ import {
 } from 'react-router-dom'
 import '@cloudillo/react/components.css'
 
-import type { CommunityRef } from '../context/index.js'
 import {
 	useApiContext,
 	useCommunitiesList,
@@ -81,7 +82,7 @@ import {
 	useCurrentContextIdTag,
 	useProfileTrust
 } from '../context/index.js'
-import { IcDirect, IcDraft, IcFollowing, IcPeople, IcRepost, IcRoom, IcUnread } from '../icons.js'
+import { IcRepost, IcRoom, IcStar, IcUnstar } from '../icons.js'
 import { useMutedRooms } from '../lib/room-mute.js'
 import {
 	createdAtToSeconds,
@@ -99,9 +100,27 @@ import {
 } from '../read-position.js'
 import { ctxBase, feedPath, filesPath, profilePath, roomsPath } from '../routes.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
+import { useBarSearch } from '../ui/use-bar-search.js'
 import { useWsBus } from '../ws-bus.js'
+import { feedViewModeAtom } from './feed/atoms.js'
 import { HatComposeStrip, useHatFor } from './feed/ComposePanel.js'
 import { type DocPostIntent, pendingDocPostAtom } from './feed/doc-post-intent.js'
+import { FeedFilterBar } from './feed/FeedFilterBar.js'
+import {
+	accessToQuery,
+	applyStarOverlay,
+	FEED_ACCESS,
+	FEED_TYPES,
+	type FeedAccess,
+	type FeedType,
+	feedTypeQuery,
+	filterByAccess,
+	mergeHomeUserData,
+	sourceToQuery
+} from './feed/feed-query.js'
+import { useHomeApi } from './feed/useHomeApi.js'
+import { FeedInfoPanel } from './feed/FeedInfoPanel.js'
+import { FeedSidebar, SOURCE_FILTERS } from './feed/FeedSidebar.js'
 import {
 	type AudienceTarget,
 	CommentBadge,
@@ -122,8 +141,10 @@ import {
 	useUnreadPosts
 } from './feed/index.js'
 import { LiveDocCard } from './feed/LiveDocCard.js'
+import { NewPostButton } from './feed/NewPostButton.js'
 import { parseLiveDocContent } from './feed/live-doc.js'
 import { Document, hasPlayableVariant, Images, Video } from './feed/PostMedia.js'
+import { PostThumb } from './feed/PostThumb.js'
 import { pendingQuoteAtom } from './feed/quote-intent.js'
 import { getVisibilityMeta } from './feed/VisibilitySelector.js'
 import {
@@ -587,6 +608,15 @@ interface PostProps {
 	onQuote?: (original: ActionView, target: AudienceTarget) => void
 	/** Click on the post's room chip. */
 	onRoomClick?: (channel: string) => void
+	/** Star toggled (optimistic, and again with the old value on rollback). Absent → the
+	 *  card keeps the star in its own state. */
+	onPatchUserData?: (actionId: string, starred: boolean) => void
+	/** The star PATCH succeeded (the right panel's Starred block refetches on it). */
+	onStarSaved?: () => void
+	/** Dense card: author row, 2-line text, thumbnail. */
+	compact?: boolean
+	/** Start with the comment thread open (the post detail view). */
+	defaultCommentsOpen?: boolean
 }
 function Post({
 	className,
@@ -597,19 +627,34 @@ function Post({
 	srcTag,
 	width,
 	onQuote,
-	onRoomClick
+	onRoomClick,
+	onPatchUserData,
+	onStarSaved,
+	compact,
+	defaultCommentsOpen
 }: PostProps) {
 	const { t } = useTranslation()
 	const toast = useToast()
 	const [auth] = useAuth()
 	const { api } = useApi()
+	// Stars live on the reader's home node only; a community node answers 403.
+	const { api: homeApi } = useApi(auth?.idTag ?? null)
+	const [localStarred, setLocalStarred] = React.useState<boolean | undefined>()
+	const [starBusy, setStarBusy] = React.useState(false)
 	const contextIdTag = useCurrentContextIdTag()
 	const urlContext = useCtx().base
+	const location = useLocation()
+	const navigate = useNavigate()
+	// On the feed list only, opening a post keeps the list's filters, so Back restores them.
+	// Elsewhere (detail, profile, another context) the comment button stays an inline toggle.
+	const inFeedList = location.pathname === feedPath(urlContext)
 	// While the post is pending, the file still lives on the issuer's
 	// server — it hasn't been replicated to the audience or any other
 	// tenant yet. Override every other idTag source for that case.
 	const fileIdTag = action.status === 'pending' ? action.issuer.idTag : (srcTag ?? contextIdTag)
-	const [tab, setTab] = React.useState<undefined | 'CMNT' | 'LIKE' | 'SHRE'>(undefined)
+	const [tab, setTab] = React.useState<undefined | 'CMNT' | 'LIKE' | 'SHRE'>(
+		defaultCommentsOpen ? 'CMNT' : undefined
+	)
 	// Home node (`auth.idTag`), by the issuer's tag — never from the embedded `ProfileInfo`.
 	const issuerBadges = useProfileBadges(action.issuer.idTag)
 	// Engagement info dialog (who reacted / reposted). `undefined` = closed.
@@ -666,7 +711,17 @@ function Post({
 	const isInFlight =
 		action.status === 'pending' || action.status === 'scheduled' || isProcessingMedia
 
+	// A pure boost opens its original
+	const detailTo = {
+		pathname: feedPath(urlContext, engageAction.id),
+		search: inFeedList ? location.search : ''
+	}
+
 	function onTabClick(clicked: 'CMNT' | 'LIKE' | 'SHRE') {
+		if (clicked === 'CMNT' && inFeedList) {
+			navigate(detailTo)
+			return
+		}
 		if (clicked == tab) {
 			setTab(undefined)
 		} else {
@@ -679,6 +734,35 @@ function Post({
 	// that id in the tree, so standalone and embedded copies stay in sync.
 	function patchEngageStat(stat: Partial<ActionStat>) {
 		onPatchStat(engageAction.id, stat)
+	}
+
+	// The star follows the engagement target too: starring a pure boost stars the original.
+	// `userData` is absent on live WS arrivals — that reads as not starred.
+	const starred = onPatchUserData
+		? !!engageAction.userData?.starred
+		: (localStarred ?? !!engageAction.userData?.starred)
+	const canStar = !!auth?.idTag && action.status !== 'pending' && action.status !== 'scheduled'
+
+	function setStarred(value: boolean) {
+		if (onPatchUserData) onPatchUserData(engageAction.id, value)
+		else setLocalStarred(value)
+	}
+
+	async function onStarClick() {
+		if (!homeApi || starBusy) return
+		const next = !starred
+		setStarBusy(true)
+		setStarred(next)
+		try {
+			await homeApi.actions.setStarred(engageAction.id, next)
+			onStarSaved?.()
+		} catch (e) {
+			console.error('Failed to star post', e)
+			setStarred(!next)
+			toast.error(friendlyError(t, e))
+		} finally {
+			setStarBusy(false)
+		}
 	}
 
 	async function onReactClick(reaction: string) {
@@ -788,7 +872,7 @@ function Post({
 				className={className}
 			>
 				<VBox gap={2}>
-					{communityAudience && (
+					{!compact && communityAudience && (
 						<Text as="div" size="sm" emphasis="muted">
 							<PersonHover idTag={communityAudience.idTag}>
 								<Link
@@ -815,7 +899,7 @@ function Post({
 								<ProfilePicture
 									profile={action.issuer}
 									srcTag={fileIdTag}
-									size="md"
+									size={compact ? 'sm' : 'md'}
 									hat={action.hat}
 								/>
 							</Link>
@@ -833,34 +917,39 @@ function Post({
 								/>
 								<Text size="sm" emphasis="muted" className="text-nowrap">
 									{' · '}
-									<TimeFormat time={action.createdAt} />
+									{/* Opens the post detail (FeedApp's `:actionId` route) */}
+									<Link to={detailTo}>
+										<TimeFormat time={action.createdAt} />
+									</Link>
 								</Text>
 							</Text>
 							{/* Flex: the icon chips would otherwise each sit on their own baseline */}
-							<Meta className="d-flex flex-wrap align-items-center">
-								<Text>@{action.issuer.idTag}</Text>
-								{action.hat && <HatVia hat={action.hat} srcTag={fileIdTag} />}
-								{action.via && (
-									<Text>{t('via key “{{name}}”', { name: action.via })}</Text>
-								)}
-								{vis && VisIcon && (
-									<IconText icon={<VisIcon style={{ color: vis.color }} />}>
-										{vis.label}
-									</IconText>
-								)}
-								{action.channel &&
-									roomChip &&
-									(onRoomClick ? (
-										<Menu trigger={roomChip}>
-											<RoomMenuItems
-												channel={absChannel(action.channel, ctxTag)}
-												onShowOnly={onRoomClick}
-											/>
-										</Menu>
-									) : (
-										roomChip
-									))}
-							</Meta>
+							{!compact && (
+								<Meta className="d-flex flex-wrap align-items-center">
+									<Text>@{action.issuer.idTag}</Text>
+									{action.hat && <HatVia hat={action.hat} srcTag={fileIdTag} />}
+									{action.via && (
+										<Text>{t('via key “{{name}}”', { name: action.via })}</Text>
+									)}
+									{vis && VisIcon && (
+										<IconText icon={<VisIcon style={{ color: vis.color }} />}>
+											{vis.label}
+										</IconText>
+									)}
+									{action.channel &&
+										roomChip &&
+										(onRoomClick ? (
+											<Menu trigger={roomChip}>
+												<RoomMenuItems
+													channel={absChannel(action.channel, ctxTag)}
+													onShowOnly={onRoomClick}
+												/>
+											</Menu>
+										) : (
+											roomChip
+										))}
+								</Meta>
+							)}
 						</VBox>
 						{isInFlight && (
 							<Badge color="primary">
@@ -870,6 +959,18 @@ function Post({
 										? t('Processing')
 										: t('Pending')}
 							</Badge>
+						)}
+						{canStar && (
+							<Button
+								variant="ghost"
+								size="sm"
+								pressed={starred}
+								disabled={starBusy}
+								onClick={onStarClick}
+								aria-label={starred ? t('Unstar') : t('Star')}
+							>
+								{starred ? <IcUnstar /> : <IcStar />}
+							</Button>
 						)}
 						<PostMenu action={action} onDelete={onDelete} />
 					</HBox>
@@ -881,9 +982,25 @@ function Post({
 									: t('Not delivered')}
 							</Text>
 						)}
-						{!!bodyText && <RichText text={bodyText} />}
-						{!isRepost && liveDoc && <LiveDocCard docRef={liveDoc} width={width} />}
+						{compact && (
+							<HBox align="start" gap={2}>
+								<VBox className="flex-fill w-min-0">
+									{!!bodyText && <RichText text={bodyText} clamp={2} />}
+								</VBox>
+								<PostThumb
+									action={action}
+									idTag={fileIdTag}
+									token={fileIdTag === auth?.idTag ? auth?.token : undefined}
+									liveDoc={liveDoc}
+								/>
+							</HBox>
+						)}
+						{!compact && !!bodyText && <RichText text={bodyText} />}
+						{!isRepost && !compact && liveDoc && (
+							<LiveDocCard docRef={liveDoc} width={width} />
+						)}
 						{!isRepost &&
+							!compact &&
 							!!action.attachments?.length &&
 							(action.subType === 'VIDEO' ? (
 								<Video attachments={action.attachments} idTag={fileIdTag} />
@@ -891,13 +1008,17 @@ function Post({
 								<Document
 									attachments={action.attachments}
 									idTag={fileIdTag}
-									token={auth?.token}
+									token={fileIdTag === auth?.idTag ? auth?.token : undefined}
 								/>
 							) : (
 								<Images attachments={action.attachments} idTag={fileIdTag} />
 							))}
 						{isRepost && subjectAction && (
-							<EmbeddedPostCard subjectAction={subjectAction} width={width} />
+							<EmbeddedPostCard
+								subjectAction={subjectAction}
+								width={width}
+								compact={!!compact}
+							/>
 						)}
 					</VBox>
 					<HBox align="center" gap={2}>
@@ -975,6 +1096,10 @@ interface ActionCompProps {
 	width: number
 	onQuote?: (original: ActionView, target: AudienceTarget) => void
 	onRoomClick?: (channel: string) => void
+	onPatchUserData?: (actionId: string, starred: boolean) => void
+	onStarSaved?: () => void
+	compact?: boolean
+	defaultCommentsOpen?: boolean
 }
 export const ActionComp = React.memo(function ActionComp({
 	className,
@@ -985,7 +1110,11 @@ export const ActionComp = React.memo(function ActionComp({
 	srcTag,
 	width,
 	onQuote,
-	onRoomClick
+	onRoomClick,
+	onPatchUserData,
+	onStarSaved,
+	compact,
+	defaultCommentsOpen
 }: ActionCompProps) {
 	switch (action.type) {
 		case 'POST':
@@ -1001,6 +1130,10 @@ export const ActionComp = React.memo(function ActionComp({
 					width={width}
 					onQuote={onQuote}
 					onRoomClick={onRoomClick}
+					onPatchUserData={onPatchUserData}
+					onStarSaved={onStarSaved}
+					compact={compact}
+					defaultCommentsOpen={defaultCommentsOpen}
 				/>
 			)
 		case 'PTNR':
@@ -1093,271 +1226,6 @@ function RoomMenuItems({
 	)
 }
 
-export type SourceFilter =
-	| 'all'
-	| 'mine'
-	| 'direct'
-	| 'people'
-	| 'communities'
-	| 'public'
-	| 'following'
-
-const SOURCE_FILTERS: readonly string[] = [
-	'all',
-	'mine',
-	'direct',
-	'people',
-	'communities',
-	'public',
-	'following'
-] satisfies SourceFilter[]
-
-interface SourceOption {
-	value: SourceFilter
-	label: string
-	icon: React.ComponentType
-}
-
-function getSourceFilters(t: TFunction, isOwnContext: boolean): SourceOption[] {
-	if (isOwnContext) {
-		return [
-			{ value: 'all', label: t('All'), icon: IcAll },
-			{ value: 'mine', label: t('Mine'), icon: IcPerson },
-			{ value: 'direct', label: t('Direct'), icon: IcDirect },
-			{ value: 'people', label: t('People'), icon: IcPeople },
-			{ value: 'communities', label: t('Communities'), icon: IcCommunity },
-			{ value: 'public', label: t('Public'), icon: IcPublic },
-			{ value: 'following', label: t('Following'), icon: IcFollowing }
-		]
-	}
-	return [
-		{ value: 'all', label: t('All'), icon: IcAll },
-		{ value: 'mine', label: t('Mine'), icon: IcPerson },
-		{ value: 'following', label: t('Following'), icon: IcFollowing }
-	]
-}
-
-interface FilterBarProps {
-	viewMode: 'unread' | 'feed' | 'drafts'
-	onViewSelect: (v: 'unread' | 'drafts') => void
-	ctxUnread: number
-	isOwnContext: boolean
-	sourceFilter: SourceFilter
-	onSourceChange: (source: SourceFilter) => void
-	narrowToCommunity: string | undefined
-	onNarrowToCommunityChange: (idTag: string | undefined) => void
-	communities: CommunityRef[]
-	searchQuery: string | undefined
-	onSearchChange: (query: string | undefined) => void
-	tagFilter: string | undefined
-	onTagChange: (tag: string | undefined) => void
-	tags: string[]
-	/** Context feed only: the rooms the reader is in. */
-	rooms: PorchEntry[]
-	/** The `?room=` value (a bare name in a context feed). */
-	room: string | undefined
-	onRoomChange: (room: string | undefined) => void
-}
-
-const FilterBar = React.memo(function FilterBar({
-	viewMode,
-	onViewSelect,
-	ctxUnread,
-	isOwnContext,
-	sourceFilter,
-	onSourceChange,
-	narrowToCommunity,
-	onNarrowToCommunityChange,
-	communities,
-	searchQuery,
-	onSearchChange,
-	tagFilter,
-	onTagChange,
-	tags,
-	rooms,
-	room,
-	onRoomChange
-}: FilterBarProps) {
-	const { t } = useTranslation()
-	const sourceOptions = getSourceFilters(t, isOwnContext)
-	// The box is uncontrolled; remount it only when Back/Forward changes `q`, never for the
-	// debounced navigate of its own typing (that would drop focus mid-word).
-	const navigationType = useNavigationType()
-	const searchKeyRef = React.useRef(searchQuery)
-	if (navigationType === 'POP') searchKeyRef.current = searchQuery
-
-	return (
-		<VBox gap={2} className="pt-2">
-			<SearchInput
-				key={searchKeyRef.current ?? ''}
-				defaultValue={searchQuery}
-				debounce={300}
-				onSearch={(q) => onSearchChange(q || undefined)}
-				placeholder={t('Search posts...')}
-				className="px-2"
-			/>
-
-			<Divider />
-
-			<Nav aria-label={t('Feed')}>
-				{/* Source filter — read-state view (Unread) + content sources */}
-				<Nav.Section label={t('Source')}>
-					{/* Unread is an all-source, read-state view. */}
-					<Nav.Item
-						icon={<IcUnread />}
-						label={t('Unread')}
-						active={viewMode === 'unread'}
-						onClick={() => onViewSelect('unread')}
-						badge={
-							ctxUnread > 0 ? (
-								<Badge dot color="accent" aria-label={t('New content')} />
-							) : undefined
-						}
-					/>
-					{sourceOptions.map((opt) => (
-						<React.Fragment key={opt.value}>
-							<Nav.Item
-								icon={<opt.icon />}
-								label={opt.value === 'all' ? t('Feed') : opt.label}
-								active={
-									viewMode === 'feed' &&
-									sourceFilter === opt.value &&
-									!(opt.value === 'communities' && narrowToCommunity)
-								}
-								onClick={() => onSourceChange(opt.value)}
-							/>
-							{opt.value === 'communities' &&
-								viewMode === 'feed' &&
-								sourceFilter === 'communities' &&
-								communities.map((c) => (
-									<Nav.Item
-										key={c.idTag}
-										depth={1}
-										icon={
-											<ProfilePicture
-												profile={{
-													profilePic: c.profilePic,
-													type: 'community'
-												}}
-												srcTag={c.idTag}
-												small
-											/>
-										}
-										label={c.name}
-										active={narrowToCommunity === c.idTag}
-										onClick={() => onNarrowToCommunityChange(c.idTag)}
-									/>
-								))}
-						</React.Fragment>
-					))}
-				</Nav.Section>
-				{rooms.length > 0 && (
-					<Nav.Section label={t('Rooms')}>
-						<Nav.Item
-							icon={<IcAll />}
-							label={t('All')}
-							active={viewMode === 'feed' && !room}
-							onClick={() => onRoomChange(undefined)}
-						/>
-						{rooms.map((r) => {
-							const hint = roomTitleHint(r)
-							return (
-								<Nav.Item
-									key={r.name}
-									icon={<IcRoom />}
-									label={
-										<>
-											~{r.name}
-											{hint && <Text color="secondary"> {hint}</Text>}
-										</>
-									}
-									active={viewMode === 'feed' && room === r.name}
-									onClick={() => onRoomChange(r.name)}
-								/>
-							)
-						})}
-					</Nav.Section>
-				)}
-				<Nav.Divider />
-				{/* Drafts — separate composing view below the source list. */}
-				<Nav.Item
-					icon={<IcDraft />}
-					label={t('Drafts')}
-					active={viewMode === 'drafts'}
-					onClick={() => onViewSelect('drafts')}
-				/>
-			</Nav>
-
-			{/* Tag cloud */}
-			{tags.length > 0 && (
-				<>
-					<Divider />
-					<HBox gap={1} align="center" className="px-2">
-						<Text size="sm" emphasis="muted" className="flex-fill">
-							<IcTag /> {t('Tags')}
-						</Text>
-						{tagFilter && (
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => onTagChange(undefined)}
-							>
-								{t('Clear')}
-							</Button>
-						)}
-					</HBox>
-					<HBox gap={1} wrap className="px-2">
-						{tags.map((tag) => (
-							<Tag
-								key={tag}
-								pressed={tagFilter === tag}
-								onClick={() => onTagChange(tagFilter === tag ? undefined : tag)}
-							>
-								#{tag}
-							</Tag>
-						))}
-					</HBox>
-				</>
-			)}
-		</VBox>
-	)
-})
-
-interface SourceQueryParams {
-	audienceType?: 'personal' | 'community'
-	visibility?: string | string[]
-	audience?: string
-	issuer?: string
-	subscribed?: boolean
-}
-
-function sourceToQuery(
-	source: SourceFilter,
-	myIdTag: string | undefined,
-	narrowToCommunity: string | undefined
-): SourceQueryParams {
-	switch (source) {
-		case 'all':
-			return {}
-		case 'mine':
-			// No audienceType filter — show issuer's posts across all audiences (personal + community).
-			return myIdTag ? { issuer: myIdTag } : {}
-		case 'direct':
-			// The server refuses `direct` as a filter; the feed keeps only direct rows client-side.
-			// A page can come back short or empty; add a server filter if it bites.
-			return { audienceType: 'personal' }
-		case 'people':
-			// Broadcasts from individuals — Followers + Connected.
-			return { audienceType: 'personal', visibility: ['followers', 'connected'] }
-		case 'communities':
-			return { audienceType: 'community', audience: narrowToCommunity }
-		case 'public':
-			return { visibility: 'public' }
-		case 'following':
-			return { subscribed: true }
-	}
-}
-
 export function FeedApp() {
 	const toast = useToast()
 	const location = useLocation()
@@ -1368,9 +1236,11 @@ export function FeedApp() {
 	// land.
 	const { actionId: focusedId } = useParams()
 	const { api: ctxApi } = useContextAwareApi()
-	const urlContext = useCtx().base
+	const { base: urlContext } = useCtx()
 	const [auth] = useAuth()
+	const { homeApi } = useHomeApi()
 	const contextIdTag = useCurrentContextIdTag()
+	const feedViewMode = useAtomValue(feedViewModeAtom)
 	const [showFilter, setShowFilter] = React.useState<boolean>(false)
 	// The view and filters live in the query string, so Back from a document restores them.
 	// `?room=name` is relative to the context feed; `?room=@tenant~name` is absolute (a chip's
@@ -1380,10 +1250,14 @@ export function FeedApp() {
 	const room = searchParams.get('room') || undefined
 	const tabParam = searchParams.get('tab')
 	const viewMode = tabParam === 'unread' || tabParam === 'drafts' ? tabParam : 'feed'
-	const sourceParam = searchParams.get('source') ?? ''
-	const sourceFilter = (
-		SOURCE_FILTERS.includes(sourceParam) ? sourceParam : 'all'
-	) as SourceFilter
+	// Raw: the legacy `public`/`direct` values are migrated below
+	const sourceParam = searchParams.get('source')
+	const sourceFilter = SOURCE_FILTERS.find((v) => v === sourceParam) ?? 'all'
+	const starredFilter = searchParams.get('starred') === '1'
+	const typeParam = searchParams.get('type') as FeedType | null
+	const typeFilter = typeParam && FEED_TYPES.includes(typeParam) ? typeParam : undefined
+	const accessParam = searchParams.get('access') as FeedAccess | null
+	const accessFilter = accessParam && FEED_ACCESS.includes(accessParam) ? accessParam : undefined
 	const narrowToCommunity = searchParams.get('community') || undefined
 	const searchQuery = searchParams.get('q') || undefined
 	const tagFilter = searchParams.get('tag') || undefined
@@ -1408,6 +1282,23 @@ export function FeedApp() {
 		},
 		[navigate]
 	)
+	// Old links: `?source=public|direct` became the Access filter
+	React.useEffect(() => {
+		if (sourceParam === 'public' || sourceParam === 'direct') {
+			setParams({ source: undefined, access: sourceParam }, true)
+		}
+	}, [sourceParam, setParams])
+	// DocBar search (`useBarSearch`); on phones it takes over the whole bar.
+	const isMobile = useIsMobile()
+	const isXl = useIsDesktop('xl')
+	const {
+		setText: setSearchText,
+		open: searchOpen,
+		setOpen: setSearchOpen,
+		expanded: searchExpanded,
+		clear: clearSearch,
+		inputProps: searchInputProps
+	} = useBarSearch(searchQuery, (v) => setParams({ q: v || undefined }))
 	const { communities } = useCommunitiesList()
 	const [composeOpen, setComposeOpen] = React.useState(false)
 	const [editingDraft, setEditingDraft] = React.useState<ActionView | undefined>()
@@ -1479,7 +1370,10 @@ export function FeedApp() {
 		narrowToCommunity,
 		tagFilter,
 		searchQuery,
-		channel
+		channel,
+		starredFilter,
+		typeFilter,
+		accessFilter
 	].join('|')
 	const [restored] = React.useState(() =>
 		navigationType === 'POP' && viewMode === 'feed'
@@ -1568,6 +1462,13 @@ export function FeedApp() {
 	// in personal context) is still applied.
 	const effectiveAudience = audience ?? sourceQuery.audience
 
+	// Access ∩ source (`null` = empty intersection: skip the fetch, show the empty state)
+	const accessQuery = React.useMemo(
+		() => accessToQuery(sourceQuery, accessFilter, effectiveAudience),
+		[sourceQuery, accessFilter, effectiveAudience]
+	)
+	const typeQuery = React.useMemo(() => feedTypeQuery(typeFilter), [typeFilter])
+
 	// Use infinite scroll hook for feed
 	const {
 		posts: sourceFeed,
@@ -1585,29 +1486,64 @@ export function FeedApp() {
 		addPost
 	} = useFeedPosts({
 		audience: effectiveAudience,
-		audienceType: sourceQuery.audienceType,
+		audienceType: accessQuery?.audienceType,
 		tag: tagFilter,
 		search: searchQuery,
-		visibility: sourceQuery.visibility,
+		visibility: accessQuery?.visibility,
 		issuer: sourceQuery.issuer,
 		subscribed: sourceQuery.subscribed,
+		starred: starredFilter || undefined,
+		subType: typeQuery.subType,
+		types: typeQuery.types,
 		sort: 'received',
 		hiddenAudiences: hiddenHomeAudiences,
 		channel,
-		enabled: !!api?.idTag,
+		access: accessFilter,
+		enabled: !!api?.idTag && !!accessQuery,
 		initial: restored && {
 			items: restored.posts,
 			cursor: restored.cursor,
 			hasMore: restored.hasMore
 		}
 	})
+	// A disabled fetch keeps its stale items, so an empty intersection drops them here
 	const feed = React.useMemo(
-		() =>
-			sourceFilter === 'direct'
-				? sourceFeed?.filter((p) => p.visibility === 'direct')
-				: sourceFeed,
-		[sourceFeed, sourceFilter]
+		() => (accessQuery ? filterByAccess(sourceFeed ?? [], accessFilter) : []),
+		[sourceFeed, accessFilter, accessQuery]
 	)
+	// Direct is filtered client-side: a page without direct rows renders empty and the
+	// scroll sentinel never fires, so keep paging until something shows or the feed ends.
+	// Capped at 5 auto pages; a server-side direct filter would remove the cap
+	const directPagesRef = React.useRef(0)
+	React.useEffect(() => {
+		directPagesRef.current = 0
+	}, [accessFilter, accessQuery])
+	React.useEffect(() => {
+		if (
+			accessFilter === 'direct' &&
+			accessQuery &&
+			directPagesRef.current < 5 &&
+			feed.length === 0 &&
+			sourceFeed.length > 0 &&
+			hasMore &&
+			!isLoading &&
+			!isLoadingMore &&
+			!error
+		) {
+			directPagesRef.current++
+			loadMore()
+		}
+	}, [
+		accessFilter,
+		accessQuery,
+		feed.length,
+		sourceFeed.length,
+		hasMore,
+		isLoading,
+		isLoadingMore,
+		error,
+		loadMore
+	])
 
 	// Unread (chronological, oldest-first) feed for the Unread tab.
 	const {
@@ -1679,31 +1615,6 @@ export function FeedApp() {
 		root: scrollEl
 	})
 
-	// Extract hashtags from loaded feed posts for tag cloud
-	const feedTags = React.useMemo(() => {
-		const tagCounts = new Map<string, number>()
-		for (const post of feed) {
-			// An LDOC post keeps its commentary in `content.text`, not in `content`.
-			const text =
-				post.subType === 'LDOC'
-					? parseLiveDocContent(post.content)?.text
-					: typeof post.content === 'string'
-						? post.content
-						: undefined
-			if (!text) continue
-			const matches = text.match(/#[\p{L}\p{N}_]+/gu)
-			if (!matches) continue
-			for (const match of matches) {
-				const tag = match.slice(1)
-				tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)
-			}
-		}
-		return [...tagCounts.entries()]
-			.sort((a, b) => b[1] - a[1])
-			.map(([tag]) => tag)
-			.slice(0, 20)
-	}, [feed])
-
 	// Local state for post updates (reactions, comments, etc.)
 	const [feedUpdates, setFeedUpdates] = React.useState<Record<string, Partial<ActionEvt>>>({})
 
@@ -1720,6 +1631,16 @@ export function FeedApp() {
 		}))
 	}, [])
 
+	// Star overlay keyed by engaged action id, applied like `statOverlay` to every copy:
+	// the lists, the unread list, the focused post and the snapshot. A rollback is just
+	// another call with the old value.
+	const [starOverlay, setStarOverlay] = React.useState<Record<string, boolean>>({})
+	const patchUserData = React.useCallback((actionId: string, starred: boolean) => {
+		setStarOverlay((prev) => ({ ...prev, [actionId]: starred }))
+	}, [])
+	// Bumped per successful star PATCH: the right panel's Starred block refetches on it
+	const [starSaved, bumpStarSaved] = React.useReducer((n: number) => n + 1, 0)
+
 	// Ref mirror of the feed so the WS callback can read current ids without
 	// being trapped by a stale closure.
 	const feedRef = React.useRef<ActionView[]>(feed)
@@ -1732,9 +1653,21 @@ export function FeedApp() {
 	// `narrowToCommunity` is covered by `effectiveAudience` (which derives
 	// from sourceQuery, which keys on narrowToCommunity), so listing both
 	// would double-count.
+	// The star overlay goes too: fresh server `userData` wins after a reset. (An unstarred
+	// card stays in the Starred view until then, which keeps the re-star click available.)
 	React.useEffect(() => {
 		setDeletedIds(new Set())
-	}, [effectiveAudience, tagFilter, searchQuery, sourceFilter, channel])
+		setStarOverlay({})
+	}, [
+		effectiveAudience,
+		tagFilter,
+		searchQuery,
+		sourceFilter,
+		channel,
+		starredFilter,
+		typeFilter,
+		accessFilter
+	])
 
 	React.useEffect(
 		function onLocationEffect() {
@@ -1861,7 +1794,7 @@ export function FeedApp() {
 				resizeObserver.disconnect()
 			}
 		},
-		[composeOpen, viewMode]
+		[composeOpen, viewMode, focusedId]
 	)
 
 	// Merge feed posts with local updates, filtering out deleted posts.
@@ -1878,27 +1811,24 @@ export function FeedApp() {
 			return { ...a, stat: { ...a.stat, ...o } }
 		}
 
-		return (
-			collapsePartnerships(feed)
-				// The focused post is pinned above the list; drop it here so it is not
-				// shown twice.
-				.filter((post) => !deletedIds.has(post.id) && post.id !== focusedId)
-				.map((post) => {
-					// POST overlay (attachments/subType), top-level only.
-					const update = feedUpdates[post.id]
-					const base = update ? ({ ...post, ...update } as ActionView) : post
-					// Stat overlay applied to the top-level action AND its subjectAction.
-					const withSelf = applyStatOverlay(base)
-					if (withSelf.subjectAction) {
-						const subj = applyStatOverlay(withSelf.subjectAction)
-						if (subj !== withSelf.subjectAction) {
-							return { ...withSelf, subjectAction: subj } as ActionEvt
-						}
+		return collapsePartnerships(feed)
+			.filter((post) => !deletedIds.has(post.id))
+			.map((post) => {
+				// POST overlay (attachments/subType), top-level only.
+				const update = feedUpdates[post.id]
+				const base = update ? ({ ...post, ...update } as ActionView) : post
+				// Stat overlay applied to the top-level action AND its subjectAction.
+				const withSelf = applyStatOverlay(base)
+				if (withSelf.subjectAction) {
+					const subj = applyStatOverlay(withSelf.subjectAction)
+					if (subj !== withSelf.subjectAction) {
+						return { ...withSelf, subjectAction: subj } as ActionEvt
 					}
-					return withSelf as ActionEvt
-				})
-		)
-	}, [feed, feedUpdates, statOverlay, deletedIds, focusedId])
+				}
+				return withSelf as ActionEvt
+			})
+			.map((post) => applyStarOverlay(post, starOverlay))
+	}, [feed, feedUpdates, statOverlay, starOverlay, deletedIds])
 
 	// Snapshot the feed list on unmount (layout cleanup: `scrollEl` is still attached, so its
 	// scrollTop is real). Unread/Drafts are not kept — their watermark logic wants a fresh list.
@@ -1912,8 +1842,11 @@ export function FeedApp() {
 						.map((p) => {
 							const u = feedUpdates[p.id]
 							const o = statOverlay[p.id]
-							if (!u && !o) return p
-							return { ...p, ...u, stat: { ...p.stat, ...o } } as ActionView
+							const merged =
+								!u && !o
+									? p
+									: ({ ...p, ...u, stat: { ...p.stat, ...o } } as ActionView)
+							return applyStarOverlay(merged, starOverlay)
 						}),
 					cursor: feedCursor,
 					hasMore,
@@ -1940,11 +1873,10 @@ export function FeedApp() {
 
 	// The feed is keyset-cursor paged, so there is no way to seek to an arbitrary post
 	// — paging until it appears could walk the whole feed. Fetch the permalinked post
-	// directly and pin it above the list instead, leaving the normal paging, the read
+	// directly and show it in place of the list instead, leaving the normal paging, the read
 	// watermark and the live-arrival path untouched.
 	const [focusedPost, setFocusedPost] = React.useState<ActionView | undefined>()
 	const [focusedMissing, setFocusedMissing] = React.useState(false)
-	const focusedRef = React.useRef<HTMLDivElement>(null)
 
 	React.useEffect(() => {
 		setFocusedPost(undefined)
@@ -1953,7 +1885,8 @@ export function FeedApp() {
 		let cancelled = false
 		;(async () => {
 			try {
-				const action = await ctxApi.actions.get(focusedId)
+				let action = await ctxApi.actions.get(focusedId)
+				if (homeApi) [action] = await mergeHomeUserData(homeApi, [action])
 				if (cancelled) return
 				// `ActionComp` renders POST/REPOST only; anything else would pin an
 				// empty card, so treat it as unavailable.
@@ -1972,7 +1905,7 @@ export function FeedApp() {
 		return function () {
 			cancelled = true
 		}
-	}, [focusedId, ctxApi])
+	}, [focusedId, ctxApi, homeApi])
 
 	// A permalink is a deliberate destination: suppress the one-shot Unread auto-switch
 	// so it cannot yank the reader off the linked post.
@@ -1982,9 +1915,43 @@ export function FeedApp() {
 		setParams({ tab: undefined })
 	}, [focusedId, setParams])
 
+	// The `feed/:actionId?` route keeps FeedApp mounted across open/close, so the unmount
+	// snapshot never sees it: the list's scrollTop is recorded per `location.search` while the
+	// list shows, and put back when the detail closes. `listKeyRef` is set during render, so the
+	// clamping scroll fired when the list unmounts is already ignored.
+	const listScrollRef = React.useRef<Record<string, number>>({})
+	const listKeyRef = React.useRef<string | undefined>(undefined)
+	listKeyRef.current = focusedId ? undefined : location.search
 	React.useEffect(() => {
-		if (focusedPost) focusedRef.current?.scrollIntoView({ block: 'start' })
-	}, [focusedPost])
+		if (!scrollEl) return
+		const onScroll = () => {
+			const key = listKeyRef.current
+			if (key !== undefined) listScrollRef.current[key] = scrollEl.scrollTop
+		}
+		scrollEl.addEventListener('scroll', onScroll, { passive: true })
+		return () => scrollEl.removeEventListener('scroll', onScroll)
+	}, [scrollEl])
+	React.useLayoutEffect(() => {
+		if (!scrollEl) return
+		if (focusedId) {
+			scrollEl.scrollTop = 0
+			return
+		}
+		const top = listKeyRef.current !== undefined && listScrollRef.current[listKeyRef.current]
+		if (typeof top === 'number') scrollEl.scrollTop = top
+	}, [focusedId, scrollEl])
+
+	// Back from the detail: step back to the list's history entry (react-router's `idx` in
+	// `history.state`), restoring its query. Works after Forward too. A cold permalink, or one
+	// with no list entry below it, replaces itself with the plain feed instead.
+	const listIdxRef = React.useRef<number | undefined>(undefined)
+	if (!focusedId) listIdxRef.current = window.history.state?.idx
+	const closeDetail = () => {
+		const idx = window.history.state?.idx
+		if (listIdxRef.current != null && typeof idx === 'number' && idx > listIdxRef.current) {
+			navigate(listIdxRef.current - idx)
+		} else navigate(feedPath(urlContext), { replace: true })
+	}
 
 	// Divider position: the top of the contiguous fully-read TAIL. The reader's own
 	// posts are force-read (issuer === ownIdTag short-circuit) and can sit read
@@ -2162,11 +2129,15 @@ export function FeedApp() {
 
 	function handleViewSelect(v: 'unread' | 'drafts') {
 		userTouchedViewRef.current = true
-		if (v === 'unread') {
+		if (v === 'unread' && focusedId) {
+			// `setParams` would keep the `/feed/:actionId` path: leave the post first
+			navigate(feedPath(urlContext, undefined, { tab: 'unread' }))
+		} else if (v === 'unread') {
 			// Unread is an all-source, read-state view.
 			setParams({ room: undefined, tab: 'unread', source: undefined, community: undefined })
 		} else {
-			setParams({ tab: 'drafts' })
+			if (focusedId) navigate(feedPath(urlContext, undefined, { tab: 'drafts' }))
+			else setParams({ tab: 'drafts' })
 			setComposeOpen(false)
 			setEditingDraft(undefined)
 		}
@@ -2201,295 +2172,280 @@ export function FeedApp() {
 			? { label: `#${tagFilter}`, icon: <IcTag /> }
 			: undefined
 
+	const searchInput = (
+		<SearchInput
+			autoFocus={searchOpen && !searchQuery}
+			className={isMobile ? 'flex-fill' : undefined}
+			aria-label={t('Search posts')}
+			{...searchInputProps}
+		/>
+	)
+
+	let emptyProps: { title: string; description?: string; actions?: React.ReactNode }
+	if (starredFilter) {
+		emptyProps = {
+			title: t('No starred posts yet'),
+			actions: (
+				<Button onClick={() => setParams({ starred: undefined })}>
+					{t('Turn off Starred')}
+				</Button>
+			)
+		}
+	} else if (typeFilter || accessFilter || tagFilter || searchQuery) {
+		emptyProps = {
+			title: t('No posts match these filters'),
+			actions: (
+				<Button
+					onClick={() => {
+						setSearchText('')
+						setSearchOpen(false)
+						setParams({
+							starred: undefined,
+							type: undefined,
+							access: undefined,
+							tag: undefined,
+							q: undefined
+						})
+					}}
+				>
+					{t('Clear filters')}
+				</Button>
+			)
+		}
+	} else {
+		let description: string | undefined
+		if (!room) {
+			switch (sourceFilter) {
+				case 'mine':
+					description = t("You haven't posted anything yet.")
+					break
+				case 'people':
+					description = t(
+						'No posts from people you follow yet — try following someone or switch to All.'
+					)
+					break
+				case 'communities':
+					description = t('No posts in your communities yet.')
+					break
+				default:
+					description = t('Be the first to share something with your community!')
+			}
+		}
+		emptyProps = {
+			title: room ? t('No posts in this room yet') : t('No posts yet'),
+			description,
+			actions: !!auth && (
+				<Button color="primary" icon={<IcAdd />} onClick={() => handleComposeOpen()}>
+					{t('New post')}
+				</Button>
+			)
+		}
+	}
+
 	return (
-		<Fcd.Container
-			className="g-1"
-			bar={
-				<DocBar
-					title={t('Feed')}
-					state="ready"
-					start={
-						<>
-							{contextCommunity && (
-								<ProfilePicture
-									profile={{ ...contextCommunity, type: 'community' }}
-									srcTag={contextCommunity.idTag}
-									size="sm"
-								/>
-							)}
-							<DrawerToggle nav onClick={() => setShowFilter(true)} />
-						</>
-					}
-					sub={feedSub}
-					subActions={
-						feedSub && (
+		<>
+			<Fcd.Container
+				className="g-1"
+				bar={
+					isMobile && searchExpanded ? (
+						// Mobile search takeover: ← and the input across the whole bar
+						<Toolbar aria-label={t('Search')}>
 							<Button
 								variant="ghost"
 								size="sm"
-								icon={<IcClose />}
-								aria-label={
-									channel ? t('Remove room filter') : t('Remove tag filter')
-								}
-								onClick={() =>
-									channel ? setRoom(undefined) : setParams({ tag: undefined })
-								}
+								icon={<IcBack />}
+								aria-label={t('Back')}
+								onClick={() => {
+									clearSearch()
+									setSearchOpen(false)
+								}}
+							/>
+							{searchInput}
+						</Toolbar>
+					) : (
+						<DocBar
+							title={t('Feed')}
+							state="ready"
+							start={
+								<>
+									{contextCommunity && (
+										<ProfilePicture
+											profile={{ ...contextCommunity, type: 'community' }}
+											srcTag={contextCommunity.idTag}
+											size="sm"
+										/>
+									)}
+									<DrawerToggle nav onClick={() => setShowFilter(true)} />
+								</>
+							}
+							sub={feedSub}
+							subActions={
+								feedSub && (
+									<Button
+										variant="ghost"
+										size="sm"
+										icon={<IcClose />}
+										aria-label={
+											channel
+												? t('Remove room filter')
+												: t('Remove tag filter')
+										}
+										onClick={() =>
+											channel
+												? setRoom(undefined)
+												: setParams({ tag: undefined })
+										}
+									/>
+								)
+							}
+						>
+							{searchExpanded ? (
+								searchInput
+							) : (
+								<Button
+									variant="ghost"
+									size="sm"
+									icon={<IcSearch />}
+									aria-label={t('Search')}
+									onClick={() => setSearchOpen(true)}
+								/>
+							)}
+							{!!auth && !isMobile && (
+								<NewPostButton
+									disabled={composeOpen}
+									refreshKey={`${composeOpen}:${viewMode}`}
+									onNew={() => handleComposeOpen()}
+									onEditDraft={handleEditDraft}
+									onShowAll={() => handleViewSelect('drafts')}
+								/>
+							)}
+						</DocBar>
+					)
+				}
+			>
+				<Fcd.Filter isVisible={showFilter} hide={() => setShowFilter(false)}>
+					{!!auth && (
+						<FeedSidebar
+							viewMode={viewMode}
+							isOwnContext={isOwnContext}
+							sourceFilter={sourceFilter}
+							onSourceChange={(s) => {
+								userTouchedViewRef.current = true
+								setParams({
+									room: undefined,
+									tab: undefined,
+									source: s === 'all' ? undefined : s,
+									community: undefined
+								})
+							}}
+							narrowToCommunity={narrowToCommunity}
+							onNarrowToCommunityChange={(c) => setParams({ community: c })}
+							communities={communities}
+							rooms={isOwnContext ? [] : inRooms}
+							room={room}
+							onRoomChange={setRoom}
+							contextCommunity={contextCommunity}
+						/>
+					)}
+				</Fcd.Filter>
+				<Fcd.Content
+					ref={setScrollEl}
+					width="form"
+					toolbar={
+						viewMode !== 'drafts' &&
+						!focusedId && (
+							<FeedFilterBar
+								signedIn={!!auth}
+								unread={viewMode === 'unread'}
+								hasUnread={ctxUnread > 0}
+								onUnreadToggle={() => {
+									if (viewMode !== 'unread') {
+										handleViewSelect('unread')
+										return
+									}
+									userTouchedViewRef.current = true
+									setParams({ tab: undefined })
+								}}
+								starred={starredFilter}
+								type={typeFilter}
+								access={accessFilter}
+								tag={tagFilter}
+								onChange={setParams}
 							/>
 						)
 					}
-				/>
-			}
-		>
-			<Fcd.Filter isVisible={showFilter} hide={() => setShowFilter(false)}>
-				{!!auth && (
-					<FilterBar
-						viewMode={viewMode}
-						onViewSelect={handleViewSelect}
-						ctxUnread={ctxUnread}
-						isOwnContext={isOwnContext}
-						sourceFilter={sourceFilter}
-						onSourceChange={(s) => {
-							userTouchedViewRef.current = true
-							setParams({
-								room: undefined,
-								tab: undefined,
-								source: s === 'all' ? undefined : s,
-								community: undefined
-							})
-						}}
-						narrowToCommunity={narrowToCommunity}
-						onNarrowToCommunityChange={(c) => setParams({ community: c })}
-						communities={communities}
-						searchQuery={searchQuery}
-						onSearchChange={(q) => setParams({ q })}
-						tagFilter={tagFilter}
-						onTagChange={(tag) => setParams({ tag })}
-						tags={feedTags}
-						rooms={isOwnContext ? [] : inRooms}
-						room={room}
-						onRoomChange={setRoom}
-					/>
-				)}
-			</Fcd.Filter>
-			<Fcd.Content ref={setScrollEl} width="reading">
-				{channel && viewMode === 'feed' && !focusedId && mutedRooms.has(channel) && (
-					<Alert color="info" compact className="mx-2">
-						<HBox gap={1} wrap align="center">
-							<Text className="flex-fill">
-								{t(
-									"You muted this room. Its posts don't show in your unfiltered feed."
-								)}
-							</Text>
-							<Button
-								size="sm"
-								variant="ghost"
-								onClick={() => {
-									unmuteRoom(channel).catch((err) => {
-										console.error('Failed to unmute room:', err)
-										toast.error(friendlyError(t, err))
-									})
-								}}
-							>
-								{t('Unmute')}
-							</Button>
-						</HBox>
-					</Alert>
-				)}
-				{!!auth && !composeOpen && <ComposeTrigger onOpen={handleComposeOpen} />}
-				{!!auth && (
-					<ComposePanel
-						open={composeOpen}
-						onClose={handleComposeClose}
-						onSubmit={onSubmit}
-						idTag={contextIdTag !== auth?.idTag ? contextIdTag : undefined}
-						initialMedia={composeMedia}
-						initialDoc={composeDoc}
-						draft={editingDraft}
-						quotedAction={quoteAction}
-						target={quoteTarget}
-						ownRepostIds={quoteAction?.stat?.ownRepostIds}
-						audiencePicker
-					/>
-				)}
-				{!composeOpen && viewMode === 'unread' && (
-					<VBox ref={widthRef} gap={2}>
-						{isUnreadLoading && unreadPosts.length === 0 ? (
-							<VBox gap={2} padding={2}>
-								<SkeletonCard showAvatar lines={3} />
-								<SkeletonCard showAvatar showImage lines={2} />
-							</VBox>
-						) : unreadError && unreadPosts.length === 0 ? (
-							<LoadError
-								error={unreadError}
-								onRetry={resetUnread}
-								title={t("Couldn't load posts")}
-							/>
-						) : unreadPosts.length === 0 && !unreadHasMore ? (
-							<EmptyState
-								className="auto-bg"
-								size="lg"
-								icon={<IcAll />}
-								title={t("You're all caught up.")}
-								description={t('No new posts since your last visit.')}
-							/>
-						) : (
-							<>
-								{collapsePartnerships(unreadPosts).map((post) => (
-									<VBox
-										key={post.id}
-										ref={registerReadTracker}
-										data-read-ts={feedReadTs(post)}
-									>
-										<ActionComp
-											action={post}
-											onPatchStat={patchStat}
-											onDelete={onDelete}
-											hideAudience={
-												!isOwnContext ? contextIdTag : narrowToCommunity
-											}
-											width={width}
-											onQuote={handleQuote}
-											onRoomClick={handleRoomClick}
-										/>
-									</VBox>
-								))}
-								<LoadMoreTrigger
-									ref={unreadSentinelRef}
-									isLoading={isUnreadLoadingMore}
-									hasMore={unreadHasMore}
-									error={unreadError}
-									onRetry={loadMoreUnread}
-									loadingLabel={t('Loading more posts...')}
-									retryLabel={t('Retry')}
-									errorPrefix={t('Failed to load:')}
-								/>
-								{!unreadHasMore && (
-									<HBox justify="center" padding={2}>
-										<Button color="primary" onClick={markAllRead}>
-											{t('Mark all as read')}
-										</Button>
-									</HBox>
-								)}
-							</>
-						)}
-					</VBox>
-				)}
-				{!composeOpen && viewMode === 'drafts' && (
-					<DraftsPanel onEdit={handleEditDraft} onPublished={handleDraftPublished} />
-				)}
-				{!composeOpen && !!focusedId && (focusedPost || focusedMissing) && (
-					<Panel
-						ref={focusedRef}
-						color="primary"
-						variant="soft"
-						padding={2}
-						className="mb-2"
-					>
-						<VBox gap={1}>
-							<HBox align="center" justify="between" gap={2}>
-								<Text size="sm" emphasis="muted">
-									{t('Linked post')}
+				>
+					{channel && viewMode === 'feed' && !focusedId && mutedRooms.has(channel) && (
+						<Alert color="info" compact className="mx-2">
+							<HBox gap={1} wrap align="center">
+								<Text className="flex-fill">
+									{t(
+										"You muted this room. Its posts don't show in your unfiltered feed."
+									)}
 								</Text>
 								<Button
-									variant="link"
-									onClick={() =>
-										navigate(feedPath(urlContext), {
-											replace: true
+									size="sm"
+									variant="ghost"
+									onClick={() => {
+										unmuteRoom(channel).catch((err) => {
+											console.error('Failed to unmute room:', err)
+											toast.error(friendlyError(t, err))
 										})
-									}
+									}}
 								>
-									{t('Back to feed')}
+									{t('Unmute')}
 								</Button>
 							</HBox>
-							{focusedPost ? (
-								<ActionComp
-									action={focusedPost}
-									onPatchStat={patchStat}
-									onDelete={onDelete}
-									hideAudience={!isOwnContext ? contextIdTag : narrowToCommunity}
-									width={width}
-									onQuote={handleQuote}
-									onRoomClick={handleRoomClick}
+						</Alert>
+					)}
+					{!!auth && (
+						<ComposePanel
+							open={composeOpen}
+							onClose={handleComposeClose}
+							onSubmit={onSubmit}
+							idTag={contextIdTag !== auth?.idTag ? contextIdTag : undefined}
+							initialMedia={composeMedia}
+							initialDoc={composeDoc}
+							draft={editingDraft}
+							quotedAction={quoteAction}
+							target={quoteTarget}
+							ownRepostIds={quoteAction?.stat?.ownRepostIds}
+							audiencePicker
+						/>
+					)}
+					{!composeOpen && !focusedId && viewMode === 'unread' && (
+						<VBox ref={widthRef} gap={2}>
+							{isUnreadLoading && unreadPosts.length === 0 ? (
+								<VBox gap={2} padding={2}>
+									<SkeletonCard showAvatar lines={3} />
+									<SkeletonCard showAvatar showImage lines={2} />
+								</VBox>
+							) : unreadError && unreadPosts.length === 0 ? (
+								<LoadError
+									error={unreadError}
+									onRetry={resetUnread}
+									title={t("Couldn't load posts")}
+								/>
+							) : unreadPosts.length === 0 && !unreadHasMore ? (
+								<EmptyState
+									className="auto-bg"
+									size="lg"
+									icon={<IcAll />}
+									title={t("You're all caught up.")}
+									description={t('No new posts since your last visit.')}
 								/>
 							) : (
-								<EmptyState title={t('That post is no longer available')} />
-							)}
-						</VBox>
-					</Panel>
-				)}
-				{!composeOpen && viewMode === 'feed' && isOffline && (
-					<Alert color="neutral" compact icon={<IcOffline />} className="my-2">
-						{t('Showing cached data — you appear to be offline')}
-					</Alert>
-				)}
-				{!composeOpen && viewMode === 'feed' && newPostsCount > 0 && (
-					<NewPostsBanner count={newPostsCount} onClick={showNewPosts} className="my-2" />
-				)}
-				{!composeOpen && viewMode === 'feed' && (
-					<VBox ref={widthRef} gap={2}>
-						{isLoading && feed.length === 0 ? (
-							<VBox gap={2} padding={2}>
-								<SkeletonCard showAvatar showImage lines={2} />
-								<SkeletonCard showAvatar lines={3} />
-								<SkeletonCard showAvatar showImage lines={2} />
-							</VBox>
-						) : error && mergedFeed.length === 0 ? (
-							<LoadError
-								error={error}
-								onRetry={reset}
-								title={t("Couldn't load posts")}
-							/>
-						) : mergedFeed.length === 0 ? (
-							<EmptyState
-								className="auto-bg"
-								size="lg"
-								icon={<IcAll />}
-								title={t('No posts yet')}
-								description={
-									sourceFilter === 'mine'
-										? t("You haven't posted anything yet.")
-										: sourceFilter === 'direct'
-											? t('No direct messages yet.')
-											: sourceFilter === 'people'
-												? t(
-														'No posts from people you follow yet — try following someone or switch to All.'
-													)
-												: sourceFilter === 'communities'
-													? t('No posts in your communities yet.')
-													: sourceFilter === 'public'
-														? t('No public posts to show.')
-														: t(
-																'Be the first to share something with your community!'
-															)
-								}
-							/>
-						) : (
-							<>
-								{/* Guest-hidden by construction: with no tracked viewer both
-								    dividerIndex and hasUnreadLoaded collapse to falsy, so the
-								    pill needs no separate gate. */}
-								{(dividerIndex > 0 || hasUnreadLoaded) && (
-									<HBox justify="center" className="pb-1">
-										<Button
-											variant="link"
-											color="primary"
-											onClick={markAllRead}
-										>
-											{t('Caught up')} ✓
-										</Button>
-									</HBox>
-								)}
-								{mergedFeed.map((action, i) => (
-									<React.Fragment key={action.id}>
-										{/* Suppress the divider at index 0 (nothing unread above
-										    it) and at -1 (no in-list boundary: all read or all
-										    unread); only render it as a real mid-list boundary. */}
-										{i === dividerIndex && i > 0 && <ReadDivider />}
+								<>
+									{collapsePartnerships(unreadPosts).map((post) => (
 										<VBox
-											ref={registerFeedTracker}
-											data-read-ts={feedReadTs(action)}
+											key={post.id}
+											ref={registerReadTracker}
+											data-read-ts={feedReadTs(post)}
 										>
 											<ActionComp
-												action={action}
+												action={applyStarOverlay(post, starOverlay)}
+												onPatchUserData={patchUserData}
+												onStarSaved={bumpStarSaved}
 												onPatchStat={patchStat}
 												onDelete={onDelete}
 												hideAudience={
@@ -2500,24 +2456,190 @@ export function FeedApp() {
 												onRoomClick={handleRoomClick}
 											/>
 										</VBox>
-									</React.Fragment>
-								))}
-								<LoadMoreTrigger
-									ref={sentinelRef}
-									isLoading={isLoadingMore}
-									hasMore={hasMore}
-									error={error}
-									onRetry={loadMore}
-									loadingLabel={t('Loading more posts...')}
-									retryLabel={t('Retry')}
-									errorPrefix={t('Failed to load:')}
+									))}
+									<LoadMoreTrigger
+										ref={unreadSentinelRef}
+										isLoading={isUnreadLoadingMore}
+										hasMore={unreadHasMore}
+										error={unreadError}
+										onRetry={loadMoreUnread}
+										loadingLabel={t('Loading more posts...')}
+										retryLabel={t('Retry')}
+										errorPrefix={t('Failed to load:')}
+									/>
+									{!unreadHasMore && (
+										<HBox justify="center" padding={2}>
+											<Button color="primary" onClick={markAllRead}>
+												{t('Mark all as read')}
+											</Button>
+										</HBox>
+									)}
+								</>
+							)}
+						</VBox>
+					)}
+					{!composeOpen && !focusedId && viewMode === 'drafts' && (
+						<DraftsPanel onEdit={handleEditDraft} onPublished={handleDraftPublished} />
+					)}
+					{!!focusedId && !composeOpen && (
+						<VBox ref={widthRef} gap={2}>
+							<HBox align="center" gap={2}>
+								<Button
+									variant="ghost"
+									size="sm"
+									icon={<IcBack />}
+									aria-label={t('Back')}
+									onClick={closeDetail}
 								/>
-							</>
-						)}
-					</VBox>
-				)}
-			</Fcd.Content>
-		</Fcd.Container>
+								{focusedPost && (
+									<Heading
+										level={2}
+										size="lg"
+										className="flex-fill w-min-0 text-truncate"
+									>
+										{focusedPost.issuer.name || focusedPost.issuer.idTag}
+									</Heading>
+								)}
+							</HBox>
+							{focusedPost ? (
+								<ActionComp
+									key={focusedPost.id}
+									action={applyStarOverlay(focusedPost, starOverlay)}
+									onPatchUserData={patchUserData}
+									onStarSaved={bumpStarSaved}
+									onPatchStat={patchStat}
+									onDelete={onDelete}
+									hideAudience={!isOwnContext ? contextIdTag : narrowToCommunity}
+									width={width}
+									onQuote={handleQuote}
+									onRoomClick={handleRoomClick}
+									defaultCommentsOpen
+								/>
+							) : focusedMissing ? (
+								<EmptyState title={t('That post is no longer available')} />
+							) : (
+								<SkeletonCard showAvatar lines={3} />
+							)}
+						</VBox>
+					)}
+					{!composeOpen && !focusedId && viewMode === 'feed' && isOffline && (
+						<Alert color="neutral" compact icon={<IcOffline />} className="my-2">
+							{t('Showing cached data — you appear to be offline')}
+						</Alert>
+					)}
+					{!composeOpen && !focusedId && viewMode === 'feed' && newPostsCount > 0 && (
+						<NewPostsBanner
+							count={newPostsCount}
+							onClick={showNewPosts}
+							className="my-2"
+						/>
+					)}
+					{!composeOpen && !focusedId && viewMode === 'feed' && (
+						<VBox ref={widthRef} gap={2}>
+							{isLoading && feed.length === 0 ? (
+								<VBox gap={2} padding={2}>
+									<SkeletonCard showAvatar showImage lines={2} />
+									<SkeletonCard showAvatar lines={3} />
+									<SkeletonCard showAvatar showImage lines={2} />
+								</VBox>
+							) : error && mergedFeed.length === 0 ? (
+								<LoadError
+									error={error}
+									onRetry={reset}
+									title={t("Couldn't load posts")}
+								/>
+							) : mergedFeed.length === 0 ? (
+								<EmptyState
+									className="auto-bg"
+									size="lg"
+									icon={<IcAll />}
+									{...emptyProps}
+								/>
+							) : (
+								<>
+									{/* Guest-hidden by construction: with no tracked viewer both
+								    dividerIndex and hasUnreadLoaded collapse to falsy, so the
+								    pill needs no separate gate. */}
+									{(dividerIndex > 0 || hasUnreadLoaded) && (
+										<HBox justify="center" className="pb-1">
+											<Button
+												variant="link"
+												color="primary"
+												onClick={markAllRead}
+											>
+												{t('Caught up')} ✓
+											</Button>
+										</HBox>
+									)}
+									{mergedFeed.map((action, i) => (
+										<React.Fragment key={action.id}>
+											{/* Suppress the divider at index 0 (nothing unread above
+										    it) and at -1 (no in-list boundary: all read or all
+										    unread); only render it as a real mid-list boundary. */}
+											{i === dividerIndex && i > 0 && <ReadDivider />}
+											<VBox
+												ref={registerFeedTracker}
+												data-read-ts={feedReadTs(action)}
+											>
+												<ActionComp
+													action={action}
+													onPatchUserData={patchUserData}
+													onStarSaved={bumpStarSaved}
+													compact={feedViewMode === 'compact'}
+													onPatchStat={patchStat}
+													onDelete={onDelete}
+													hideAudience={
+														!isOwnContext
+															? contextIdTag
+															: narrowToCommunity
+													}
+													width={width}
+													onQuote={handleQuote}
+													onRoomClick={handleRoomClick}
+												/>
+											</VBox>
+										</React.Fragment>
+									))}
+									<LoadMoreTrigger
+										ref={sentinelRef}
+										isLoading={isLoadingMore}
+										hasMore={hasMore}
+										error={error}
+										onRetry={loadMore}
+										loadingLabel={t('Loading more posts...')}
+										retryLabel={t('Retry')}
+										errorPrefix={t('Failed to load:')}
+									/>
+								</>
+							)}
+						</VBox>
+					)}
+				</Fcd.Content>
+				<Fcd.Details isVisible={isXl && !!auth} hide={() => {}}>
+					{isXl && !!auth && (
+						<FeedInfoPanel
+							community={audience}
+							starRefreshKey={starSaved}
+							onSeeAllStarred={() =>
+								// From the inline detail, leave the post for the starred list
+								focusedId
+									? navigate(feedPath(urlContext, undefined, { starred: '1' }))
+									: setParams({ starred: '1', tab: undefined })
+							}
+						/>
+					)}
+				</Fcd.Details>
+			</Fcd.Container>
+			{!!auth && isMobile && !composeOpen && !focusedId && (
+				<NewPostButton
+					fab
+					refreshKey={`${composeOpen}:${viewMode}`}
+					onNew={() => handleComposeOpen()}
+					onEditDraft={handleEditDraft}
+					onShowAll={() => handleViewSelect('drafts')}
+				/>
+			)}
+		</>
 	)
 }
 

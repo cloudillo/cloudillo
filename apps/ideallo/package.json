@@ -1,6 +1,6 @@
 {
 	"name": "@cloudillo/ideallo-app",
-	"version": "0.8.22",
+	"version": "0.8.23",
 	"private": true,
 	"description": "Ideallo collaborative whiteboard",
 	"type": "module",

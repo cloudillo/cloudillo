@@ -1,6 +1,6 @@
 {
 	"name": "@cloudillo/viewillo-app",
-	"version": "0.8.22",
+	"version": "0.8.23",
 	"private": true,
 	"description": "Viewillo read-only file viewer (markdown, docx, xlsx)",
 	"type": "module",

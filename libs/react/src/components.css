@@ -3124,6 +3124,7 @@ body.dark .c-id-color {
 	padding: 0.1em 0.35em;
 	border-radius: var(--radius-sm);
 	background: var(--col-container-low);
+	color: var(--col-on-container-low);
 	font-size: 0.9em;
 }
 .c-code-block {
@@ -3135,6 +3136,7 @@ body.dark .c-id-color {
 	overflow-x: auto;
 	border-radius: var(--radius-md);
 	background: var(--col-container-low);
+	color: var(--col-on-container-low);
 	font-size: 0.875rem;
 }
 .c-code-block > .c-code-block-copy {

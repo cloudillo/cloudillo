@@ -18,7 +18,7 @@ export interface ComboboxProps<T> {
 	/** Accessible name when the Combobox is not inside a `Field`; defaults to `placeholder` */
 	'aria-label'?: string
 	autoFocus?: boolean
-	/** Async option source, called debounced (500ms) with the typed query */
+	/** Async option source, called debounced (500ms) with the typed query (see `fetchOnOpen`) */
 	getData: (q: string) => Promise<T[] | undefined>
 	/** Option title */
 	renderItem: (item: T) => React.ReactNode
@@ -38,6 +38,8 @@ export interface ComboboxProps<T> {
 	loading?: boolean
 	/** Keep the list open after a pick, for adding several items in a row */
 	multiple?: boolean
+	/** Call `getData('')` at once when opened empty */
+	fetchOnOpen?: boolean
 }
 
 export function Combobox<T>({
@@ -57,14 +59,15 @@ export function Combobox<T>({
 	shortcut,
 	emptyText,
 	loading,
-	multiple
+	multiple,
+	fetchOnOpen
 }: ComboboxProps<T>) {
 	const field = React.useContext(FieldContext)
 	const [anchorEl, setAnchorEl] = React.useState<HTMLInputElement | null>(null)
 	const [surfaceEl, setSurfaceEl] = React.useState<HTMLDivElement | null>(null)
 	const [items, setItems] = React.useState<T[]>([])
 	const [fetching, setFetching] = React.useState(false)
-	const { style, attributes } = useAnchoredPosition(anchorEl, surfaceEl)
+	const { style, attributes, update } = useAnchoredPosition(anchorEl, surfaceEl)
 	const label = field ? undefined : (ariaLabel ?? placeholder)
 	const control = useFieldControl<HTMLInputElement>(
 		{ 'aria-label': label },
@@ -83,7 +86,10 @@ export function Combobox<T>({
 			// clearing the timer here: that would leave the previous invocation parked
 			// forever on a promise only its own timer could resolve.
 			const gen = ++genRef.current
-			await new Promise((resolve) => (timerRef.current = setTimeout(resolve, 500)))
+			// With `fetchOnOpen`, an empty query (opened empty, cleared after a pick) fetches at once
+			if (inputValue || !fetchOnOpen) {
+				await new Promise((resolve) => (timerRef.current = setTimeout(resolve, 500)))
+			}
 			if (gen !== genRef.current) return
 			setFetching(true)
 			try {
@@ -133,9 +139,15 @@ export function Combobox<T>({
 		inputId: field?.id,
 		labelId: field?.labelId,
 		onInputValueChange: (arg) => debouncedOnInputValueChange(arg),
+		onIsOpenChange: ({ isOpen, inputValue }) => {
+			if (fetchOnOpen && isOpen && !inputValue)
+				debouncedOnInputValueChange({ inputValue: '' })
+		},
 		onSelectedItemChange: ({ selectedItem }) => {
 			if (selectedItem) onSelect?.(selectedItem)
 			s.setInputValue('')
+			// An already empty input fires no change, so refetch to drop the pick from the list
+			if (fetchOnOpen) debouncedOnInputValueChange({ inputValue: '' })
 		},
 		stateReducer: (_state, { type, changes }) => {
 			if (
@@ -162,6 +174,22 @@ export function Combobox<T>({
 			// already in that state
 		}
 	}, [surfaceEl, visible])
+
+	// The surface stays mounted while closed, and popper only re-measures on scroll/resize:
+	// re-place it on open and whenever the input moved (image loaded, chips wrapped)
+	const lastRect = React.useRef('')
+	React.useLayoutEffect(() => {
+		if (!visible || !anchorEl) {
+			lastRect.current = ''
+			return
+		}
+		const r = anchorEl.getBoundingClientRect()
+		const key = `${r.left},${r.top},${r.width}`
+		if (key !== lastRect.current) {
+			lastRect.current = key
+			update?.()
+		}
+	})
 
 	const inputProps = s.getInputProps({ ref: control.ref, 'aria-label': label })
 	const menuProps = s.getMenuProps({ 'aria-label': label })

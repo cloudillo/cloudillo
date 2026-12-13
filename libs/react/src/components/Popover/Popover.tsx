@@ -44,7 +44,7 @@ export function useAnchoredPosition(
 	floating: HTMLElement | null,
 	{ placement = 'bottom-start', offset = 4 }: AnchoredPositionOptions = {}
 ) {
-	const { styles, attributes } = usePopper(anchor, floating, {
+	const { styles, attributes, update } = usePopper(anchor, floating, {
 		placement,
 		strategy: 'fixed',
 		modifiers: [
@@ -57,7 +57,11 @@ export function useAnchoredPosition(
 			{ name: 'computeStyles', options: { gpuAcceleration: false } }
 		]
 	})
-	return { style: styles.popper, attributes: attributes.popper }
+	return {
+		style: styles.popper,
+		attributes: attributes.popper,
+		update: update as (() => unknown) | null
+	}
 }
 
 /**

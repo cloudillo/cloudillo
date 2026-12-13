@@ -5,6 +5,7 @@ packages:
     - "apps/*"
     - "local/*"
 overrides:
+    "@symbion/opalui": 0.16.3
     react: 19.3.1
     react-dom: 19.3.1
     yjs: 13.6.33
@@ -19,5 +20,5 @@ allowBuilds:
     esbuild: false
     unrs-resolver: false
 minimumReleaseAgeExclude:
-    - "@symbion/opalui@0.16.2"
+    - "@symbion/opalui@0.16.3"
     - react-svg-canvas@0.2.0

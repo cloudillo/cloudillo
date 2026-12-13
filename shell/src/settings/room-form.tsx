@@ -15,7 +15,7 @@ import {
 	useToast,
 	VBox
 } from '@cloudillo/react'
-import { type CommunityRole, type Profile, ROLE_LEVELS, roleLevel } from '@cloudillo/types'
+import type { CommunityRole } from '@cloudillo/types'
 import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -77,34 +77,37 @@ function reachText(t: TFunction, minRole: string, count: number): string {
 }
 
 /**
- * A person tenant's followers and connections with the role they hold there — what the
- * "N people are …s or above" line counts. Undefined in a community context or while loading.
+ * How many of a person tenant's followers and connections hold `minRole` or above — the
+ * "N people are …s or above" line. Undefined in a community context, with no floor, or while
+ * loading.
  */
-function usePersonAudience(client: ApiClient): Profile[] | undefined {
+function useReachCount(client: ApiClient, minRole: string): number | undefined {
 	const community = useActiveCommunity()?.idTag
-	const [people, setPeople] = React.useState<Profile[]>()
+	const [count, setCount] = React.useState<number>()
 
 	React.useEffect(
-		function loadAudience() {
-			if (community) return
+		function loadReachCount() {
+			setCount(undefined)
+			if (community || !minRole || minRole === 'public') return
 			let cancelled = false
 			client.profiles
-				.list({ type: 'person' })
-				.then((ps) => {
-					if (!cancelled)
-						setPeople(
-							(ps as Profile[]).filter((p) => p.connected === true || p.follower)
-						)
+				.listWithMeta({
+					type: 'person',
+					role: minRole as Exclude<CommunityRole, 'public'>,
+					limit: 1
+				})
+				.then(({ meta }) => {
+					if (!cancelled) setCount(meta.total)
 				})
 				.catch((err) => console.error('Failed to load connections', err))
 			return () => {
 				cancelled = true
 			}
 		},
-		[client, community]
+		[client, community, minRole]
 	)
 
-	return community ? undefined : people
+	return count
 }
 
 /** One-line summary of who can enter a room and who can see it exists. */
@@ -141,15 +144,7 @@ export function RoomForm({ client, room, onSaved, onCancel }: RoomFormProps) {
 		room ? (room.visibility ?? 'direct') : 'public'
 	)
 	const [saving, setSaving] = React.useState(false)
-	const audience = usePersonAudience(client)
-	const reachCount =
-		audience && minRole
-			? audience.filter(
-					(p) =>
-						roleLevel(p.roles, ROLE_LEVELS.follower) >=
-						ROLE_LEVELS[minRole as CommunityRole]
-				).length
-			: undefined
+	const reachCount = useReachCount(client, minRole)
 
 	const effectiveName = nameTouched ? name : slugify(title)
 	const nameValid = ROOM_NAME_RE.test(effectiveName)

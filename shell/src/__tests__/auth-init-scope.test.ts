@@ -39,6 +39,9 @@ function createBus(pending: Map<string, PendingRegistration>) {
 		token: 'minted-token',
 		tokenLifetime: 300
 	}))
+	const sendTokenUpdate = jest.fn()
+	// Registered connections, by window
+	const apps = new Map<unknown, Record<string, unknown>>()
 	let handler: ((msg: unknown, source: unknown) => Promise<void>) | undefined
 
 	const bus = {
@@ -46,7 +49,7 @@ function createBus(pending: Map<string, PendingRegistration>) {
 			if (type === 'auth:init.req') handler = fn
 		},
 		getAppTracker: () => ({
-			getApp: () => undefined,
+			getApp: (win: unknown) => apps.get(win),
 			getPendingRegistration: (resId: string) => pending.get(resId),
 			consumePendingRegistration: (resId: string) => {
 				const entry = pending.get(resId)
@@ -55,7 +58,9 @@ function createBus(pending: Map<string, PendingRegistration>) {
 			},
 			registerApp: (info: Record<string, unknown>) => {
 				registered.push(info)
-				return { ...info, initialized: false }
+				const conn = { ...info, initialized: false }
+				apps.set(info.window, conn)
+				return conn
 			},
 			markInitialized: () => {}
 		}),
@@ -63,6 +68,7 @@ function createBus(pending: Map<string, PendingRegistration>) {
 		getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)' }),
 		getLanguage: () => 'en',
 		getAccessToken,
+		sendTokenUpdate,
 		sendResponse: (
 			_win: unknown,
 			type: string,
@@ -82,6 +88,7 @@ function createBus(pending: Map<string, PendingRegistration>) {
 		responses,
 		registered,
 		getAccessToken,
+		sendTokenUpdate,
 		async init(resId: string, appName = 'quillo') {
 			await handler?.({ id: 1, payload: { appName, resId } }, {} as Window)
 		}
@@ -162,6 +169,54 @@ describe('auth:init.req', () => {
 		await bus.init('@user.example.com:file-a')
 		expect(bus.responses[1]).toMatchObject({ ok: false, error: 'App not registered' })
 		expect(bus.getAccessToken).toHaveBeenCalledTimes(1)
+	})
+
+	it('still answers, without a token, when the mint hangs', async () => {
+		jest.useFakeTimers()
+		try {
+			const pending = new Map<string, PendingRegistration>([
+				['@user.example.com:file-a', { access: 'write' }]
+			])
+			const bus = createBus(pending)
+			bus.getAccessToken.mockImplementation(() => new Promise(() => {}))
+
+			const done = bus.init('@user.example.com:file-a')
+			await jest.advanceTimersByTimeAsync(8000)
+			await done
+
+			expect(bus.responses).toHaveLength(1)
+			expect(bus.responses[0]).toMatchObject({ type: 'auth:init.res', ok: true })
+			expect(bus.responses[0].data?.token).toBeUndefined()
+		} finally {
+			jest.useRealTimers()
+		}
+	})
+
+	it('pushes a late mint after the timeout', async () => {
+		jest.useFakeTimers()
+		try {
+			const pending = new Map<string, PendingRegistration>([
+				['@user.example.com:file-a', { access: 'write' }]
+			])
+			const bus = createBus(pending)
+			bus.getAccessToken.mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						setTimeout(() => resolve({ token: 'late-token', tokenLifetime: 300 }), 9000)
+					})
+			)
+
+			const done = bus.init('@user.example.com:file-a')
+			await jest.advanceTimersByTimeAsync(8000)
+			await done
+			expect(bus.responses[0].data?.token).toBeUndefined()
+			expect(bus.sendTokenUpdate).not.toHaveBeenCalled()
+
+			await jest.advanceTimersByTimeAsync(1000)
+			expect(bus.sendTokenUpdate).toHaveBeenCalledWith(expect.anything(), 'late-token', 300)
+		} finally {
+			jest.useRealTimers()
+		}
 	})
 })
 

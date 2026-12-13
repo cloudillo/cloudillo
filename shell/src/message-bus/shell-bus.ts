@@ -331,6 +331,11 @@ export class ShellMessageBus extends MessageBusBase {
 		// Validate message (returns undefined for non-cloudillo or invalid messages)
 		const result = validateMessage(event.data, 'app>shell')
 		if (!result) {
+			// The app only sees a timeout for a dropped init (e.g. a stale bundle on an
+			// older protocol), so say so here
+			if ((event.data as { type?: unknown } | null)?.type === 'auth:init.req') {
+				this.logWarn('Invalid auth:init.req from app, dropped:', event.data)
+			}
 			this.answerUnknownRequest(event)
 			return
 		}

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { AppManifest, IndexRules } from '@cloudillo/core'
+import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
 
@@ -47,6 +47,28 @@ const SEARCH_INDEX_RULES: IndexRules = {
 	]
 }
 
+/** App icon glyph, on a 48 box */
+const GLYPH: VisualShape[] = [
+	{ el: 'rect', cls: 'gf', x: 7, y: 8, width: 34, height: 25, rx: 3 },
+	{ el: 'path', cls: 'gs', d: 'M24 33v4M17 42l7-5 7 5' },
+	{ el: 'rect', cls: 'gt', x: 14, y: 22, width: 5, height: 6, rx: 1 },
+	{ el: 'rect', cls: 'gt', x: 21.5, y: 17, width: 5, height: 11, rx: 1 },
+	{ el: 'rect', cls: 'go', x: 29, y: 13, width: 5, height: 15, rx: 1 }
+]
+
+/** File placeholder sketch, on a 120×90 box */
+const PLACEHOLDER: FilePlaceholderSpec = {
+	shapes: [
+		{ el: 'rect', cls: 'fp-paper', x: 18, y: 21, width: 84, height: 48, rx: 3 },
+		{ el: 'rect', cls: 'fp-ink', x: 26, y: 28, width: 36, height: 4, rx: 2 },
+		{ el: 'rect', cls: 'fp-ink', x: 34, y: 52, width: 9, height: 10, rx: 1 },
+		{ el: 'rect', cls: 'fp-ink', x: 48, y: 47, width: 9, height: 15, rx: 1 },
+		{ el: 'rect', cls: 'fp-ink', x: 62, y: 42, width: 9, height: 20, rx: 1 },
+		{ el: 'rect', cls: 'fp-ink', x: 76, y: 36, width: 9, height: 26, rx: 1 },
+		{ el: 'path', cls: 'fp-line', d: 'M28 62h64' }
+	]
+}
+
 export const manifest: AppManifest = {
 	id: 'prezillo',
 	name: 'Prezillo',
@@ -54,12 +76,14 @@ export const manifest: AppManifest = {
 	kind: 'bundled',
 	url: '/apps/prezillo/index.html',
 	icon: 'presentation',
+	glyph: GLYPH,
 	description: 'Collaborative presentations',
 	// "Present on…" starts a Presentation API session
 	presentation: true,
 	contentTypes: [
 		{
 			mimeType: 'cloudillo/prezillo',
+			placeholder: PLACEHOLDER,
 			actions: ['view', 'edit', 'create'],
 			priority: 'primary',
 			importFrom: [

@@ -16,11 +16,12 @@
  * the `cloudillo/<id>` convention — are checkable at all.
  */
 
+import { getAppVisuals } from '@cloudillo/core'
 import type { AppManifest, ContentTypeHandler } from '@cloudillo/types'
 import { encodeFormatVersion, tAppManifest } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
 
-import { bundledManifests } from '../bundled-manifests.js'
+import { bundledManifests, visualOnlyManifests } from '../bundled-manifests.js'
 import { isEmbeddable } from '../manifest-registry.js'
 import { shellManifests } from '../shell-manifests.js'
 
@@ -53,6 +54,20 @@ describe.each(manifests.map((m) => [m.id, m] as const))('%s', (_id, manifest) =>
 			expect(own).toEqual(own.map(() => `cloudillo/${manifest.id}`))
 		})
 	}
+})
+
+test('every app owning a cloudillo/ type has a glyph', () => {
+	// Its files' type icon is the app glyph; without one they fall back to the generic glyph
+	const missing = [...manifests, ...visualOnlyManifests]
+		.filter((m) => m.contentTypes?.some((ct) => ct.mimeType.startsWith('cloudillo/')))
+		.filter((m) => !m.glyph)
+		.map((m) => m.id)
+	expect(missing).toEqual([])
+})
+
+test('visual-only apps still own their file types', () => {
+	expect(getAppVisuals().types['cloudillo/taskillo']?.app).toBe('taskillo')
+	expect(getAppVisuals().types['cloudillo/formillo']?.app).toBe('formillo')
 })
 
 test('every app id is unique', () => {

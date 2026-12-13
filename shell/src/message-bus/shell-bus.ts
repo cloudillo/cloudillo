@@ -11,6 +11,7 @@
 import {
 	type ApiClient,
 	BUS_UNKNOWN_ERROR,
+	getAppVisuals,
 	MESSAGE_REGISTRY,
 	MessageBusBase,
 	type MessageBusConfig,
@@ -580,6 +581,7 @@ export class ShellMessageBus extends MessageBusBase {
 			roles: data.roles,
 			theme: 'glass',
 			...themeFields(this.getThemeState()),
+			appVisuals: getAppVisuals(),
 			language: this.getLanguage(),
 			token: data.token,
 			access: data.access || 'write',

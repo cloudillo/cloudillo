@@ -10,7 +10,13 @@
  * - auth:token.read.req - App requests a read-only token for its own document
  */
 
-import type { AuthInitReq, AuthTokenReadReq, AuthTokenRefreshReq, EmbedMode } from '@cloudillo/core'
+import {
+	type AuthInitReq,
+	type AuthTokenReadReq,
+	type AuthTokenRefreshReq,
+	type EmbedMode,
+	getAppVisuals
+} from '@cloudillo/core'
 import { getJwtTimes, jwtRemainingSeconds, renewalDelayMs } from '@cloudillo/core/jwt'
 
 import { type ShellMessageBus, themeFields } from '../shell-bus.js'
@@ -94,6 +100,7 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 				roles: authState?.roles,
 				theme: 'glass',
 				...themeFields(themeState),
+				appVisuals: getAppVisuals(),
 				language: bus.getLanguage(),
 				token: pending.token,
 				access: pending.access || 'read',
@@ -248,6 +255,7 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 				roles: authState?.roles,
 				theme: 'glass',
 				...themeFields(themeState),
+				appVisuals: getAppVisuals(),
 				language: bus.getLanguage(),
 				token,
 				access: connection?.access || 'write',

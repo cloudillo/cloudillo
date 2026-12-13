@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { AppManifest, IndexRules } from '@cloudillo/core'
+import {
+	type AppManifest,
+	type IndexRules,
+	TEXT_PLACEHOLDER,
+	type VisualShape
+} from '@cloudillo/core'
 
 import pkg from '../package.json'
 
@@ -31,6 +36,14 @@ const SEARCH_INDEX_RULES: IndexRules = {
 	parts: [{ kind: 'doc', title: ['h'], body: ['t'] }]
 }
 
+/** App icon glyph, on a 48 box */
+const GLYPH: VisualShape[] = [
+	{ el: 'path', cls: 'gf', edge: 'fg', d: 'M12 7h16l10 10v24H12z' },
+	{ el: 'path', cls: 'gd', d: 'M28 7v10h10z' },
+	{ el: 'path', cls: 'gtl', d: 'M18 24h13M18 30h13M18 36h6' },
+	{ el: 'circle', cls: 'go', cx: 29, cy: 36, r: 3 }
+]
+
 export const manifest: AppManifest = {
 	id: 'quillo',
 	name: 'Quillo',
@@ -38,10 +51,12 @@ export const manifest: AppManifest = {
 	kind: 'bundled',
 	url: '/apps/quillo/index.html',
 	icon: 'file-text',
+	glyph: GLYPH,
 	description: 'Rich text editor with real-time collaboration',
 	contentTypes: [
 		{
 			mimeType: 'cloudillo/quillo',
+			placeholder: TEXT_PLACEHOLDER,
 			actions: ['view', 'edit', 'create'],
 			priority: 'primary',
 			importFrom: [{ mimeType: 'text/markdown', label: 'Markdown', extensions: ['.md'] }],

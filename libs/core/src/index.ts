@@ -5,6 +5,7 @@ export * from './api.js'
 export * from './api-client.js'
 export * from './api-registry.js'
 export * from './api-types.js'
+export * from './app-visuals.js'
 export {
 	CLOSE_DENIED,
 	CLOSE_NOT_FOUND,

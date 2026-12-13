@@ -143,6 +143,8 @@ export const tAuthInitRes = msg('auth:init.res', {
 			roles: T.optional(T.array(T.string)),
 			theme: T.string,
 			darkMode: T.optional(T.boolean),
+			/** Manifest glyphs and placeholders, so an iframe can draw other apps' icons */
+			appVisuals: T.optional(T.nullable(T.unknown)),
 			/**
 			 * OpalUI `--color-neutral` seed for the active context; the shell always sends it,
 			 * absent only from an older shell → app keeps its own
@@ -247,6 +249,8 @@ export const tAuthInitPush = msg('auth:init.push', {
 		roles: T.optional(T.array(T.string)),
 		theme: T.string,
 		darkMode: T.optional(T.boolean),
+		/** Manifest glyphs and placeholders, so an iframe can draw other apps' icons */
+		appVisuals: T.optional(T.nullable(T.unknown)),
 		/**
 		 * OpalUI `--color-neutral` seed for the active context; the shell always sends it,
 		 * absent only from an older shell → app keeps its own

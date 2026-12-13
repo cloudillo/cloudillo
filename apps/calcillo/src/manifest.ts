@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { AppManifest, IndexRules } from '@cloudillo/core'
+import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
 
@@ -47,6 +47,25 @@ const SEARCH_INDEX_RULES: IndexRules = {
 	]
 }
 
+/** App icon glyph, on a 48 box */
+const GLYPH: VisualShape[] = [
+	{ el: 'rect', cls: 'gf', x: 8, y: 8, width: 32, height: 32, rx: 5 },
+	{ el: 'path', cls: 'gtl', sw: 2.5, d: 'M8 19h32M8 29h32M19 8v32M29 8v32' },
+	{ el: 'rect', cls: 'go', x: 31, y: 31, width: 7, height: 7, rx: 1.5 }
+]
+
+/** File placeholder sketch, on a 120×90 box */
+const PLACEHOLDER: FilePlaceholderSpec = {
+	base: 'portrait',
+	shapes: [
+		{
+			el: 'path',
+			cls: 'fp-line',
+			d: 'M42 30h36M42 40h36M42 50h36M42 60h36M42 70h36M54 30v40M66 30v40'
+		}
+	]
+}
+
 export const manifest: AppManifest = {
 	id: 'calcillo',
 	name: 'Calcillo',
@@ -54,10 +73,12 @@ export const manifest: AppManifest = {
 	kind: 'bundled',
 	url: '/apps/calcillo/index.html',
 	icon: 'table',
+	glyph: GLYPH,
 	description: 'Collaborative spreadsheet',
 	contentTypes: [
 		{
 			mimeType: 'cloudillo/calcillo',
+			placeholder: PLACEHOLDER,
 			actions: ['view', 'edit', 'create'],
 			priority: 'primary',
 			importFrom: [

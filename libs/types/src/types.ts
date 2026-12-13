@@ -1008,6 +1008,58 @@ export const tEmbedCaps = T.struct({
 })
 export type EmbedCaps = T.TypeOf<typeof tEmbedCaps>
 
+// Manifest visuals: a declarative shape list, drawn by fixed React elements only (no markup),
+// so an untrusted manifest cannot inject anything. One shape of an app glyph (48 box) or a
+// file placeholder (120×90 box).
+export const tVisualShape = T.struct({
+	el: T.literal('path', 'rect', 'circle'),
+	cls: T.literal(
+		'gf',
+		'gh',
+		'gd',
+		'gt',
+		'gtl',
+		'gs',
+		'go',
+		'fp-paper',
+		'fp-fold',
+		'fp-ink',
+		'fp-line'
+	),
+	// extra outline stroke, CSS class `e-<edge>`
+	edge: T.optional(T.literal('fg', 'tile', 'node')),
+	// stroke-width override (inline style: the class CSS beats an attribute)
+	sw: T.optional(T.number),
+	// degrees, about the placeholder centre (60 45)
+	rot: T.optional(T.number),
+	d: T.optional(T.string),
+	x: T.optional(T.number),
+	y: T.optional(T.number),
+	width: T.optional(T.number),
+	height: T.optional(T.number),
+	rx: T.optional(T.number),
+	cx: T.optional(T.number),
+	cy: T.optional(T.number),
+	r: T.optional(T.number)
+})
+export type VisualShape = T.TypeOf<typeof tVisualShape>
+
+export const tFilePlaceholderSpec = T.struct({
+	// shared sheet / frame drawn under the shapes
+	base: T.optional(T.literal('portrait', 'landscape')),
+	shapes: T.array(tVisualShape)
+})
+export type FilePlaceholderSpec = T.TypeOf<typeof tFilePlaceholderSpec>
+
+// What the shell knows from its manifests, sent to iframe apps at init
+export const tAppVisuals = T.struct({
+	// app id → glyph
+	glyphs: T.record(T.array(tVisualShape)),
+	// mimeType → owning app and its placeholder
+	types: T.record(T.struct({ app: T.string, placeholder: T.optional(tFilePlaceholderSpec) }))
+})
+export type AppVisuals = T.TypeOf<typeof tAppVisuals>
+
 // Content type handler
 export const tContentTypeHandler = T.struct({
 	mimeType: T.string,
@@ -1037,7 +1089,9 @@ export const tContentTypeHandler = T.struct({
 	// declaration for a block type `@cloudillo/core` already knows is ignored:
 	// built-ins win, so an app cannot flip `image` from `enhance` to `replace`.
 	islands: T.optional(tSiteIslandRules),
-	embed: T.optional(tEmbedCaps)
+	embed: T.optional(tEmbedCaps),
+	// Sketch drawn for a file of this type that has no preview
+	placeholder: T.optional(tFilePlaceholderSpec)
 })
 export type ContentTypeHandler = T.TypeOf<typeof tContentTypeHandler>
 
@@ -1077,6 +1131,8 @@ export const tAppManifest = T.struct({
 
 	// Display
 	icon: T.optional(T.string),
+	// App icon glyph on a 48 box (AppIcon, file type icons)
+	glyph: T.optional(T.array(tVisualShape)),
 	description: T.optional(T.string),
 	translations: T.optional(
 		T.record(

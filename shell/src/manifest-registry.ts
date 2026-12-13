@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { siteIslandRegistry } from '@cloudillo/core'
+import {
+	appVisualsFromManifests,
+	mimeOwners,
+	setAppVisuals,
+	siteIslandRegistry
+} from '@cloudillo/core'
 import {
 	type AppManifest,
 	type PartAddressing,
@@ -12,7 +17,7 @@ import * as T from '@symbion/runtype'
 
 // Bundled app manifests, in their own leaf module for the same reason as the internal
 // ones below.
-import { bundledManifests } from './bundled-manifests.js'
+import { bundledManifests, visualOnlyManifests } from './bundled-manifests.js'
 import { disabledApps, withoutDisabledApps } from './disabled-apps.js'
 import { getIcon } from './icon-registry.js'
 // Internal app manifests, in their own leaf module so the build can serialize them
@@ -26,6 +31,10 @@ export { disabledApps, withoutDisabledApps } from './disabled-apps.js'
 
 // All registered manifests
 export const allManifests: AppManifest[] = [...shellManifests, ...bundledManifests]
+
+// App glyphs and placeholders for the library renderers (and, via bus init, for iframe apps).
+// Registered apps first: MIME ownership is first-wins.
+setAppVisuals(appVisualsFromManifests([...allManifests, ...visualOnlyManifests]))
 
 // Apps a context switch keeps (`switchPath`)
 export const crossContextApps: ReadonlySet<string> = new Set(
@@ -98,15 +107,9 @@ export const CONTEXT_MENU: MenuItem[] = [
  * menu templates are context-relative.
  */
 function buildMimeMap(manifests: AppManifest[]): Record<string, string> {
-	const mimeMap: Record<string, string> = {}
-	for (const m of manifests) {
-		for (const ct of m.contentTypes ?? []) {
-			if (!mimeMap[ct.mimeType] || ct.priority === 'primary') {
-				mimeMap[ct.mimeType] = `/app/${m.id}`
-			}
-		}
-	}
-	return mimeMap
+	return Object.fromEntries(
+		Object.entries(mimeOwners(manifests)).map(([mt, o]) => [mt, `/app/${o.app.id}`])
+	)
 }
 
 const AUTH_ONLY_APPS = new Set(['calendar', 'mapillo', 'messages', 'contacts'])

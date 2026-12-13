@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { AppManifest, IndexRules } from '@cloudillo/core'
+import {
+	type AppManifest,
+	type FilePlaceholderSpec,
+	type IndexRules,
+	ink,
+	type VisualShape
+} from '@cloudillo/core'
 
 import pkg from '../package.json'
 
@@ -84,6 +90,31 @@ const SEARCH_INDEX_RULES: IndexRules = {
 // puts them first and `siteIslandRegistry` keeps the first spec per block type. A
 // copy here could never be the one in effect, only a third place to keep in sync.
 
+/** App icon glyph, on a 48 box */
+const GLYPH: VisualShape[] = [
+	{ el: 'path', cls: 'gf', d: 'M22 13c-4-3-8-4-14-4v27c6 0 10 1 14 4z' },
+	{ el: 'path', cls: 'gf', d: 'M26 13c4-3 8-4 14-4v27c-6 0-10 1-14 4z' },
+	{ el: 'path', cls: 'go', d: 'M31 5h6v13l-3-2.5-3 2.5z' }
+]
+
+/** File placeholder sketch, on a 120×90 box */
+const PLACEHOLDER: FilePlaceholderSpec = {
+	base: 'portrait',
+	shapes: [
+		ink(43, 26, 22, 5, 2),
+		{ el: 'circle', cls: 'fp-ink', cx: 45, cy: 39.5, r: 1.8 },
+		ink(49, 38, 28),
+		{ el: 'circle', cls: 'fp-ink', cx: 45, cy: 47.5, r: 1.8 },
+		ink(49, 46, 24),
+		{ el: 'circle', cls: 'fp-ink', cx: 50, cy: 55.5, r: 1.8 },
+		ink(54, 54, 23),
+		{ el: 'circle', cls: 'fp-ink', cx: 45, cy: 63.5, r: 1.8 },
+		ink(49, 62, 28),
+		{ el: 'circle', cls: 'fp-ink', cx: 45, cy: 71.5, r: 1.8 },
+		ink(49, 70, 20)
+	]
+}
+
 export const manifest: AppManifest = {
 	id: 'notillo',
 	name: 'Notillo',
@@ -91,10 +122,12 @@ export const manifest: AppManifest = {
 	kind: 'bundled',
 	url: '/apps/notillo/index.html',
 	icon: 'book-open',
+	glyph: GLYPH,
 	description: 'Collaborative wiki and notes',
 	contentTypes: [
 		{
 			mimeType: 'cloudillo/notillo',
+			placeholder: PLACEHOLDER,
 			actions: ['view', 'edit', 'create'],
 			priority: 'primary',
 			importFrom: [{ mimeType: 'text/markdown', label: 'Markdown', extensions: ['.md'] }],

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { AppManifest, IndexRules } from '@cloudillo/core'
+import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
 
@@ -35,6 +35,29 @@ const SEARCH_INDEX_RULES: IndexRules = {
 	parts: [{ kind: 'txt', title: [''], body: [''] }]
 }
 
+/** App icon glyph, on a 48 box */
+const GLYPH: VisualShape[] = [
+	{ el: 'rect', cls: 'gh', x: 7, y: 7, width: 20, height: 20, rx: 3 },
+	{ el: 'path', cls: 'gf', d: 'M21 20a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v12l-9 9h-8a3 3 0 0 1-3-3z' },
+	{ el: 'path', cls: 'gd', d: 'M32 41v-6a3 3 0 0 1 3-3h6z' },
+	{ el: 'circle', cls: 'go', cx: 28, cy: 24, r: 3.5 }
+]
+
+/** File placeholder sketch, on a 120×90 box */
+const PLACEHOLDER: FilePlaceholderSpec = {
+	base: 'landscape',
+	shapes: [
+		...[30, 40, 50, 60].flatMap((cy) =>
+			[30, 42, 54, 66, 78, 90].map(
+				(cx): VisualShape => ({ el: 'circle', cls: 'fp-ink', cx, cy, r: 1.2 })
+			)
+		),
+		{ el: 'circle', cls: 'fp-ink', cx: 46, cy: 44, r: 9 },
+		{ el: 'path', cls: 'fp-ink', d: 'M66 56l10-18 10 18z' },
+		{ el: 'path', cls: 'fp-line', d: 'M55 45l15 4' }
+	]
+}
+
 export const manifest: AppManifest = {
 	id: 'ideallo',
 	name: 'Ideallo',
@@ -42,10 +65,12 @@ export const manifest: AppManifest = {
 	kind: 'bundled',
 	url: '/apps/ideallo/index.html',
 	icon: 'pen-line',
+	glyph: GLYPH,
 	description: 'Collaborative whiteboard',
 	contentTypes: [
 		{
 			mimeType: 'cloudillo/ideallo',
+			placeholder: PLACEHOLDER,
 			actions: ['view', 'edit', 'create'],
 			priority: 'primary',
 			storeTp: 'CRDT',

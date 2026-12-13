@@ -16,6 +16,7 @@ import { isIdTag } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
 
 import { setApiToken } from '../api-registry.js'
+import { sanitizeAppVisuals, setAppVisuals } from '../app-visuals.js'
 import type { FileVisibility } from '../api-types.js'
 import { clampNatural } from '../embed-view.js'
 import { MAX_RENDER_PAGES, MAX_RENDER_SVG_SIZE, MAX_RENDER_TOTAL_SIZE } from '../render-limits.js'
@@ -811,6 +812,7 @@ export class AppMessageBus extends MessageBusBase {
 
 		// Update state from init response
 		if (initData) {
+			if (initData.appVisuals) setAppVisuals(sanitizeAppVisuals(initData.appVisuals))
 			this.state = {
 				idTag: initData.idTag,
 				authenticated: !!initData.authenticated,
@@ -851,6 +853,7 @@ export class AppMessageBus extends MessageBusBase {
 	private setupInternalHandlers(): void {
 		// Handle proactive init push from shell
 		this.on('auth:init.push', (msg: AuthInitPush) => {
+			if (msg.payload.appVisuals) setAppVisuals(sanitizeAppVisuals(msg.payload.appVisuals))
 			const before = this.state
 			this.state = {
 				idTag: msg.payload.idTag,

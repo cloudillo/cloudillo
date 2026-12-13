@@ -21,7 +21,11 @@ const resources = {
 			'Profiles were re-synced recently. Please try again in {{count}} minute_one':
 				'Profiles were re-synced recently. Please try again in {{count}} minute',
 			'Profiles were re-synced recently. Please try again in {{count}} minute_other':
-				'Profiles were re-synced recently. Please try again in {{count}} minutes'
+				'Profiles were re-synced recently. Please try again in {{count}} minutes',
+			'Joined · {{count}} members_one': 'Joined · {{count}} member',
+			'Joined · {{count}} members_other': 'Joined · {{count}} members',
+			'{{count}} members_one': '{{count}} member',
+			'{{count}} members_other': '{{count}} members'
 		}
 	},
 	hu: {

@@ -31,8 +31,8 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useApiContext } from '../context/index.js'
 import { IcInvite } from '../icons.js'
+import { useLoaded, useTenantClient } from '../lib/use-loaded.js'
 import { floorText } from '../profile/role-labels.js'
 
 /** Whether a tenant member's role lets them into the room; a follower or connection is at least a follower. */
@@ -417,33 +417,21 @@ export function RoomRoster({ client, room, channel }: RoomRosterProps) {
 	)
 }
 
-/** Read-only roster of a closed room, for its members (the backend lets room members list it). */
+/** Member idTags of a closed room (the backend lets room members list it); undefined while loading, null on failure. */
+export function useRoomMemberIds(tenant: string, name: string): string[] | null | undefined {
+	const client = useTenantClient(tenant)
+	return useLoaded(
+		client && (() => client.channels.members(name)),
+		'room members',
+		`${tenant}/${name}`,
+		[client]
+	)
+}
+
+/** Read-only roster of a closed room, for its members. */
 function RoomMemberList({ tenant, name }: { tenant: string; name: string }) {
 	const { t } = useTranslation()
-	const { getClientFor } = useApiContext()
-	// null: the load failed
-	const [members, setMembers] = React.useState<string[] | null>()
-
-	React.useEffect(
-		function loadMembers() {
-			const client = getClientFor(tenant, { auth: 'preferred' })
-			if (!client) return
-			let cancelled = false
-			client.channels
-				.members(name)
-				.then((list) => {
-					if (!cancelled) setMembers(list)
-				})
-				.catch((err) => {
-					console.error('Failed to load room members:', err)
-					if (!cancelled) setMembers(null)
-				})
-			return () => {
-				cancelled = true
-			}
-		},
-		[tenant, name, getClientFor]
-	)
+	const members = useRoomMemberIds(tenant, name)
 
 	if (members === null) return <EmptyState size="sm" title={t('Failed to load room members')} />
 	if (!members) return <LoadingSpinner />

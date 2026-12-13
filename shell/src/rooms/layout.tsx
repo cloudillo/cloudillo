@@ -30,9 +30,9 @@ import {
 	useContextRolesFor,
 	useCtx
 } from '../context/index.js'
-import { IcFeed, IcFiles, IcRoom } from '../icons.js'
+import { IcRoom } from '../icons.js'
 import { usePorch } from '../lib/porch.js'
-import { type CtxBase, ctxBase, feedPath, filesPath, roomsPath } from '../routes.js'
+import { type CtxBase, ctxBase, roomsPath } from '../routes.js'
 import { RoomForm } from '../settings/room-form.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
 
@@ -140,37 +140,18 @@ export function RoomsLayout() {
 		const active = room.name === name
 		const hint = roomTitleHint(room)
 		return (
-			<React.Fragment key={room.name}>
-				<Nav.Item
-					icon={<IcRoom />}
-					label={
-						<>
-							~{room.name}
-							{hint && <Text color="secondary"> {hint}</Text>}
-						</>
-					}
-					active={active}
-					href={roomsPath(base, room.name)}
-				/>
-				{active && room.status === 'in' && (
+			<Nav.Item
+				key={room.name}
+				icon={<IcRoom />}
+				label={
 					<>
-						<Nav.Item
-							depth={1}
-							icon={<IcFeed />}
-							label={t('Posts')}
-							active={false}
-							href={feedPath(base, undefined, { room: room.name })}
-						/>
-						<Nav.Item
-							depth={1}
-							icon={<IcFiles />}
-							label={t('Files')}
-							active={false}
-							href={filesPath(base, { room: room.name })}
-						/>
+						~{room.name}
+						{hint && <Text color="secondary"> {hint}</Text>}
 					</>
-				)}
-			</React.Fragment>
+				}
+				active={active}
+				href={roomsPath(base, room.name)}
+			/>
 		)
 	}
 
@@ -178,28 +159,7 @@ export function RoomsLayout() {
 	const outlet: RoomsOutlet = { idTag, base, rooms, error, reload, communityRoles, create }
 
 	let actions: React.ReactNode
-	if (name && room?.status === 'in') {
-		actions = (
-			<>
-				<Button
-					variant="ghost"
-					icon={<IcFeed />}
-					aria-label={isMobile ? t('Posts') : undefined}
-					href={feedPath(base, undefined, { room: name })}
-				>
-					{!isMobile && t('Posts')}
-				</Button>
-				<Button
-					variant="ghost"
-					icon={<IcFiles />}
-					aria-label={isMobile ? t('Files') : undefined}
-					href={filesPath(base, { room: name })}
-				>
-					{!isMobile && t('Files')}
-				</Button>
-			</>
-		)
-	} else if (!name && create) {
+	if (!name && create) {
 		actions = (
 			<Button
 				color="primary"

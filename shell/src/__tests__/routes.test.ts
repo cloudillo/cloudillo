@@ -71,11 +71,12 @@ describe('builders', () => {
 		)
 	})
 
-	// `members` is the room home's default tab, so it never gets a segment.
+	// `overview` is the room home's default tab, so it never gets a segment.
 	it('builds the rooms routes', () => {
 		expect(roomsPath(HOME_BASE)).toBe('/~/rooms')
 		expect(roomsPath(COMM, 'x')).toBe('/@comm.tld/rooms/x')
-		expect(roomsPath(COMM, 'x', 'members')).toBe('/@comm.tld/rooms/x')
+		expect(roomsPath(COMM, 'x', 'overview')).toBe('/@comm.tld/rooms/x')
+		expect(roomsPath(COMM, 'x', 'members')).toBe('/@comm.tld/rooms/x/members')
 		expect(roomsPath(COMM, 'x', 'settings')).toBe('/@comm.tld/rooms/x/settings')
 		expect(roomsPath(COMM, 'a b')).toBe('/@comm.tld/rooms/a%20b')
 	})

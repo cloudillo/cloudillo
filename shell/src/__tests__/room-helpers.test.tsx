@@ -8,6 +8,7 @@
  * helpers live in component modules.
  */
 
+import type { PorchEntry } from '@cloudillo/core'
 import { type ActionView, ROLE_LEVELS, roleLevel } from '@cloudillo/types'
 import type { TFunction } from 'i18next'
 
@@ -17,6 +18,7 @@ import { canAdminContext } from '../context/hooks.js'
 import type { ActiveContext } from '../context/types.js'
 import { inviteMessage } from '../notifications/kinds.js'
 import { floorText } from '../profile/role-labels.js'
+import { canLeaveRoom, pickRoomTab, roomTabs } from '../rooms/room-home.js'
 import { allowedPages } from '../settings/index.js'
 
 const t = ((s: string) => s) as unknown as TFunction
@@ -158,6 +160,43 @@ describe('rangeSentences', () => {
 			'Contributors to Moderators join here as Supporter.',
 			'Leaders join here as Contributor.'
 		])
+	})
+})
+
+describe('roomTabs', () => {
+	it('adds members when there is a roster to show, settings for admins', () => {
+		expect(roomTabs(false, false)).toEqual(['overview'])
+		expect(roomTabs(true, false)).toEqual(['overview', 'members'])
+		expect(roomTabs(false, true)).toEqual(['overview', 'settings'])
+		expect(roomTabs(true, true)).toEqual(['overview', 'members', 'settings'])
+	})
+})
+
+describe('pickRoomTab', () => {
+	it('falls back to the overview for unknown or disallowed tabs', () => {
+		const tabs = roomTabs(true, false)
+		expect(pickRoomTab(tabs, 'bogus')).toBe('overview')
+		expect(pickRoomTab(tabs, 'settings')).toBe('overview')
+		expect(pickRoomTab(tabs, undefined)).toBe('overview')
+		expect(pickRoomTab(tabs, 'members')).toBe('members')
+	})
+})
+
+describe('canLeaveRoom', () => {
+	const room = (fields: Partial<PorchEntry>) =>
+		({ name: 'r', status: 'in', ...fields }) as PorchEntry
+
+	it('refuses outsiders, anonymous viewers, the tenant itself and open rooms', () => {
+		expect(canLeaveRoom(room({ status: 'invitation-only', closed: true }), 'me', 'c.tld')).toBe(
+			false
+		)
+		expect(canLeaveRoom(room({ closed: true }), undefined, 'c.tld')).toBe(false)
+		expect(canLeaveRoom(room({ closed: true }), 'c.tld', 'c.tld')).toBe(false)
+		expect(canLeaveRoom(room({}), 'me', 'c.tld')).toBe(false)
+	})
+
+	it('allows a member of a closed room', () => {
+		expect(canLeaveRoom(room({ closed: true }), 'me', 'c.tld')).toBe(true)
 	})
 })
 

@@ -12,48 +12,54 @@ import {
 	ListItem,
 	LoadingSpinner,
 	Panel,
-	roomTitleHint
+	roomTitleHint,
+	Text,
+	VBox
 } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 
 import {
 	CommunityGroupsBrowser,
 	useIsCommunityMember
 } from '../apps/messages/details/CommunityGroupsBrowser.js'
-import { IcRoom } from '../icons.js'
-import { feedPath, filesPath, messagesPath, roomsPath } from '../routes.js'
+import { IcMute, IcRoom, IcUnmute } from '../icons.js'
+import { messagesPath, roomsPath } from '../routes.js'
 import { useRoomsOutlet } from './layout.js'
 import { useRoomActions } from './room-home.js'
 
-/** `/<ctx>/rooms`: the context's porch, with open / mute / leave / ask-to-join per row. */
+/** `/<ctx>/rooms`: the context's porch; each row links to the room page. */
 export function RoomsDirectory() {
 	const { t } = useTranslation()
 	const navigate = useNavigate()
 	const { idTag, base, rooms, error, reload, create } = useRoomsOutlet()
-	const membershipActions = useRoomActions(idTag, rooms, reload)
+	const actions = useRoomActions(idTag, rooms, reload)
 	// Community members (above follower) also see the community's listed group chats.
 	const showGroups = useIsCommunityMember(idTag)
 
+	// Status and mute, or join; the row itself links to the room page
 	function rowActions(room: PorchEntry) {
+		if (room.status !== 'in') return actions.joinControl(room)
+		const status = (
+			<Text size="sm" emphasis="muted">
+				{room.memberCount !== undefined
+					? t('Joined · {{count}} members', { count: room.memberCount })
+					: t('Joined')}
+			</Text>
+		)
+		if (!actions.canMute(room)) return status
+		const muted = actions.isMuted(room)
 		return (
 			<HBox gap={1}>
-				{room.status === 'in' && (
-					<>
-						<Button size="sm" href={feedPath(base, undefined, { room: room.name })}>
-							{t('Open')}
-						</Button>
-						<Button
-							size="sm"
-							variant="ghost"
-							href={filesPath(base, { room: room.name })}
-						>
-							{t('Files')}
-						</Button>
-					</>
-				)}
-				{membershipActions(room)}
+				{status}
+				<Button
+					variant="ghost"
+					pressed={muted}
+					icon={muted ? <IcMute /> : <IcUnmute />}
+					aria-label={muted ? t('Unmute') : t('Mute')}
+					onClick={() => actions.toggleMute(room)}
+				/>
 			</HBox>
 		)
 	}
@@ -92,12 +98,9 @@ export function RoomsDirectory() {
 					return (
 						<ListItem
 							key={room.name}
+							href={roomsPath(base, room.name)}
 							leading={<IcRoom />}
-							title={
-								<Link to={roomsPath(base, room.name)}>
-									{hint ?? `~${room.name}`}
-								</Link>
-							}
+							title={hint ?? `~${room.name}`}
 							subtitle={
 								[hint && `~${room.name}`, room.descr].filter(Boolean).join(' · ') ||
 								undefined
@@ -111,16 +114,23 @@ export function RoomsDirectory() {
 	}
 
 	return (
-		<Fcd.Content width="wide">
-			{body}
-			{showGroups && idTag && (
-				<Panel variant="plain" className="mt-3" title={t('Group chats')} headingLevel={3}>
-					<CommunityGroupsBrowser
-						communityTag={idTag}
-						onJoined={(convId) => navigate(messagesPath(base, convId))}
-					/>
-				</Panel>
-			)}
+		<Fcd.Content width="wide" surface="raised">
+			<VBox className="p-3">
+				{body}
+				{showGroups && idTag && (
+					<Panel
+						variant="plain"
+						className="mt-3"
+						title={t('Group chats')}
+						headingLevel={3}
+					>
+						<CommunityGroupsBrowser
+							communityTag={idTag}
+							onJoined={(convId) => navigate(messagesPath(base, convId))}
+						/>
+					</Panel>
+				)}
+			</VBox>
 		</Fcd.Content>
 	)
 }

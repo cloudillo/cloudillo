@@ -2320,6 +2320,7 @@
 	"{{count}} members": "{{count}} tag",
 	"Room not found": "A szoba nem található",
 	"Failed to load room members": "Nem sikerült betölteni a szoba tagjait",
+	"Failed to load posts": "Nem sikerült betölteni a bejegyzéseket",
 	"Invite to room": "Meghívás a szobába",
 	"Search members who can enter this room": "Keress a szobába beléphető tagok között",
 	"Remove from room": "Eltávolítás a szobából",
@@ -3292,5 +3293,14 @@
 	"Turn off Starred": "Csillagozottak kikapcsolása",
 	"No posts match these filters": "Nincs a szűrőknek megfelelő bejegyzés",
 	"No posts in this room yet": "Ebben a szobában még nincsenek bejegyzések",
-	"Star a post to keep it here.": "Csillagozz meg egy bejegyzést, hogy itt megmaradjon."
+	"Star a post to keep it here.": "Csillagozz meg egy bejegyzést, hogy itt megmaradjon.",
+	"Room actions": "Szoba műveletei",
+	"Delete room…": "Szoba törlése…",
+	"Failed to copy link": "Nem sikerült a hivatkozás másolása",
+	"Joined": "Tag vagy",
+	"Joined · {{count}} members_one": "Tag vagy · {{count}} tag",
+	"Joined · {{count}} members_other": "Tag vagy · {{count}} tag",
+	"Recent posts": "Legutóbbi bejegyzések",
+	"No files yet": "Még nincsenek fájlok",
+	"About this room": "A szobáról"
 }

@@ -14,11 +14,14 @@ import {
 	useAuth,
 	useProfile
 } from '@cloudillo/react'
+import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { setPersonOpenCallback } from '../message-bus/handlers/person.js'
+import { isSelfTag, ProfilePrimaryAction } from '../profile/ProfilePrimaryAction.js'
 import { messagesPath, profilePath } from '../routes.js'
+import { activeContextAtom } from './atoms.js'
 import { useCtx } from './ctx.js'
 import { ProfileContextMenu } from './profile-context-menu.js'
 
@@ -51,6 +54,7 @@ export function PersonActionsProvider({ children }: { children: React.ReactNode 
 	const { base } = useCtx()
 	const [auth] = useAuth()
 	const authTag = auth?.idTag
+	const contextTag = useAtomValue(activeContextAtom)?.idTag
 	const [more, setMore] = React.useState<MoreState | null>(null)
 
 	// An app's person card (person:open.push) navigates the shell
@@ -90,9 +94,13 @@ export function PersonActionsProvider({ children }: { children: React.ReactNode 
 			more: (idTag, anchor) => {
 				const rect = anchor.getBoundingClientRect()
 				setMore({ idTag, position: { x: rect.left, y: rect.bottom } })
-			}
+			},
+			isSelf: (idTag) => isSelfTag(idTag, authTag, contextTag),
+			primaryAction: (idTag, profile, close) => (
+				<ProfilePrimaryAction idTag={idTag} profile={profile} onDone={close} />
+			)
 		}),
-		[node, navigate, base]
+		[node, navigate, base, authTag, contextTag]
 	)
 
 	return (

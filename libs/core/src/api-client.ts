@@ -148,6 +148,14 @@ export type NotificationCounts = T.TypeOf<typeof tNotificationCounts>
 /** Default upload profile; mirrors the backend's `DEFAULT_PROFILE` (cloudillo-file preset.rs). */
 export const DEFAULT_UPLOAD_PROFILE = 'standard'
 
+/** GET /me/full on `idTag`'s own node; without `authToken` the node serves only public data. */
+export function fetchRemoteFullProfile(idTag: string, authToken?: string) {
+	return apiFetchHelper<Types.ProfileKeys, unknown>(idTag, 'GET', '/me/full', {
+		type: Types.tProfileKeys,
+		authToken
+	})
+}
+
 /**
  * Type-safe API client for Cloudillo backend
  *
@@ -1292,11 +1300,7 @@ export class ApiClient {
 		getOwnFull: () => this.request('GET', '/me/full', Types.tProfileKeys),
 
 		/** GET /me/full on another node - Get remote profile's full data */
-		getRemoteFull: (idTag: string, authToken?: string) =>
-			apiFetchHelper<Types.ProfileKeys, unknown>(idTag, 'GET', '/me/full', {
-				type: Types.tProfileKeys,
-				authToken
-			}),
+		getRemoteFull: fetchRemoteFullProfile,
 
 		/** PATCH /me - Update own profile */
 		updateOwn: (data: Types.ProfilePatch) =>

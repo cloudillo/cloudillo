@@ -5,7 +5,7 @@ import * as React from 'react'
 
 import { Clamp } from '../Clamp/index.js'
 import { generateFragments } from '../formatted-text.js'
-import { PersonHover } from '../Person/PersonHover.js'
+import { ProfilePopover } from '../Person/ProfilePopover.js'
 import type { TextSize } from '../Text/index.js'
 import { createComponent, mergeClasses } from '../utils.js'
 
@@ -33,11 +33,11 @@ function MentionPill({ idTag, allowAll }: { idTag: string; allowAll: boolean }) 
 		return allowAll ? <span className="c-tag mention">@all</span> : <>@{idTag}</>
 	// The idTag, never the self-chosen display name (anyone can call themselves "Alice")
 	return (
-		<PersonHover idTag={idTag}>
+		<ProfilePopover idTag={idTag}>
 			<span className="c-tag mention" tabIndex={0}>
 				@{idTag}
 			</span>
-		</PersonHover>
+		</ProfilePopover>
 	)
 }
 

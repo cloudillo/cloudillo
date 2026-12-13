@@ -6,7 +6,7 @@ import {
 	Button,
 	HBox,
 	ListItem,
-	PersonHover,
+	ProfilePopover,
 	ProfilePicture,
 	Text,
 	TimeFormat
@@ -94,11 +94,11 @@ export function NotificationItem({
 					</AvatarGroup>
 				) : name ? (
 					// ProfilePicture forwards no ref, so the HBox is the trigger
-					<PersonHover idTag={name}>
+					<ProfilePopover idTag={name}>
 						<HBox>
 							<ProfilePicture profile={{ idTag: name }} srcTag={name} size="sm" />
 						</HBox>
-					</PersonHover>
+					</ProfilePopover>
 				) : (
 					<Icon />
 				)

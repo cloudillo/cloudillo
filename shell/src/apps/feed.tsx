@@ -36,7 +36,7 @@ import {
 	MenuItem,
 	Meta,
 	Panel,
-	PersonHover,
+	ProfilePopover,
 	ProfilePicture,
 	parseChannel,
 	RichText,
@@ -188,8 +188,8 @@ function Comment({ className, action, srcTag }: CommentProps) {
 
 	return (
 		<HBox gap={2} className={className}>
-			<PersonHover idTag={action.issuer.idTag}>
-				<Link to={to}>
+			<ProfilePopover idTag={action.issuer.idTag}>
+				<Link to={to} tabIndex={-1} aria-hidden="true">
 					<ProfilePicture
 						profile={action.issuer}
 						srcTag={srcTag}
@@ -197,16 +197,18 @@ function Comment({ className, action, srcTag }: CommentProps) {
 						hat={action.hat}
 					/>
 				</Link>
-			</PersonHover>
+			</ProfilePopover>
 			<VBox className="flex-fill w-min-0">
 				<Text as="div" size="sm">
 					<HatVia
 						hat={action.hat}
 						srcTag={srcTag}
 						name={
-							<Link to={to} className="font-semibold">
-								{action.issuer.name || action.issuer.idTag}
-							</Link>
+							<ProfilePopover idTag={action.issuer.idTag}>
+								<Link to={to} className="font-semibold">
+									{action.issuer.name || action.issuer.idTag}
+								</Link>
+							</ProfilePopover>
 						}
 					/>{' '}
 					<CommunityBadgeRow badges={badges} max={1} size={18} srcTag={auth?.idTag} />
@@ -874,7 +876,7 @@ function Post({
 				<VBox gap={2}>
 					{!compact && communityAudience && (
 						<Text as="div" size="sm" emphasis="muted">
-							<PersonHover idTag={communityAudience.idTag}>
+							<ProfilePopover idTag={communityAudience.idTag}>
 								<Link
 									to={profilePath(urlContext, communityAudience.idTag)}
 									aria-label={t('Posted in {{name}}', {
@@ -890,12 +892,12 @@ function Post({
 										{communityAudience.name || communityAudience.idTag}
 									</HBox>
 								</Link>
-							</PersonHover>
+							</ProfilePopover>
 						</Text>
 					)}
 					<HBox align="start" gap={2}>
-						<PersonHover idTag={action.issuer.idTag}>
-							<Link to={issuerTo}>
+						<ProfilePopover idTag={action.issuer.idTag}>
+							<Link to={issuerTo} tabIndex={-1} aria-hidden="true">
 								<ProfilePicture
 									profile={action.issuer}
 									srcTag={fileIdTag}
@@ -903,12 +905,14 @@ function Post({
 									hat={action.hat}
 								/>
 							</Link>
-						</PersonHover>
+						</ProfilePopover>
 						<VBox className="flex-fill w-min-0">
 							<Text as="div">
-								<Link to={issuerTo} className="font-semibold">
-									{issuerName}
-								</Link>{' '}
+								<ProfilePopover idTag={action.issuer.idTag}>
+									<Link to={issuerTo} className="font-semibold">
+										{issuerName}
+									</Link>
+								</ProfilePopover>{' '}
 								<CommunityBadgeRow
 									badges={issuerBadges}
 									max={3}

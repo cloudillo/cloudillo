@@ -13,7 +13,7 @@ import {
 	List,
 	ListItem,
 	PersonActionsContext,
-	PersonHover,
+	ProfilePopover,
 	type ProfileNode,
 	ProfilePicture,
 	Text,
@@ -245,7 +245,7 @@ export function AccessList({ access, onNavigateToFolder, onManage }: AccessListP
 										// The same person can hold a direct and an inherited grant
 										key={`${p.idTag}:${i}`}
 										leading={
-											<PersonHover idTag={p.idTag}>
+											<ProfilePopover idTag={p.idTag}>
 												<HBox>
 													<ProfilePicture
 														profile={profile ?? { idTag: p.idTag }}
@@ -253,7 +253,7 @@ export function AccessList({ access, onNavigateToFolder, onManage }: AccessListP
 														size="sm"
 													/>
 												</HBox>
-											</PersonHover>
+											</ProfilePopover>
 										}
 										title={profile?.name ?? p.idTag}
 										subtitle={

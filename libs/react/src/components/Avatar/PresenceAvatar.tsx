@@ -24,7 +24,7 @@ export interface PresenceAvatarProps
 	/** Tooltip. Omit when the surrounding group is labelled instead. */
 	title?: string
 	className?: string
-	/** Forwarded to the avatar element, so a `PersonHover` can wrap the face directly. */
+	/** Forwarded to the avatar element. */
 	ref?: React.Ref<HTMLDivElement>
 }
 

@@ -6,7 +6,7 @@ import {
 	Button,
 	Card,
 	HBox,
-	PersonHover,
+	ProfilePopover,
 	ProfileCard,
 	RichText,
 	RoomChip,
@@ -90,7 +90,7 @@ export function EmbeddedPostCard({
 		<Card variant="outline" padding={2} className={className}>
 			<VBox gap={2}>
 				<HBox align="center" gap={2}>
-					<PersonHover idTag={subjectAction.issuer.idTag}>
+					<ProfilePopover idTag={subjectAction.issuer.idTag}>
 						<Link
 							to={profilePath(urlContext, subjectAction.issuer.idTag)}
 							className="flex-fill"
@@ -101,7 +101,7 @@ export function EmbeddedPostCard({
 								hat={subjectAction.hat}
 							/>
 						</Link>
-					</PersonHover>
+					</ProfilePopover>
 					{subjectAction.channel && (
 						<RoomChip
 							channel={subjectAction.channel}

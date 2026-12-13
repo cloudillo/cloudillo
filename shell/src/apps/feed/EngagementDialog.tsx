@@ -22,7 +22,7 @@ import {
 	List,
 	ListItem,
 	LoadingSpinner,
-	PersonHover,
+	ProfilePopover,
 	ProfilePicture,
 	SkeletonList,
 	Tab,
@@ -347,7 +347,7 @@ function EngagementRow({
 			onClick={onClose}
 			leading={
 				// ProfilePicture forwards no ref, so the HBox is the trigger
-				<PersonHover idTag={issuer.idTag}>
+				<ProfilePopover idTag={issuer.idTag}>
 					<HBox>
 						<ProfilePicture
 							profile={issuer}
@@ -356,7 +356,7 @@ function EngagementRow({
 							hat={action.hat}
 						/>
 					</HBox>
-				</PersonHover>
+				</ProfilePopover>
 			}
 			title={<HatVia hat={action.hat} srcTag={picIdTag} name={issuer.name || issuer.idTag} />}
 			subtitle={`@${issuer.idTag}`}

@@ -34,7 +34,10 @@ export async function coreSubmodules() {
 		...(await import('../../../core/lib/file-utils.js')),
 		...(await import('../../../core/lib/presence.js')),
 		...(await import('../../../core/lib/app-visuals.js')),
-		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges
+		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges,
+		decodePartners: (await import('../../../core/lib/api-types.js')).decodePartners,
+		// A profile card's full profile: never answers, so the card stays on the cached one
+		fetchRemoteFullProfile: () => new Promise(() => {})
 	}
 }
 

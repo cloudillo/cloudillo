@@ -8,11 +8,12 @@ import {
 	Button,
 	Dialog,
 	EmptyState,
+	HBox,
 	List,
 	ListItem,
 	LoadingSpinner,
 	Panel,
-	PersonHover,
+	ProfilePopover,
 	ProfileMultiSelect,
 	ProfilePicture,
 	Text,
@@ -273,9 +274,11 @@ export function RoomRoster({ client, room, channel }: RoomRosterProps) {
 								key={a.id}
 								leading={
 									a.issuer && (
-										<PersonHover idTag={a.issuer.idTag}>
-											<ProfilePicture profile={a.issuer} />
-										</PersonHover>
+										<ProfilePopover idTag={a.issuer.idTag}>
+											<HBox>
+												<ProfilePicture profile={a.issuer} />
+											</HBox>
+										</ProfilePopover>
 									)
 								}
 								title={a.issuer?.name || a.issuer?.idTag}
@@ -338,9 +341,11 @@ export function RoomRoster({ client, room, channel }: RoomRosterProps) {
 								<ListItem
 									key={idTag}
 									leading={
-										<PersonHover idTag={idTag}>
-											<ProfilePicture profile={p ?? { idTag }} />
-										</PersonHover>
+										<ProfilePopover idTag={idTag}>
+											<HBox>
+												<ProfilePicture profile={p ?? { idTag }} />
+											</HBox>
+										</ProfilePopover>
 									}
 									title={p?.name || idTag}
 									subtitle={p?.name ? idTag : undefined}
@@ -372,9 +377,11 @@ export function RoomRoster({ client, room, channel }: RoomRosterProps) {
 									key={a.id}
 									leading={
 										invitee && (
-											<PersonHover idTag={invitee.idTag}>
-												<ProfilePicture profile={invitee} />
-											</PersonHover>
+											<ProfilePopover idTag={invitee.idTag}>
+												<HBox>
+													<ProfilePicture profile={invitee} />
+												</HBox>
+											</ProfilePopover>
 										)
 									}
 									title={invitee ? invitee.name || invitee.idTag : t('(unknown)')}
@@ -442,9 +449,11 @@ function RoomMemberList({ tenant, name }: { tenant: string; name: string }) {
 				<ListItem
 					key={idTag}
 					leading={
-						<PersonHover idTag={idTag}>
-							<ProfilePicture profile={{ idTag }} />
-						</PersonHover>
+						<ProfilePopover idTag={idTag}>
+							<HBox>
+								<ProfilePicture profile={{ idTag }} />
+							</HBox>
+						</ProfilePopover>
 					}
 					title={idTag}
 				/>

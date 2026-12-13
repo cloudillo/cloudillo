@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { Card, HBox, ProfilePicture, Text, TimeFormat, VBox } from '@cloudillo/react'
+import {
+	Card,
+	HBox,
+	ProfilePicture,
+	ProfilePopover,
+	Text,
+	TimeFormat,
+	VBox
+} from '@cloudillo/react'
 import type { ActionView } from '@cloudillo/types'
 import * as React from 'react'
 import { Trans } from 'react-i18next'
@@ -36,6 +44,22 @@ export function collapsePartnerships<T extends ActionView>(list: T[]): T[] {
 	})
 }
 
+/**
+ * A name link that opens the profile card. `Trans` replaces each component's
+ * children with the translated text, so the popover cannot sit in `components`
+ * directly — it would lose its `Link` child.
+ */
+function NameLink({ idTag, children }: { idTag: string; children?: React.ReactNode }) {
+	const urlContext = useCtx().base
+	return (
+		<ProfilePopover idTag={idTag}>
+			<Link to={profilePath(urlContext, idTag)} className="font-semibold">
+				{children}
+			</Link>
+		</ProfilePopover>
+	)
+}
+
 /** Feed card: "<A> and <B> are now partners". */
 export function PartnershipCard({ action, className }: PartnershipCardProps) {
 	const urlContext = useCtx().base
@@ -46,27 +70,31 @@ export function PartnershipCard({ action, className }: PartnershipCardProps) {
 		<Card className={className}>
 			<VBox gap={2}>
 				<HBox align="center" gap={2}>
-					<Link to={profilePath(urlContext, a.idTag)}>
-						<ProfilePicture profile={a} small />
-					</Link>
-					<Link to={profilePath(urlContext, b.idTag)}>
-						<ProfilePicture profile={b} small />
-					</Link>
+					<ProfilePopover idTag={a.idTag}>
+						<Link
+							to={profilePath(urlContext, a.idTag)}
+							tabIndex={-1}
+							aria-hidden="true"
+						>
+							<ProfilePicture profile={a} small />
+						</Link>
+					</ProfilePopover>
+					<ProfilePopover idTag={b.idTag}>
+						<Link
+							to={profilePath(urlContext, b.idTag)}
+							tabIndex={-1}
+							aria-hidden="true"
+						>
+							<ProfilePicture profile={b} small />
+						</Link>
+					</ProfilePopover>
 					<Text as="div" className="flex-fill w-min-0">
 						<Trans
 							i18nKey="<0>{{a}}</0> and <1>{{b}}</1> are now partners"
 							values={{ a: a.name || a.idTag, b: b.name || b.idTag }}
 							components={[
-								<Link
-									key="a"
-									to={profilePath(urlContext, a.idTag)}
-									className="font-semibold"
-								/>,
-								<Link
-									key="b"
-									to={profilePath(urlContext, b.idTag)}
-									className="font-semibold"
-								/>
+								<NameLink key="a" idTag={a.idTag} />,
+								<NameLink key="b" idTag={b.idTag} />
 							]}
 						/>
 					</Text>

@@ -21,6 +21,23 @@ import { getJwtTimes, jwtRemainingSeconds, renewalDelayMs } from '@cloudillo/cor
 
 import { type ShellMessageBus, themeFields } from '../shell-bus.js'
 
+/** Below the app bus's 10s request timeout, so `auth:init.res` always lands first. */
+const INIT_TOKEN_TIMEOUT_MS = 8000
+
+/** `p`, or `undefined` once `INIT_TOKEN_TIMEOUT_MS` passes first. */
+function raceTimeout<T>(p: Promise<T>, label: string): Promise<T | undefined> {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	return Promise.race([
+		p,
+		new Promise<undefined>((resolve) => {
+			timer = setTimeout(() => {
+				console.warn('[Auth] Token fetch timed out:', label)
+				resolve(undefined)
+			}, INIT_TOKEN_TIMEOUT_MS)
+		})
+	]).finally(() => clearTimeout(timer))
+}
+
 /**
  * Initialize auth message handlers on the shell bus
  */
@@ -73,9 +90,12 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 				!renewalDelayMs(pending.token)
 			) {
 				try {
-					const fresh = await embedToken.remint()
-					pending.token = embedToken.token = fresh.token
-					pending.access = embedToken.access = fresh.access
+					// Timed out: serve the old token, as on failure
+					const fresh = await raceTimeout(embedToken.remint(), key)
+					if (fresh) {
+						pending.token = embedToken.token = fresh.token
+						pending.access = embedToken.access = fresh.access
+					}
 				} catch (err) {
 					console.warn('[Auth] Embed token re-mint failed, serving the old one:', err)
 				}
@@ -220,10 +240,21 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 					// token remains undefined — app will use cached CRDT data
 				} else
 					try {
-						const tokenResult = await bus.getAccessToken(
-							resId,
-							connection?.access || 'write'
-						)
+						// A hung mint must not outlive the app's 10s request timeout: answer
+						// without a token, as offline does, and push the token when it lands.
+						const mint = bus.getAccessToken(resId, connection?.access || 'write')
+						const tokenResult = await raceTimeout(mint, resId)
+						if (!tokenResult) {
+							mint.then(
+								(res) => {
+									// Gone, or a renewal got there first
+									const conn = bus.getAppTracker().getApp(appWindow)
+									if (!res?.token || !conn || conn.token) return
+									bus.sendTokenUpdate(appWindow, res.token, res.tokenLifetime)
+								},
+								(err) => console.warn('[Auth] Late token fetch failed:', err)
+							)
+						}
 						token = tokenResult?.token
 						tokenLifetime = tokenResult?.tokenLifetime
 					} catch (err) {

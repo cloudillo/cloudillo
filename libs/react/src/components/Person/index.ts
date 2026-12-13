@@ -3,6 +3,6 @@
 
 export * from './PersonActionsContext.js'
 export * from './PersonCard.js'
-export * from './PersonHover.js'
+export * from './ProfilePopover.js'
 
 // vim: ts=4

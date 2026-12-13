@@ -1,10 +1,18 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { getAppBus } from '@cloudillo/core'
+import { getAppBus, type ProfileKeys } from '@cloudillo/core'
 import * as React from 'react'
 
 import type { ProfileNode } from '../../profile-cache.js'
+
+/** What a primary action needs to know about the profile; `ProfileKeys` and `PublicProfile` fit. */
+export interface RelationshipTargetLike {
+	idTag: string
+	name?: string
+	type?: string
+	settings?: ProfileKeys['settings']
+}
 
 /**
  * What a person card can do, and which node it reads profiles from. An action button
@@ -16,6 +24,18 @@ export interface PersonActions {
 	openProfile?(idTag: string): void
 	message?(idTag: string): void
 	more?(idTag: string, anchor: HTMLElement): void
+	/** Whether `idTag` is me (or the context I act as); unset compares with the node's tag. */
+	isSelf?(idTag: string): boolean
+	/**
+	 * The card's primary button (Join, Follow, …), shell only. `profile` is `undefined` while
+	 * the full profile loads; `close` closes the card (call it before navigating away). When
+	 * set, the card drops its own "Message" button.
+	 */
+	primaryAction?(
+		idTag: string,
+		profile: RelationshipTargetLike | undefined,
+		close: () => void
+	): React.ReactNode
 }
 
 /** Inside an app iframe once the bus has initialised (it knows who we are). */

@@ -52,7 +52,7 @@ export interface AccessSlotProps {
 
 /**
  * The bar's compact access summary: `[audience avatar + label] · faces(≤3) +n · 🔗n`. One
- * `<button>` (the popover trigger) holding plain, non-interactive faces — a `PersonHover` per
+ * `<button>` (the popover trigger) holding plain, non-interactive faces — a `ProfilePopover` per
  * face would nest interactive content and add a tab stop each. The popover holds `AccessList`.
  */
 export function AccessSlot({

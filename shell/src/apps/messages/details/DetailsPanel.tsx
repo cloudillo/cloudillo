@@ -15,6 +15,7 @@ import {
 	MenuDivider,
 	MenuItem,
 	ProfilePicture,
+	ProfilePopover,
 	Tab,
 	IcEdit,
 	Tabs,
@@ -170,7 +171,15 @@ export function DetailsPanel({
 						<Icon as={IcGroup} size="lg" />
 					)
 				) : (
-					peer && <ProfilePicture profile={peer} size="lg" />
+					peer && (
+						// ProfilePicture forwards no ref, so the HBox is the trigger. Mouse-only:
+						// the IdentityTag below is the keyboard/screen-reader stop.
+						<ProfilePopover idTag={peer.idTag}>
+							<HBox tabIndex={-1} aria-hidden="true">
+								<ProfilePicture profile={peer} size="lg" />
+							</HBox>
+						</ProfilePopover>
+					)
 				)}
 				<HBox gap={1} align="center" justify="center">
 					<Heading level={3} className="text-break">
@@ -210,7 +219,12 @@ export function DetailsPanel({
 				) : (
 					peer && (
 						<HBox gap={1} align="center" justify="center">
-							<IdentityTag idTag={peer.idTag} />
+							{/* IdentityTag forwards no ref, so the Text span is the trigger */}
+							<ProfilePopover idTag={peer.idTag}>
+								<Text>
+									<IdentityTag idTag={peer.idTag} />
+								</Text>
+							</ProfilePopover>
 							<Button
 								variant="ghost"
 								size="sm"

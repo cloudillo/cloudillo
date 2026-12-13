@@ -9,7 +9,7 @@ import { AvatarGroup } from '../Avatar/index.js'
 import { displayName, PresenceAvatar } from '../Avatar/PresenceAvatar.js'
 import { Dropdown } from '../Dropdown/index.js'
 import { MenuHeader, MenuItem } from '../Menu/index.js'
-import { PersonHover } from '../Person/index.js'
+import { ProfilePopover } from '../Person/ProfilePopover.js'
 import { mergeClasses } from '../utils.js'
 
 /**
@@ -97,46 +97,48 @@ export function DocBarPresence({
 			trigger={
 				<AvatarGroup max={max} size="sm" onClick={onUserClick ? onFaceClick : undefined}>
 					{users.map((user) => (
-						// Tap opens the roster, so only hover shows the card here
-						<PersonHover
+						<PresenceAvatar
 							key={user.idTag ?? user.connId}
-							idTag={user.idTag ?? ''}
-							tapOpens={false}
-							disabled={!user.idTag}
-						>
-							<PresenceAvatar
-								user={user}
-								size="sm"
-								guestLabel={guestLabel}
-								title={rowLabel(user)}
-							/>
-						</PersonHover>
+							user={user}
+							size="sm"
+							guestLabel={guestLabel}
+							title={rowLabel(user)}
+						/>
 					))}
 				</AvatarGroup>
 			}
 			{...props}
 		>
 			<MenuHeader>{label}</MenuHeader>
-			{users.map((user) => (
-				<MenuItem
-					key={user.idTag ?? user.connId}
-					icon={
-						<PersonHover idTag={user.idTag ?? ''} disabled={!user.idTag}>
+			{users.map((user) => {
+				const row = (
+					<MenuItem
+						key={user.idTag ?? user.connId}
+						icon={
 							<PresenceAvatar
 								user={user}
 								size="xs"
 								guestLabel={guestLabel}
 								title={rowLabel(user)}
 							/>
-						</PersonHover>
-					}
-					label={rowLabel(user)}
-					// Two tabs of one person collapse to one row; say how many.
-					shortcut={user.connections > 1 ? `×${user.connections}` : undefined}
-					title={user.idTag}
-					onClick={onUserClick && !user.self ? () => onUserClick(user) : undefined}
-				/>
-			))}
+						}
+						label={rowLabel(user)}
+						// Two tabs of one person collapse to one row; say how many.
+						shortcut={user.connections > 1 ? `×${user.connections}` : undefined}
+						title={user.idTag}
+						onClick={onUserClick && !user.self ? () => onUserClick(user) : undefined}
+					/>
+				)
+				// Without a click handler the row opens the person's card; its capture click
+				// stops the menu's close-on-select, and the card portals into the menu surface
+				return !onUserClick && user.idTag ? (
+					<ProfilePopover key={user.idTag} idTag={user.idTag}>
+						{row}
+					</ProfilePopover>
+				) : (
+					row
+				)
+			})}
 		</Dropdown>
 	)
 }

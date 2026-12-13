@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { PresenceEntry } from '@cloudillo/core'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { jest } from '@jest/globals'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as React from 'react'
 
 import { DocBarPresence as DocBarPresenceBare } from '../components/DocBar/DocBarPresence.js'
 import { PersonActionsContext } from '../components/Person/PersonActionsContext.js'
 
 /**
- * Faces and roster icons render `PersonHover`. An empty node keeps it off the
- * app bus and the network; no actions means no card buttons.
+ * Faces and roster icons are bare `PresenceAvatar`s (no profile card in the
+ * presence stack). An empty node keeps avatars off the app bus and the network.
  */
 function DocBarPresence(props: React.ComponentProps<typeof DocBarPresenceBare>) {
 	return (
@@ -43,8 +44,7 @@ function faces(container: HTMLElement) {
 }
 
 describe('DocBarPresence', () => {
-	// jsdom has no matchMedia; `PersonHover` asks for `(hover: hover)`. Everything
-	// else (Menu's sheet query) stays false, so the roster is a dropdown.
+	// jsdom has no matchMedia; Menu's sheet query stays false, so the roster is a dropdown.
 	beforeEach(() => {
 		window.matchMedia = ((query: string) => ({
 			matches: query === '(hover: hover)',
@@ -106,6 +106,39 @@ describe('DocBarPresence', () => {
 
 		expect(screen.getByText('Szilárd Hajba (you)')).toBeTruthy()
 		expect(screen.getByText('Anon (guest)')).toBeTruthy()
+	})
+
+	describe('roster row', () => {
+		// The card's full-profile fetch: offline here
+		const realFetch = globalThis.fetch
+		beforeEach(() => {
+			globalThis.fetch = (() => Promise.reject(new Error('offline'))) as typeof fetch
+			jest.spyOn(console, 'warn').mockImplementation(() => {})
+		})
+		afterEach(() => {
+			globalThis.fetch = realFetch
+			jest.restoreAllMocks()
+		})
+
+		async function clickRow(props: React.ComponentProps<typeof DocBarPresenceBare>) {
+			const { container } = render(<DocBarPresence {...props} />)
+			fireEvent.click(container.querySelector('.c-dropdown-host__trigger') as HTMLElement)
+			fireEvent.click(screen.getByText('Szilárd Hajba'))
+			await act(async () => {})
+		}
+
+		it('opens the profile card, keeping the roster open', async () => {
+			await clickRow({ users: [SIGNED_IN, GUEST] })
+			expect(screen.getByRole('dialog', { name: SIGNED_IN.idTag })).toBeTruthy()
+			expect(screen.getByRole('menu')).toBeTruthy()
+		})
+
+		it('calls onUserClick instead when set', async () => {
+			const onUserClick = jest.fn()
+			await clickRow({ users: [SIGNED_IN, GUEST], onUserClick })
+			expect(onUserClick).toHaveBeenCalledWith(SIGNED_IN)
+			expect(screen.queryByRole('dialog')).toBeNull()
+		})
 	})
 })
 

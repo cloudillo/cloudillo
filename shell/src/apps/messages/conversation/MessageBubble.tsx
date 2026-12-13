@@ -12,7 +12,7 @@ import {
 	Link,
 	LoadingSpinner,
 	type MenuPosition,
-	PersonHover,
+	ProfilePopover,
 	ProfilePicture,
 	RichText,
 	Text,
@@ -112,7 +112,7 @@ function MessageBubbleComponent({
 			gutter={gutter}
 			leading={
 				showSender ? (
-					<PersonHover idTag={action.issuer.idTag}>
+					<ProfilePopover idTag={action.issuer.idTag}>
 						<Link
 							href={profilePath(urlContext, action.issuer.idTag)}
 							tabIndex={-1}
@@ -120,7 +120,7 @@ function MessageBubbleComponent({
 						>
 							<ProfilePicture profile={action.issuer} size="sm" hat={action.hat} />
 						</Link>
-					</PersonHover>
+					</ProfilePopover>
 				) : undefined
 			}
 			data-read-ts={createdAtToSeconds(action.createdAt)}
@@ -163,7 +163,7 @@ function MessageBubbleComponent({
 			)}
 			{showSender && (
 				// The avatar sits in the gutter; this Link holds the name and "via" text
-				<PersonHover idTag={action.issuer.idTag}>
+				<ProfilePopover idTag={action.issuer.idTag}>
 					<Link href={profilePath(urlContext, action.issuer.idTag)} className="mb-1">
 						<Text size="sm">
 							<HatVia
@@ -178,7 +178,7 @@ function MessageBubbleComponent({
 							)}
 						</Text>
 					</Link>
-				</PersonHover>
+				</ProfilePopover>
 			)}
 			{deleted ? (
 				<Text emphasis="muted" style={{ fontStyle: 'italic' }}>

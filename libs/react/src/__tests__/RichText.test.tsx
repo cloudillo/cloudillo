@@ -10,8 +10,8 @@ import { render } from '@testing-library/react'
 import * as React from 'react'
 
 // The person card pulls in the whole profile stack; the pill is all that matters here.
-jest.unstable_mockModule('../components/Person/PersonHover.js', () => ({
-	PersonHover: ({ children }: { children: React.ReactNode }) => <>{children}</>
+jest.unstable_mockModule('../components/Person/ProfilePopover.js', () => ({
+	ProfilePopover: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }))
 
 const { RichText } = await import('../components/RichText/RichText.js')

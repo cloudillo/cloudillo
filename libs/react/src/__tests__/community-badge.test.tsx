@@ -7,7 +7,7 @@ import { jest } from '@jest/globals'
 import { render, screen } from '@testing-library/react'
 import * as React from 'react'
 
-/** Stand in for `@cloudillo/core`, built from its submodules (see `person-hover.test.tsx`). */
+/** Stand in for `@cloudillo/core`, built from its submodules (see `profile-popover.test.tsx`). */
 jest.unstable_mockModule('@cloudillo/core', async () => {
 	return {
 		...(await (await import('./helpers.js')).coreSubmodules()),

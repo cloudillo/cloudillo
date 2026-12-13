@@ -22,14 +22,7 @@ import { useLoginInit } from './auth.js'
 import { rateLimitMessage } from './utils.js'
 
 type PanelState =
-	| 'loading'
-	| 'showing'
-	| 'approved'
-	| 'denied'
-	| 'expired'
-	| 'blocked'
-	| 'pollError'
-	| 'error'
+	'loading' | 'showing' | 'approved' | 'denied' | 'expired' | 'blocked' | 'pollError' | 'error'
 
 export function QrLoginPanel({ className }: { className?: string }) {
 	const { t } = useTranslation()

@@ -45,7 +45,7 @@
 		"cross-env": "^10.1.0",
 		"dayjs": "^1.11.23",
 		"debounce": "^4.0.0",
-		"downshift": "^9.5.3",
+		"downshift": "^9.6.0",
 		"esbuild": "^0.28.2",
 		"i18next": "^27.2.12",
 		"i18next-browser-languagedetector": "^8.3.1",

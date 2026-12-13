@@ -18,18 +18,7 @@ import type { SheetId } from './yjs-types'
  * Cell format attributes that exist on ExtendedCell — safe to index with.
  */
 export type CellStyleAttr =
-	| 'bl'
-	| 'it'
-	| 'ff'
-	| 'fs'
-	| 'fc'
-	| 'bg'
-	| 'ht'
-	| 'vt'
-	| 'un'
-	| 'cl'
-	| 'st'
-	| 'tb'
+	'bl' | 'it' | 'ff' | 'fs' | 'fc' | 'bg' | 'ht' | 'vt' | 'un' | 'cl' | 'st' | 'tb'
 
 /**
  * All format attributes accepted by setCellFormatExt(), including non-cell ones like 'bd'.

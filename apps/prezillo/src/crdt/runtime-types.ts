@@ -439,14 +439,7 @@ export interface StyleDefinition {
 
 // Palette color slot names (expanded)
 export type PaletteColorSlotName =
-	| 'background'
-	| 'text'
-	| 'accent1'
-	| 'accent2'
-	| 'accent3'
-	| 'accent4'
-	| 'accent5'
-	| 'accent6'
+	'background' | 'text' | 'accent1' | 'accent2' | 'accent3' | 'accent4' | 'accent5' | 'accent6'
 
 // Palette gradient slot names
 export type PaletteGradientSlotName = 'gradient1' | 'gradient2' | 'gradient3' | 'gradient4'

@@ -449,10 +449,7 @@ export function resolveViewBackground(
 }
 
 type BackgroundProperty =
-	| 'backgroundColor'
-	| 'backgroundGradient'
-	| 'backgroundImage'
-	| 'backgroundFit'
+	'backgroundColor' | 'backgroundGradient' | 'backgroundImage' | 'backgroundFit'
 
 /**
  * Set a background property on a view

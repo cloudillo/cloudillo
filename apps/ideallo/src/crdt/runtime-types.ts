@@ -283,11 +283,7 @@ export function isTextBearing(type: ObjectType): boolean {
 }
 
 export type TextBearingObject =
-	| TextObject
-	| StickyObject
-	| RectObject
-	| EllipseObject
-	| PolygonObject
+	TextObject | StickyObject | RectObject | EllipseObject | PolygonObject
 
 // Bounds helper type
 export interface Bounds {

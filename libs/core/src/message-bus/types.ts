@@ -96,14 +96,7 @@ export type MessageDirection = 'app>shell' | 'shell>app' | 'shell>sw' | 'sw>shel
 // ============================================
 
 export type MessageCategory =
-	| 'auth'
-	| 'storage'
-	| 'settings'
-	| 'sw'
-	| 'nav'
-	| 'ui'
-	| 'crdt'
-	| 'sensor'
+	'auth' | 'storage' | 'settings' | 'sw' | 'nav' | 'ui' | 'crdt' | 'sensor'
 
 // ============================================
 // AUTH MESSAGES

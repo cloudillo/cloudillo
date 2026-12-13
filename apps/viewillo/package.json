@@ -30,7 +30,7 @@
 		"@types/react-dom": "^19.3.0",
 		"@typescript/native": "npm:typescript@^7.0.2",
 		"cross-env": "^10.1.0",
-		"docx-preview": "^0.3.7",
+		"docx-preview": "^0.4.1",
 		"dompurify": "^3.5.1",
 		"esbuild": "^0.28.2",
 		"exceljs": "4.4.0",

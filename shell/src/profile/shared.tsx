@@ -375,14 +375,7 @@ export function ProviderSelectorStep({
 // 'unknown' is an error a newer server sent that this build does not know: shown as a
 // generic refusal, never as valid.
 export type IdTagError =
-	| ''
-	| 'invalid'
-	| 'used'
-	| 'nodns'
-	| 'address'
-	| 'network'
-	| 'unknown'
-	| undefined
+	'' | 'invalid' | 'used' | 'nodns' | 'address' | 'network' | 'unknown' | undefined
 
 export interface IdTagInputProps {
 	value: string

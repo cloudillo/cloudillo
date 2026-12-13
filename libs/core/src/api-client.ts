@@ -10,12 +10,7 @@ import { getInstanceUrl } from './urls.js'
 
 // Aborts are signaled via DOMException('AbortError'), not UploadError.
 export type UploadErrorKind =
-	| 'auth'
-	| 'forbidden'
-	| 'too_large'
-	| 'server'
-	| 'network'
-	| 'invalid_response'
+	'auth' | 'forbidden' | 'too_large' | 'server' | 'network' | 'invalid_response'
 
 export class UploadError extends Error {
 	readonly status?: number

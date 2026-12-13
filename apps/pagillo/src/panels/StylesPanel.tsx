@@ -43,17 +43,7 @@ import type { PanelProps } from './FormatPanel'
 import { useDocVersion } from './useY'
 
 export type Kind =
-	| 'len'
-	| 'pt'
-	| 'num'
-	| 'bool'
-	| 'font'
-	| 'color'
-	| 'weight'
-	| 'align'
-	| 'break'
-	| 'toc'
-	| 'text'
+	'len' | 'pt' | 'num' | 'bool' | 'font' | 'color' | 'weight' | 'align' | 'break' | 'toc' | 'text'
 
 /** [prop, English label (i18n key), editor, min (Fx for `len`/`pt`)] */
 export type FieldDef = [string, string, Kind, number?]

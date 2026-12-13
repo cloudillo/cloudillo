@@ -17,14 +17,7 @@ import type { Annotation, FreehandAnnotation, RectAnnotation } from '../types.js
 
 // Mirrors pdf-lib's internal LiteralObject (not exported)
 type PdfLiteral =
-	| PdfLiteralObject
-	| PdfLiteral[]
-	| PDFObject[]
-	| string
-	| number
-	| boolean
-	| null
-	| undefined
+	PdfLiteralObject | PdfLiteral[] | PDFObject[] | string | number | boolean | null | undefined
 interface PdfLiteralObject {
 	[name: string]: PdfLiteral | PDFObject
 }

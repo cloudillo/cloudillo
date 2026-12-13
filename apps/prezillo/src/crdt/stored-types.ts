@@ -35,21 +35,7 @@ export type ChildRef = [0 | 1, string]
 
 // Object type codes
 export type ObjectTypeCode =
-	| 'R'
-	| 'E'
-	| 'L'
-	| 'P'
-	| 'G'
-	| 'T'
-	| 'I'
-	| 'M'
-	| 'D'
-	| 'C'
-	| 'Q'
-	| 'F'
-	| 'Tg'
-	| 'S'
-	| 'V'
+	'R' | 'E' | 'L' | 'P' | 'G' | 'T' | 'I' | 'M' | 'D' | 'C' | 'Q' | 'F' | 'Tg' | 'S' | 'V'
 // R=rect, E=ellipse, L=line, P=path, G=polygon, T=text
 // I=image, M=embed (media), D=document embed
 // C=connector, Q=qrcode, F=pollframe, Tg=tablegrid, S=symbol, V=statevar

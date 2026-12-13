@@ -58,13 +58,7 @@ export function calendarSupports(components: string, comp: 'VEVENT' | 'VTODO'): 
 
 /** Recurrence presets. Keeps the common cases out of the raw RRULE editor. */
 export type RecurrencePreset =
-	| 'none'
-	| 'daily'
-	| 'weekdays'
-	| 'weekly'
-	| 'monthly'
-	| 'yearly'
-	| 'custom'
+	'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly' | 'custom'
 
 /** Classify an existing RRULE string as one of the presets (for display in editors). */
 export function detectRrulePreset(rrule: string | undefined): RecurrencePreset {

@@ -3,14 +3,7 @@
 
 // Color variants used across components
 export type ColorVariant =
-	| 'primary'
-	| 'secondary'
-	| 'accent'
-	| 'neutral'
-	| 'info'
-	| 'error'
-	| 'warning'
-	| 'success'
+	'primary' | 'secondary' | 'accent' | 'neutral' | 'info' | 'error' | 'warning' | 'success'
 
 // Elevation levels for panels and containers
 export type Elevation = 'low' | 'mid' | 'high'

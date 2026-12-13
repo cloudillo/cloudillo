@@ -37,7 +37,7 @@
 		"i18next-scanner-typescript": "^1.2.1",
 		"jest": "^30.5.2",
 		"jest-environment-jsdom": "^30.5.2",
-		"lucide": "^1.90.0",
+		"lucide": "^1.91.0",
 		"quill": "^2.0.3",
 		"quill-cursors": "^6.1.1",
 		"quill-delta": "^5.1.0",

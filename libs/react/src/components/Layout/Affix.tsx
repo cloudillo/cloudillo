@@ -8,12 +8,7 @@ import type { Spacing } from '../Box/HBox.js'
 import { createComponent, mergeClasses } from '../utils.js'
 
 export type AffixPosition =
-	| 'top'
-	| 'bottom'
-	| 'top-start'
-	| 'top-end'
-	| 'bottom-start'
-	| 'bottom-end'
+	'top' | 'bottom' | 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end'
 
 export interface AffixProps extends React.HTMLAttributes<HTMLDivElement> {
 	mode?: 'fixed' | 'sticky'

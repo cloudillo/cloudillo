@@ -191,13 +191,7 @@ export const POI_CATEGORIES: Record<PoiCategory, PoiCategoryInfo> = {
 }
 
 export type PoiGroupId =
-	| 'food_drink'
-	| 'shopping'
-	| 'health'
-	| 'tourism'
-	| 'transport'
-	| 'finance'
-	| 'services'
+	'food_drink' | 'shopping' | 'health' | 'tourism' | 'transport' | 'finance' | 'services'
 
 export interface PoiGroup {
 	id: PoiGroupId

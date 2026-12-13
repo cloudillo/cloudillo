@@ -23,13 +23,7 @@ export function classifyClose(code: number, connectedForMs: number, prevQuick: b
 }
 
 export type LargePostAction =
-	| 'refresh'
-	| 'tooLarge'
-	| 'denied'
-	| 'missing'
-	| 'refused'
-	| 'retry'
-	| 'reconnect'
+	'refresh' | 'tooLarge' | 'denied' | 'missing' | 'refused' | 'retry' | 'reconnect'
 
 /** What to do when the large-update POST did not return 2xx (`status` 0 = network error). */
 export function largePostFailure(status: number): LargePostAction {

@@ -137,16 +137,7 @@ export type StoredLink = Record<string, unknown>
 
 /** Default block type → paragraph style id (`m.styleMap`). */
 export type StyleMapKey =
-	| 'p'
-	| 'h1'
-	| 'h2'
-	| 'h3'
-	| 'h4'
-	| 'h5'
-	| 'h6'
-	| 'quote'
-	| 'code'
-	| 'caption'
+	'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'quote' | 'code' | 'caption'
 export type StyleMap = Partial<Record<StyleMapKey, string>>
 
 /**

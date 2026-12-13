@@ -419,17 +419,7 @@ export function resetPropertyGroup(
 
 /** Text style field names */
 export type TextStyleField =
-	| 'ff'
-	| 'fs'
-	| 'fw'
-	| 'fi'
-	| 'td'
-	| 'fc'
-	| 'ta'
-	| 'va'
-	| 'lh'
-	| 'ls'
-	| 'lb'
+	'ff' | 'fs' | 'fw' | 'fi' | 'td' | 'fc' | 'ta' | 'va' | 'lh' | 'ls' | 'lb'
 
 /**
  * Check if a specific text style field is overridden (has local value)

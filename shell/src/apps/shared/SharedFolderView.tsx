@@ -477,7 +477,11 @@ export function SharedFolderView({
 	// Opened a child file: render the viewer / app with a back action to the listing.
 	if (openFile) {
 		const fileType = openFile.fileType || 'BLOB'
-		if (fileType === 'CRDT' || fileType === 'RTDB') {
+		const isAppDoc = fileType === 'CRDT' || fileType === 'RTDB'
+		// A doc opens in its app at the share's level. A BLOB stays in the inline viewer: the
+		// folder-wide token must not reach the untrusted viewer app, and the backend refuses to
+		// narrow a scoped token to one file (`post_access_token`, bare-session branch).
+		if (isAppDoc) {
 			const appEl = renderSharedApp(openFile, {
 				token: scopedToken,
 				idTag,

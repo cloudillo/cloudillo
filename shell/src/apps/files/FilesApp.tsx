@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { effectiveContentType } from '@cloudillo/core'
 import {
 	Alert,
 	Button,
@@ -628,7 +629,7 @@ export function FilesApp() {
 					)
 					return
 				}
-				const app = appConfig?.mime[file.contentType]
+				const app = appConfig?.mime[effectiveContentType(file.contentType, file.fileName)]
 				if (app) {
 					const appName = app.split('/').pop()!
 					navigateToFile(file, appName, access)
@@ -1407,6 +1408,7 @@ export function FilesApp() {
 								}
 					}
 					isRemoteBrowsing={isRemoteBrowsing}
+					canCreate={canCreate}
 				/>
 			)}
 

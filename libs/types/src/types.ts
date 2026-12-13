@@ -1162,6 +1162,9 @@ export const tAppManifest = T.struct({
 	// Can't boot without trusted mode (allow-same-origin): the shell refuses to launch it untrusted
 	requiresTrusted: T.optional(T.boolean),
 
+	// Bundled but renders untrusted content: always boot in APP_SANDBOX (never allow-same-origin)
+	untrusted: T.optional(T.boolean),
+
 	// Needs the Presentation API, i.e. sandbox `allow-presentation`; honoured only when trusted
 	presentation: T.optional(T.boolean),
 

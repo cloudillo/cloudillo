@@ -164,6 +164,7 @@ export function SharedResourceView() {
 				// A level from a newer node gets the least a link can grant.
 				accessLevel:
 					tokenResult.accessLevel === 'unknown' ? 'read' : tokenResult.accessLevel,
+				tokenReadOnly: tokenResult.accessLevel === 'read',
 				ownerIdTag: api.idTag,
 				guestName,
 				refId,
@@ -244,6 +245,7 @@ export function SharedResourceView() {
 			token: tokenResult.token,
 			idTag,
 			access,
+			tokenReadOnly: tokenResult.accessLevel === 'read',
 			refId,
 			appConfig,
 			guestName,
@@ -279,7 +281,20 @@ export function SharedResourceView() {
 		)
 	}
 
-	// BLOB files: display inline (viewer)
+	// BLOB files: a registered viewer app first, else the inline viewer. Viewer apps are untrusted,
+	// so only a token known to be read-scoped reaches them (the raw level: 'unknown' fails closed).
+	const blobAppEl =
+		tokenResult.accessLevel === 'read' &&
+		renderSharedApp(file, {
+			token: tokenResult.token,
+			idTag,
+			access: 'read',
+			tokenReadOnly: true,
+			refId,
+			appConfig,
+			guestName
+		})
+	if (blobAppEl) return <>{blobAppEl}</>
 	return <BlobViewer file={file} token={tokenResult.token} idTag={idTag} />
 }
 

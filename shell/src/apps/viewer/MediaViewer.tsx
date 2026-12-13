@@ -5,7 +5,13 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import Lightbox from 'yet-another-react-lightbox'
 import 'yet-another-react-lightbox/styles.css'
-import { type FileView, getFileUrl } from '@cloudillo/core'
+import {
+	effectiveContentType,
+	extOf,
+	type FileView,
+	getFileUrl,
+	isGenericType
+} from '@cloudillo/core'
 import {
 	Button,
 	EmptyState,
@@ -24,6 +30,7 @@ import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 
 import { activeContextAtom } from '../../context/index.js'
 import { PdfViewer } from './PdfViewer.js'
+import { TextViewer } from './TextViewer.js'
 
 /** Trigger a browser download for a URL. */
 export function triggerDownload(url: string, fileName: string) {
@@ -85,14 +92,52 @@ export function triggerFileDownload(
 	setTimeout(() => iframe.remove(), 60_000)
 }
 
-/** Content types the MediaViewer renders inline (everything else is a pure download). */
-export function isViewerSupported(contentType?: string): boolean {
-	if (!contentType) return false
-	return (
-		contentType.startsWith('image/') ||
-		contentType.startsWith('video/') ||
-		contentType === 'application/pdf'
+export type ViewerKind = 'image' | 'video' | 'pdf' | 'audio' | 'text' | 'csv'
+
+const TEXT_TYPES = new Set([
+	'application/json',
+	'application/xml',
+	'application/x-yaml',
+	'application/yaml',
+	'application/javascript',
+	'application/x-sh'
+])
+const EXT_KINDS: Record<string, ViewerKind> = Object.fromEntries([
+	...['csv', 'tsv'].map((ext) => [ext, 'csv']),
+	...(
+		'txt log json yaml yml xml toml ini conf cfg js mjs ts tsx jsx ' +
+		'py rs go java c h cpp hpp cs rb php sh sql css scss'
 	)
+		.split(' ')
+		.map((ext) => [ext, 'text']),
+	...['mp3', 'ogg', 'oga', 'm4a', 'wav', 'flac', 'opus'].map((ext) => [ext, 'audio'])
+])
+
+/**
+ * Which built-in viewer renders a file, or `undefined` for a pure download. A generic type
+ * (`''`, `application/octet-stream`, `text/plain`) falls back to the file name's extension.
+ * `text/html` is never rendered.
+ */
+export function viewerKind(contentType = '', fileName?: string): ViewerKind | undefined {
+	contentType = effectiveContentType(contentType, fileName)
+	if (fileName && isGenericType(contentType)) {
+		const ext = extOf(fileName)
+		const kind = ext && Object.hasOwn(EXT_KINDS, ext) ? EXT_KINDS[ext] : undefined
+		if (kind) return kind
+	}
+	if (contentType.startsWith('image/')) return 'image'
+	if (contentType.startsWith('video/')) return 'video'
+	if (contentType.startsWith('audio/')) return 'audio'
+	if (contentType === 'application/pdf') return 'pdf'
+	if (contentType === 'text/csv' || contentType === 'text/tab-separated-values') return 'csv'
+	if (contentType === 'text/html') return undefined
+	if (contentType.startsWith('text/') || TEXT_TYPES.has(contentType)) return 'text'
+	return undefined
+}
+
+/** Content types the MediaViewer renders inline (everything else is a pure download). */
+export function isViewerSupported(contentType?: string, fileName?: string): boolean {
+	return !!viewerKind(contentType, fileName)
 }
 
 export interface MediaViewerProps {
@@ -119,9 +164,9 @@ export function MediaViewer({ file, idTag, token, onBack, onDownload }: MediaVie
 
 	const fileId = file.contentId
 	const contentType = file.contentType
-	const isImage = contentType.startsWith('image/')
-	const isVideo = contentType.startsWith('video/')
-	const isPdf = contentType === 'application/pdf'
+	const kind = viewerKind(contentType, file.fileName)
+	const isImage = kind === 'image'
+	const isVideo = kind === 'video'
 
 	const videoRef = React.useRef<HTMLVideoElement>(null)
 
@@ -148,7 +193,7 @@ export function MediaViewer({ file, idTag, token, onBack, onDownload }: MediaVie
 	// fall through to the final block rather than render a broken one — that block names
 	// the refusal as the cause, since the download route builds the same URL and fails too.
 	// `posterUrl` is the exception: `poster` is optional and React omits it when undefined.
-	// The three flags are mutually exclusive, so at most one branch runs and one URL is used.
+	// `kind` picks at most one branch, so one URL is used; audio/text/csv read the original.
 	const url = getFileUrl(idTag, fileId, isImage ? 'vis.hd' : isVideo ? 'vid.hd' : undefined, {
 		token
 	})
@@ -195,8 +240,12 @@ export function MediaViewer({ file, idTag, token, onBack, onDownload }: MediaVie
 		</Text>
 	)
 
-	// Render video viewer
-	if (isVideo && url) {
+	const downloadButton = (
+		<Button onClick={handleDownload} icon={<IcDownload />} aria-label={t('Download')} />
+	)
+
+	// Render video / audio player
+	if ((isVideo || kind === 'audio') && url) {
 		return (
 			<ImmersiveOverlay
 				open
@@ -207,39 +256,61 @@ export function MediaViewer({ file, idTag, token, onBack, onDownload }: MediaVie
 						{backButton}
 						{fileNameText}
 						<ToolbarDivider />
-						<Button
-							onClick={handleDownload}
-							icon={<IcDownload />}
-							aria-label={t('Download')}
-						/>
-						<Button
-							onClick={handleVideoFullscreen}
-							icon={<IcFullscreen />}
-							aria-label={t('Fullscreen')}
-						/>
+						{downloadButton}
+						{isVideo && (
+							<Button
+								onClick={handleVideoFullscreen}
+								icon={<IcFullscreen />}
+								aria-label={t('Fullscreen')}
+							/>
+						)}
 					</Toolbar>
 				}
 			>
-				<VideoPlayer
-					ref={videoRef}
-					inverse
-					autoPlay
-					src={url}
-					poster={posterUrl}
-					style={{ maxHeight: '100%' }}
-				/>
+				{isVideo ? (
+					<VideoPlayer
+						ref={videoRef}
+						inverse
+						autoPlay
+						src={url}
+						poster={posterUrl}
+						style={{ maxHeight: '100%' }}
+					/>
+				) : (
+					<audio controls autoPlay src={url} aria-label={file.fileName} />
+				)}
 			</ImmersiveOverlay>
 		)
 	}
 
 	// Render PDF viewer
-	if (isPdf && url) {
+	if (kind === 'pdf' && url) {
 		return (
 			<PdfViewer
 				url={url}
 				fileName={file.fileName}
 				onBack={onBack}
 				onDownload={handleDownload}
+			/>
+		)
+	}
+
+	// Render text / CSV viewer
+	if ((kind === 'text' || kind === 'csv') && url) {
+		return (
+			<TextViewer
+				url={url}
+				fileName={file.fileName}
+				csv={kind === 'csv'}
+				onBack={onBack}
+				controls={
+					<Toolbar floating autoHide>
+						{backButton}
+						{fileNameText}
+						<ToolbarDivider />
+						{downloadButton}
+					</Toolbar>
+				}
 			/>
 		)
 	}

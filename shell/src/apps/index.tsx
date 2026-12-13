@@ -18,7 +18,10 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { version } from '../../package.json'
 import { fileViewUpdateAtom, useCtx, useGuestDocument } from '../context/index.js'
 import {
+	appAccess,
 	appAllowsPresentation,
+	appProvidedToken,
+	appRefId,
 	appRequiresTrusted,
 	appTrust,
 	disabledApps
@@ -48,6 +51,8 @@ interface MicrofrontendContainerProps {
 	appUrl: string
 	access?: 'read' | 'comment' | 'write'
 	token?: string // Optional pre-fetched token (for guest access via share links)
+	/** The provided `token` is known to be read-scoped */
+	tokenReadOnly?: boolean
 	refId?: string // Share link ref ID for guest token refresh
 	guestName?: string // Optional guest display name for awareness
 	params?: string // Launch params as serialized query string
@@ -59,16 +64,26 @@ export function MicrofrontendContainer({
 	app,
 	resId,
 	appUrl,
-	access,
-	token: providedToken,
+	access: requestedAccess,
+	token: callerToken,
+	tokenReadOnly,
 	refId,
 	guestName,
 	params,
 	onAccessConflict
 }: MicrofrontendContainerProps) {
+	// The container owns the rule: a flagged-untrusted app is launched read-only and never
+	// receives a share token that is not known to be read-scoped.
+	const access = appAccess(app, requestedAccess)
+	const providedToken = appProvidedToken(app, callerToken, tokenReadOnly)
+	// A refresh by refId would mint the full share token: dropped with it
+	const appRef = appRefId(app, refId, tokenReadOnly)
+	const { t } = useTranslation()
 	const ref = React.useRef<HTMLIFrameElement>(null)
 	const { api } = useApi()
 	const [auth] = useAuth()
+	// A dropped share token leaves a resolved anonymous visitor (`null`) with nothing to load as
+	const signInNeeded = !!callerToken && !providedToken && auth === null
 	const setDocumentTitle = useSetAtom(documentTitleAtom)
 	const documentTitle = useAtomValue(documentTitleAtom)
 	// The app marks the document dirty while its writes are queued offline. The
@@ -99,6 +114,8 @@ export function MicrofrontendContainer({
 	const requiresTrusted = appRequiresTrusted(app)
 	const allowPresentation = appAllowsPresentation(app)
 	const refused = requiresTrusted && trustLevel !== 'trusted'
+	// Neither launches: no token request, no iframe, no timeout
+	const blocked = refused || signInNeeded
 	const timeoutRef = React.useRef<number | undefined>(undefined)
 	// Track the app window for subscription persistence across effect re-runs
 	const appWindowRef = React.useRef<Window | null>(null)
@@ -133,7 +150,7 @@ export function MicrofrontendContainer({
 		access,
 		api,
 		auth,
-		refId,
+		refId: appRef,
 		onAccessConflict
 	})
 
@@ -208,7 +225,7 @@ export function MicrofrontendContainer({
 		function onLoad() {
 			// Skip if already initialized (prevents re-running on auth/api changes)
 			// Only re-run when core structure changes (app, resId, retry)
-			if (initializedRef.current || refused) {
+			if (initializedRef.current || blocked) {
 				return
 			}
 
@@ -469,7 +486,7 @@ export function MicrofrontendContainer({
 		// Minimal dependencies - only things that require re-creating the iframe/subscription
 		// Auth/token changes are handled by token refresh mechanism and refs, not effect re-runs
 		// isReady transitions false→true once when api/auth become available, preventing re-runs on token renewal
-		[app, appUrl, resId, retryCount, isReady, refused]
+		[app, appUrl, resId, retryCount, isReady, blocked]
 	)
 
 	// clipboard-read/clipboard-write are required for in-app context-menu
@@ -492,12 +509,16 @@ export function MicrofrontendContainer({
 			allowFullScreen
 			autoFocus
 		>
-			<AppLoadingIndicator
-				stage={loadingStage}
-				onRetry={closeCodeError(errorCode).retry ? handleRetry : undefined}
-				errorMessage={errorMessage}
-				errorCode={errorCode}
-			/>
+			{signInNeeded ? (
+				<AppLoadingIndicator stage="error" errorMessage={t('Sign in to view this file')} />
+			) : (
+				<AppLoadingIndicator
+					stage={loadingStage}
+					onRetry={closeCodeError(errorCode).retry ? handleRetry : undefined}
+					errorMessage={errorMessage}
+					errorCode={errorCode}
+				/>
+			)}
 		</AppFrame>
 	)
 }
@@ -629,6 +650,7 @@ export function ExternalApp({ className }: { className?: string }) {
 				appUrl={`${app.url}`}
 				access={effectiveAccess}
 				token={guestToken}
+				tokenReadOnly={isGuestAccess ? guestDocument.tokenReadOnly : undefined}
 				guestName={guestName}
 				params={paramsStr}
 				onAccessConflict={handleAccessConflict}

@@ -9,6 +9,7 @@
  * the user with a choice to upload as-is or convert to a native document.
  */
 
+import { effectiveContentType } from '@cloudillo/core'
 import { friendlyError, useAuth, useToast } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,8 +17,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { useContextAwareApi, useCtx, useCurrentContextIdTag } from '../../../context/index.js'
 import { getImportHandlers, type ImportHandler } from '../../../manifest-registry.js'
-import { setPendingImport } from '../../../message-bus/handlers/import.js'
-import { appPath } from '../../../routes.js'
+import { convertToApp } from '../convert-to-app.js'
 import { type UseUploadQueueOptions, useUploadQueue } from './useUploadQueue.js'
 
 // ============================================
@@ -105,50 +105,22 @@ export function useSmartUpload(options?: UseUploadQueueOptions) {
 			setPendingConversions((prev) => prev.filter((pc) => pc.file !== file))
 
 			try {
-				// Create document (RTDB for apps like notillo, CRDT for others)
-				const fileType = handler.manifest.capabilities?.includes('rtdb') ? 'RTDB' : 'CRDT'
-				const res = await api.files.create({
-					fileType,
-					contentType: handler.targetMimeType,
-					parentId: options?.parentId || undefined,
-					channel: options?.parentId ? undefined : options?.channel
-				})
-				if (!res?.contentId) {
-					console.error('[SmartUpload] Failed to create document: no fileId returned')
-					return
-				}
-
-				// Set filename (strip extension, add nothing — calcillo shows as-is)
-				const baseName = file.name.replace(/\.[^.]+$/, '')
-				await api.files.update(res.id, {
-					fileName: baseName || t('Untitled document')
-				})
-
-				// Read file as base64 — use proper UTF-8 encoding for text files
-				const detectedType = detectMimeType(file)
-				let base64: string
-				if (detectedType.startsWith('text/')) {
-					const text = await file.text()
-					base64 = arrayBufferToBase64(
-						new TextEncoder().encode(text).buffer as ArrayBuffer
-					)
-				} else {
-					const buffer = await file.arrayBuffer()
-					base64 = arrayBufferToBase64(buffer)
-				}
-
 				const ownerTag = contextIdTag || auth?.idTag
 				if (!ownerTag) throw new Error('[SmartUpload] Missing owner tag for import')
-				const resId = `${ownerTag}:${res.contentId}`
 
-				setPendingImport(resId, {
-					sourceMimeType: detectedType,
+				const path = await convertToApp({
+					api,
+					handler,
 					fileName: file.name,
-					data: base64
+					sourceMimeType: detectMimeType(file),
+					data: await file.arrayBuffer(),
+					parentId: options?.parentId,
+					channel: options?.channel,
+					ownerTag,
+					urlCtx,
+					t
 				})
-
-				const appId = handler.manifest.id
-				navigate(appPath(urlCtx, appId, resId, { import: 1 }))
+				navigate(path)
 			} catch (err) {
 				console.error('[SmartUpload] Conversion failed:', err)
 				toast.error(friendlyError(t, err))
@@ -199,28 +171,12 @@ export function useSmartUpload(options?: UseUploadQueueOptions) {
 
 /**
  * Detect MIME type with extension-based fallback.
- * Browsers often report .md files as "" or "text/plain" or "text/x-markdown".
+ * Browsers often report .md files as "" or "text/plain" or "text/x-markdown", and
+ * .docx/.xlsx as "" or "application/octet-stream".
  */
 function detectMimeType(file: globalThis.File): string {
 	if (file.type === 'text/x-markdown') return 'text/markdown'
-	if (file.type && file.type !== 'text/plain') return file.type
-	const ext = file.name.split('.').pop()?.toLowerCase()
-	if (ext === 'md' || ext === 'markdown') return 'text/markdown'
-	return file.type || 'application/octet-stream'
-}
-
-/**
- * Convert ArrayBuffer to base64 string using chunked encoding.
- * Avoids btoa() input size limits and O(n^2) string concatenation.
- */
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-	const bytes = new Uint8Array(buffer)
-	const chunks: string[] = []
-	const chunkSize = 8192
-	for (let i = 0; i < bytes.length; i += chunkSize) {
-		chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)))
-	}
-	return btoa(chunks.join(''))
+	return effectiveContentType(file.type, file.name) || 'application/octet-stream'
 }
 
 // vim: ts=4

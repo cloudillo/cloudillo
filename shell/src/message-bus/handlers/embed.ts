@@ -25,7 +25,7 @@ import {
 } from '@cloudillo/core'
 
 import { shellEmbedAppName } from '../../app-name.js'
-import { appRequiresTrusted, appTrust } from '../../app-trust.js'
+import { appAccess, appRequiresTrusted, appTrust, isFlaggedUntrusted } from '../../app-trust.js'
 // The leaf modules, not manifest-registry.ts: that one pulls in the icon registry and React
 import { bundledManifests } from '../../bundled-manifests.js'
 import { disabledApps } from '../../disabled-apps.js'
@@ -45,10 +45,14 @@ function canRender(contentType: string): boolean {
 
 /**
  * Whether `appName` is one of ours. A relayed nested render arrives from the host app's
- * window, so it is the host's attested name that is checked here.
+ * window, so it is the host's attested name that is checked here. A flagged-untrusted app
+ * (viewillo) renders hostile content, so it is not ours for this purpose.
  */
 function isOwnApp(appName: string | undefined): boolean {
-	return [...shellManifests, ...bundledManifests].some((m) => m.id === appName)
+	return (
+		[...shellManifests, ...bundledManifests].some((m) => m.id === appName) &&
+		!isFlaggedUntrusted(appName)
+	)
 }
 
 /**
@@ -185,6 +189,8 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 		}
 
 		const appName = shellEmbedAppName(targetContentType)
+		// A flagged-untrusted target (viewillo) only ever gets read, as at top level
+		const grantedAccess = appAccess(appName, requestedAccess)
 		// Trust level alone decides same-origin, as for a shell-rendered embed (`shell-embed.ts`):
 		// a trusted app runs on its real origin, an untrusted one stays sandboxed.
 		const trusted = appTrust(appName) === 'trusted'
@@ -229,7 +235,7 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 			// Through the via instance for a nested embed, else through the host's own document.
 			// Re-run by `handlers/auth.ts` when a late reload finds the token stale.
 			const viaKey = via ? msg.relayedFrom : undefined
-			const scope = `file:${tgtFileId}:${getAccessSuffix(requestedAccess)}`
+			const scope = `file:${tgtFileId}:${getAccessSuffix(grantedAccess)}`
 			const remint = () =>
 				mintEmbedToken(bus, appWindow, contextIdTag, srcFileId, scope, viaKey)
 			const minted = await remint()

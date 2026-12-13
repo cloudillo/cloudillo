@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { effectiveContentType, getFileUrl } from '@cloudillo/core'
 import {
 	ActionSheet,
 	ActionSheetDivider,
 	ActionSheetItem,
 	ActionSheetSubItem,
 	absChannel,
+	Button,
+	friendlyError,
 	IcDownload,
 	IcDuplicate,
 	IcPin,
@@ -31,12 +34,14 @@ import { useNavigate } from 'react-router-dom'
 import {
 	activeContextAtom,
 	isContextLeader,
+	useContextAwareApi,
 	useCtx,
 	useCurrentContextIdTag
 } from '../../../context/index.js'
 import { getIcon } from '../../../icon-registry.js'
 import {
 	IcApiKey,
+	IcConvert,
 	IcDeleteForever,
 	IcHand,
 	IcOpen,
@@ -47,11 +52,16 @@ import {
 	IcUnpin,
 	IcUnstar
 } from '../../../icons.js'
-import { getHandlersForContentType } from '../../../manifest-registry.js'
+import {
+	getHandlersForContentType,
+	getImportHandlers,
+	type ImportHandler
+} from '../../../manifest-registry.js'
 import { settingsPath } from '../../../routes.js'
 import { type FileHandItem, HandTypeConflictError, pickUp } from '../../../state/hand.js'
 import { fly, handTargetElAtom, prefersReducedMotion } from '../../../state/hand-fly.js'
 import { triggerFileDownload } from '../../viewer/MediaViewer.js'
+import { canConvert, convertToApp, fetchConvertSource } from '../convert-to-app.js'
 import type { File, FileOps, ViewMode } from '../types.js'
 import { isFileProcessing, MANAGED_FOLDER_ID } from '../types.js'
 import {
@@ -86,6 +96,9 @@ interface PickUpOpts {
 // On the very first pickup, HandChip is still mounting and handTargetElAtom
 // is still being populated. Poll across a handful of animation frames.
 const PICKUP_TARGET_POLL_FRAMES = 6
+
+// Module-level: the menu unmounts on click, so a component ref would not survive a double click
+let converting = false
 
 function doPickUp(opts: PickUpOpts) {
 	const ctxIdTag = opts.activeContextIdTag
@@ -174,6 +187,8 @@ export interface ContextMenuProps {
 	onClose: () => void
 	onShare?: (file: File) => void
 	isRemoteBrowsing?: boolean
+	/** May create documents in this folder ("Convert to…" makes one next to the source) */
+	canCreate?: boolean
 }
 
 export function ContextMenu({
@@ -184,7 +199,8 @@ export function ContextMenu({
 	fileOps,
 	onClose,
 	onShare,
-	isRemoteBrowsing
+	isRemoteBrowsing,
+	canCreate
 }: ContextMenuProps) {
 	const { t } = useTranslation()
 	const [auth] = useAuth()
@@ -194,6 +210,7 @@ export function ContextMenu({
 	const toast = useToast()
 	const navigate = useNavigate()
 	const { base } = useCtx()
+	const { api } = useContextAwareApi()
 
 	// Detect mobile for ActionSheet vs Menu
 	const isMobile = useIsMobile()
@@ -218,8 +235,10 @@ export function ContextMenu({
 
 	const selectedFileIds = selectedFiles.map((f) => f.id)
 
+	// A generic stored type (octet-stream `.xlsx`) resolves by extension, as the open path does
+	const mimeType = effectiveContentType(file.contentType, file.fileName)
 	// Get handlers for "Open with" submenu
-	const handlers = isSingleSelect && !isFolder ? getHandlersForContentType(file.contentType) : []
+	const handlers = isSingleSelect && !isFolder ? getHandlersForContentType(mimeType) : []
 	// Collect all launch modes from all handlers
 	const launchModeEntries = handlers.flatMap((h) =>
 		(h.manifest.launchModes ?? []).map((mode) => ({
@@ -229,6 +248,78 @@ export function ContextMenu({
 	)
 	// Show "Open with" when multiple handlers exist or there are launch modes
 	const showOpenWith = handlers.length > 1 || launchModeEntries.length > 0
+
+	// "Convert to…": a local, single BLOB whose type an app can import
+	const importHandlers = canConvert(file, {
+		isSingleSelect,
+		isRemoteBrowsing,
+		isManagedView,
+		canCreate
+	})
+		? getImportHandlers(mimeType)
+		: []
+
+	async function doConvert(handler: ImportHandler) {
+		if (converting) {
+			toast.info(t('A conversion is already in progress'))
+			return
+		}
+		converting = true
+		const progress = toast.info(t('Converting…'), { duration: 0 })
+		// A slow conversion must not pull the user back from wherever they went meanwhile
+		const startPath = window.location.pathname
+		try {
+			const ownerTag = contextIdTag ?? auth?.idTag
+			const url = ownerTag && file.contentId && getFileUrl(ownerTag, file.contentId)
+			if (!api || !ownerTag || !url) throw new Error('[ContextMenu] Cannot convert file')
+			const data = await fetchConvertSource(url)
+			if (data === 'tooLarge') {
+				toast.error(t('This file is too large to convert'))
+				return
+			}
+			const path = await convertToApp({
+				api,
+				handler,
+				fileName: file.fileName,
+				sourceMimeType: mimeType,
+				data,
+				parentId: file.parentId && file.parentId !== '__root__' ? file.parentId : undefined,
+				channel: file.channel,
+				ownerTag,
+				urlCtx: base,
+				t
+			})
+			if (window.location.pathname === startPath) {
+				navigate(path)
+			} else {
+				// The parked bytes expire after 5 minutes (`setPendingImport`); opening later
+				// shows an empty document.
+				toast.success(t('Conversion finished'), {
+					actions: <Button onClick={() => navigate(path)}>{t('Open')}</Button>
+				})
+			}
+		} catch (err) {
+			console.error('[ContextMenu] Conversion failed:', err)
+			toast.error(friendlyError(t, err))
+		} finally {
+			toast.dismiss(progress)
+			converting = false
+		}
+	}
+
+	const convertItem = (h: ImportHandler, label: string) => {
+		const AppIcon = getIcon(h.manifest.icon)
+		return (
+			<Item
+				key={h.manifest.id + h.targetMimeType}
+				icon={AppIcon ? <AppIcon /> : <IcConvert />}
+				label={label}
+				onClick={handleAction(() => {
+					void doConvert(h)
+				})}
+			/>
+		)
+	}
 
 	/*
 	 * `useFileOwnerScope` is the authority on sharing standing, and the menu deliberately does NOT
@@ -367,6 +458,18 @@ export function ContextMenu({
 							/>
 						)
 					})}
+				</Sub>
+			)}
+
+			{/* Convert to <app> - single local BLOB with import handlers */}
+			{importHandlers.length === 1 &&
+				convertItem(
+					importHandlers[0],
+					t('Convert to {{appName}}', { appName: importHandlers[0].manifest.name })
+				)}
+			{importHandlers.length > 1 && (
+				<Sub icon={<IcConvert />} label={t('Convert to…')}>
+					{importHandlers.map((h) => convertItem(h, h.manifest.name))}
 				</Sub>
 			)}
 

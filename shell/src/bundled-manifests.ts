@@ -25,6 +25,7 @@ import { manifest as prezilloManifest } from '../../apps/prezillo/src/manifest.j
 import { manifest as quilloManifest } from '../../apps/quillo/src/manifest.js'
 import { manifest as scanilloManifest } from '../../apps/scanillo/src/manifest.js'
 import { manifest as taskilloManifest } from '../../apps/taskillo/src/manifest.js'
+import { manifest as viewilloManifest } from '../../apps/viewillo/src/manifest.js'
 
 export const bundledManifests: AppManifest[] = [
 	quilloManifest,
@@ -34,7 +35,8 @@ export const bundledManifests: AppManifest[] = [
 	pagilloManifest,
 	notilloManifest,
 	mapilloManifest,
-	scanilloManifest
+	scanilloManifest,
+	viewilloManifest
 ]
 
 /** Not registered as apps; only their glyphs and placeholders are used, so existing files still draw. */

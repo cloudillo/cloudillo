@@ -25,6 +25,8 @@ export * from './jwt.js'
 // Message bus (unified communication layer)
 export * from './message-bus/index.js'
 export * from './presence.js'
+export * from './read-capped.js'
+export * from './file-type.js'
 export * from './search.js'
 export * from './site.js'
 export * from './site-islands.js'

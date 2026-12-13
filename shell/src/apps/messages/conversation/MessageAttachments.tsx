@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { type FileView, getFileUrl, getOptimalImageVariant } from '@cloudillo/core'
+import {
+	effectiveContentType,
+	type FileView,
+	getFileUrl,
+	getOptimalImageVariant
+} from '@cloudillo/core'
 import {
 	Badge,
 	BadgeAnchor,
@@ -17,7 +22,12 @@ import type { ActionView } from '@cloudillo/types'
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 
+import { blobViewerAppId } from '../../../app-trust.js'
+import { useCtx } from '../../../context/index.js'
+import { appPath } from '../../../routes.js'
+import { useAppConfig } from '../../../utils.js'
 import { isViewerSupported, MediaViewer, triggerFileDownload } from '../../viewer/MediaViewer.js'
 
 type Attachment = NonNullable<ActionView['attachments']>[number]
@@ -141,6 +151,9 @@ export function useAttachmentFile(
 ): { meta: FileView | undefined; name: string; download: () => void; open: () => void } {
 	const { t } = useTranslation()
 	const { api } = useApi()
+	const [appConfig] = useAppConfig()
+	const navigate = useNavigate()
+	const ctxBase = useCtx().base
 	const [meta, setMeta] = React.useState<FileView | undefined>()
 
 	React.useEffect(() => {
@@ -159,7 +172,16 @@ export function useAttachmentFile(
 
 	const name = meta?.fileName ?? t('Attachment')
 	const download = () => triggerFileDownload(idTag, att.contentId, name)
-	const open = () => (meta && isViewerSupported(meta.contentType) ? onOpen(meta) : download())
+	const open = () => {
+		// A type with a viewer app (viewillo for md/docx/xlsx) opens there, read-only
+		const appId =
+			meta &&
+			blobViewerAppId(effectiveContentType(meta.contentType, meta.fileName), appConfig)
+		if (appId) {
+			navigate(appPath(ctxBase, appId, `${idTag}:${att.contentId}`, { access: 'read' }))
+		} else if (meta && isViewerSupported(meta.contentType, meta.fileName)) onOpen(meta)
+		else download()
+	}
 	return { meta, name, download, open }
 }
 

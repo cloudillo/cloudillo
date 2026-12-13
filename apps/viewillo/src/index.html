@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<!--
+			Rendered files are hostile: no inline script (blocks injected handlers and javascript:
+			URLs from docx), no remote images (tracking pixels). connect-src is any https: because
+			the file may live on any federated node. Fonts are served at /fonts/ on this origin.
+		-->
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src https:; form-action 'none'; base-uri 'none'"
+		/>
+		<title>Viewillo</title>
+		<meta
+			name="viewport"
+			content="user-scalable=no, width=device-width, initial-scale=1, maximum-scale=1.0, minimum-scale=1.0"
+		/>
+		<link rel="stylesheet" href="assets-@VERSION@/index.css" />
+	</head>
+
+	<body>
+		<div id="app" class="c-vbox"></div>
+		<div id="popper-container"></div>
+		<script type="module" src="assets-@VERSION@/index.js"></script>
+	</body>
+	<!-- vim: ts=4
+	-->
+</html>

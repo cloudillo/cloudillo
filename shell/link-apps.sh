@@ -12,3 +12,4 @@ ln -nfs ../../../apps/taskillo/dist ./dist/apps/taskillo
 ln -nfs ../../../apps/notillo/dist ./dist/apps/notillo
 ln -nfs ../../../apps/mapillo/dist ./dist/apps/mapillo
 ln -nfs ../../../apps/scanillo/dist ./dist/apps/scanillo
+ln -nfs ../../../apps/viewillo/dist ./dist/apps/viewillo

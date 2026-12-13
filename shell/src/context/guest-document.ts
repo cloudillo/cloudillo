@@ -16,6 +16,8 @@ export interface GuestDocumentInfo {
 	resId: string // Format: "idTag:fileId"
 	token: string
 	accessLevel: 'read' | 'comment' | 'write'
+	/** The token is known to be read-scoped (`accessLevel` maps an unknown level to 'read') */
+	tokenReadOnly: boolean
 	ownerIdTag: string
 	guestName?: string // Guest display name for awareness
 	refId?: string // Original share ref, for returning to /s/:refId (static shares)

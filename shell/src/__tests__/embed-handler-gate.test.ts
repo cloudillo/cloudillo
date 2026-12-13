@@ -286,6 +286,21 @@ describe('the embed guard on the picker and nested-embed handlers', () => {
 		expect(getAccessTokenVia).toHaveBeenCalledWith('f1', expect.stringMatching(/^file:f2:R/))
 	})
 
+	it('asks only for read access for a flagged-untrusted target, even from a write host', async () => {
+		const getAccessTokenVia = jest.fn(async () => ({ token: 't' }))
+		const api = { idTag: 'home.example', auth: { getAccessTokenVia } }
+		const bus = createBus({ resId: 'home.example:f1', access: 'write' }, api)
+
+		await bus.send('embed:open.req', {
+			targetFileId: 'f2',
+			targetContentType: 'cloudillo/viewillo',
+			sourceFileId: 'f1',
+			access: 'write'
+		})
+
+		expect(getAccessTokenVia).toHaveBeenCalledWith('f1', expect.stringMatching(/^file:f2:R/))
+	})
+
 	// quillo sends its own document as `owner:fileId`
 	it('accepts an owner-prefixed sourceFileId for the connection document', async () => {
 		const getAccessTokenVia = jest.fn(async () => ({ token: 't', accessLevel: 'read' }))

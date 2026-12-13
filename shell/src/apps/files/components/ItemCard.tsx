@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { effectiveContentType } from '@cloudillo/core'
 import {
 	Badge,
 	BadgeAnchor,
@@ -198,13 +199,13 @@ export const ItemCard = React.memo(function ItemCard({
 	const isLive = file.fileType === 'CRDT' || file.fileType === 'RTDB'
 	// Download-only: a stored blob with no registered viewer for its content type.
 	// These get a download icon/action instead of the misleading "view" eye.
-	const hasAppHandler = !!appConfig?.mime[file.contentType]
+	const hasAppHandler = !!appConfig?.mime[effectiveContentType(file.contentType, file.fileName)]
 	const downloadOnly =
 		!isFolder &&
 		!isLive &&
 		file.accessLevel !== 'none' &&
 		!hasAppHandler &&
-		!isViewerSupported(file.contentType) &&
+		!isViewerSupported(file.contentType, file.fileName) &&
 		(!file.fileType || file.fileType === 'BLOB')
 	const smartTimestamp = getSmartTimestamp(file)
 	const isProcessing = isFileProcessing(file)

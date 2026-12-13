@@ -1195,6 +1195,8 @@
 	"Import file": "Fájl importálása",
 	"This file can be converted to a native document:": "Ez a fájl natív dokumentummá konvertálható:",
 	"Convert to {{appName}}": "Konvertálás: {{appName}}",
+	"Convert to…": "Konvertálás más formátumba…",
+	"A conversion is already in progress": "Már folyamatban van egy konvertálás",
 	"Upload as file": "Feltöltés fájlként",
 	"{{count}} more file(s) to process_one": "Még {{count}} feldolgozandó fájl",
 	"{{count}} more file(s) to process_other": "Még {{count}} feldolgozandó fájl",
@@ -3272,5 +3274,10 @@
 	"Add tag…": "Címke hozzáadása…",
 	"Failed to add tag": "Nem sikerült hozzáadni a címkét",
 	"Failed to remove tag": "Nem sikerült eltávolítani a címkét",
-	"Full-access keys are turned off on this server.": "A teljes hozzáférésű kulcsok ki vannak kapcsolva ezen a szerveren."
+	"Preview truncated — download the file to see all of it": "Az előnézet csonkolva — a teljes tartalomhoz töltsd le a fájlt",
+	"Full-access keys are turned off on this server.": "A teljes hozzáférésű kulcsok ki vannak kapcsolva ezen a szerveren.",
+	"Sign in to view this file": "Jelentkezz be a fájl megtekintéséhez",
+	"Converting…": "Konvertálás…",
+	"This file is too large to convert": "Ez a fájl túl nagy a konvertáláshoz",
+	"Conversion finished": "A konvertálás kész"
 }

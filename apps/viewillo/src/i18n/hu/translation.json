@@ -1,0 +1,18 @@
+{
+	"View mode": "Nézet",
+	"Rendered": "Formázott",
+	"Source": "Forrás",
+	"Rendering document…": "Dokumentum megjelenítése…",
+	"This document could not be displayed": "A dokumentum nem jeleníthető meg",
+	"Rendering spreadsheet…": "Táblázat megjelenítése…",
+	"This spreadsheet could not be displayed": "A táblázat nem jeleníthető meg",
+	"This spreadsheet is empty": "A táblázat üres",
+	"Preview truncated — download the file to see all of it": "Az előnézet csonkolva — a teljes tartalomhoz töltsd le a fájlt",
+	"This file type cannot be previewed": "Ez a fájltípus nem tekinthető meg",
+	"Invalid file reference": "Érvénytelen fájlhivatkozás",
+	"Loading file…": "Fájl betöltése…",
+	"Failed to load file": "Nem sikerült betölteni a fájlt",
+	"This file is too large to preview": "A fájl túl nagy az előnézethez",
+	"Download the file to open it.": "Töltsd le a fájlt a megnyitáshoz.",
+	"Open this file from Cloudillo": "Nyisd meg a fájlt a Cloudillóban"
+}

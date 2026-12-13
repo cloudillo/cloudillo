@@ -44,7 +44,9 @@ export function AppHeader({
 				style={expanded ? { minWidth: 0 } : undefined}
 			>
 				{logo && (
-					<li className={mergeClasses('c-nav-item', expanded && 'sm-hide')}>{logo}</li>
+					<li className={mergeClasses('c-nav-item c-header-logo', expanded && 'sm-hide')}>
+						{logo}
+					</li>
 				)}
 				{start}
 			</ul>

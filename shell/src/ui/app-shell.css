@@ -97,6 +97,19 @@
 	}
 }
 
+/* lg+: the logo slot is exactly the app rail's column (5rem less the rail's border-right),
+   so the mark centres over the rail icons. margin-inline: 0 cancels OpalUI's nav-item side
+   margin, which would otherwise push the slot 0.5rem right. */
+@media (width >= 72rem) {
+	.c-nav.nav-top .c-header-logo {
+		flex: none;
+		margin-inline: 0;
+		display: flex;
+		justify-content: center;
+		width: calc(var(--shell-sidebar-width) - var(--border-w-lg, 0px));
+	}
+}
+
 /* Minimum tap target for the sign-in button, which loses its label below sm
    (the label span carries `sm-hide`) and shrinks to the icon alone. */
 .c-signin-button {

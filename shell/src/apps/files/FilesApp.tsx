@@ -1202,17 +1202,19 @@ export function FilesApp() {
 										{t('Showing cached data — you appear to be offline')}
 									</Alert>
 								)}
-								{viewMode === 'browse' && (
-									<FilterBar
-										roomName={scopeRoot}
-										folderName={
-											breadcrumbs.length > 1
-												? breadcrumbs[breadcrumbs.length - 1].name
-												: undefined
-										}
-									/>
-								)}
 							</VBox>
+						}
+						toolbar={
+							viewMode === 'browse' && (
+								<FilterBar
+									roomName={scopeRoot}
+									folderName={
+										breadcrumbs.length > 1
+											? breadcrumbs[breadcrumbs.length - 1].name
+											: undefined
+									}
+								/>
+							)
 						}
 					>
 						{isInitialLoading ? (

@@ -31,6 +31,13 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IcRecent, IcStar, IcUnstar } from '../../../icons.js'
+import {
+	FilterMenu,
+	FilterSheetGroup,
+	RemovableChip,
+	SheetGroup,
+	useNarrow
+} from '../../../ui/filter-bar.js'
 import { displayModeAtom, type FilesSortField, nextSort, sortAtom } from '../atoms.js'
 import {
 	countActiveFilters,
@@ -43,7 +50,7 @@ import {
 	useFilesFilters
 } from '../hooks/useFilesFilters.js'
 import type { DisplayMode } from './FilesBar.js'
-import { TagFilter } from './TagFilter.js'
+import { TagFilter } from '../../../ui/TagFilter.js'
 
 type TFn = ReturnType<typeof useTranslation>['t']
 
@@ -84,45 +91,13 @@ function extraOptions(t: TFn): Record<Extra, { label: string; values: Record<str
 	}
 }
 
-/** Content width below which the bar collapses */
-const COLLAPSE_PX = 720
-
-/** True while `ref`'s element is narrower than `px` (content width, not the viewport) */
-function useNarrow(ref: React.RefObject<HTMLElement | null>, px: number): boolean {
-	const [narrow, setNarrow] = React.useState(false)
-	React.useLayoutEffect(() => {
-		const el = ref.current
-		if (!el || typeof ResizeObserver === 'undefined') return
-		const check = () => setNarrow(el.clientWidth < px)
-		check()
-		const ro = new ResizeObserver(check)
-		ro.observe(el)
-		return () => ro.disconnect()
-	}, [ref, px])
-	return narrow
-}
-
-/** A labelled group of option chips inside the Filters sheet */
-function SheetGroup({ label, children }: { label: string; children: React.ReactNode }) {
-	return (
-		<VBox gap={1}>
-			<Text size="sm" emphasis="muted">
-				{label}
-			</Text>
-			<HBox gap={1} wrap role="group" aria-label={label}>
-				{children}
-			</HBox>
-		</VBox>
-	)
-}
-
 /**
  * The Files filter bar: Recent/Starred, Type, Access, pinned extras + `⋯`,
  * Tags, Clear; then Sort and List/Grid at the end of the row, wrapping together to a right-aligned
  * second row when they don't fit (on phones they always have their own row). All filter state is
- * in the URL (`useFilesFilters`). Below ~720px of content width the bar collapses to
- * `[Filters · n] [Tags]`, the rest moving into a Filters sheet, plus a scrolling row of
- * the active filters.
+ * in the URL (`useFilesFilters`). When the bar itself is narrower than 720px (`useNarrow`) it
+ * collapses to `[Filters · n] [Tags]`, the rest moving into a Filters sheet, plus a scrolling row of
+ * the active filters. Hide-on-scroll (`autoHide`) follows `isMobile`.
  */
 export function FilterBar({ roomName, folderName }: { roomName: string; folderName?: string }) {
 	const { t } = useTranslation()
@@ -130,9 +105,9 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 	const [sort, setSort] = useAtom(sortAtom)
 	const [displayMode, setDisplayMode] = useAtom(displayModeAtom)
 	const isMobile = useIsMobile()
+	// Collapse on the bar's own width (a docked details panel narrows it), not the viewport
 	const barRef = React.useRef<HTMLDivElement>(null)
-	// ResizeObserver, not a container query: the collapse also swaps what React renders
-	const narrow = useNarrow(barRef, COLLAPSE_PX)
+	const narrow = useNarrow(barRef, 720)
 	const [sheetOpen, setSheetOpen] = React.useState(false)
 
 	// A finder flipping the derived scope (no explicit `scope`): announce it
@@ -152,6 +127,13 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 
 	const types = typeLabels(t)
 	const accesses = accessLabels(t)
+	const typeProps = {
+		label: t('Type'),
+		allLabel: t('Any type'),
+		options: (Object.keys(types) as FilesType[]).map((v) => ({ value: v, label: types[v] })),
+		value: filters.type ?? undefined,
+		onChange: (v: FilesType | undefined) => setFilter({ type: v ?? null })
+	}
 	const extras = extraOptions(t)
 	const sorts = sortLabels(t)
 	const unpinned = EXTRA_KEYS.filter((key) => !filters[key])
@@ -264,30 +246,28 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 		)
 	})
 
-	function removable(key: string, label: string, onRemove: () => void) {
-		return (
-			<Tag
-				key={key}
-				color="primary"
-				onRemove={onRemove}
-				removeLabel={t('Remove {{filter}} filter', { filter: label })}
-			>
-				{label}
-			</Tag>
-		)
-	}
-
 	// Collapsed: the active sheet filters as a scrolling row of removable chips
 	const activeRow = narrow && sheetCount > 0 && (
 		<Toolbar className="scroll" aria-label={t('Active filters')}>
-			{filters.recent && removable('recent', t('Recent'), () => setFilter({ recent: null }))}
-			{filters.starred &&
-				removable('starred', t('Starred'), () => setFilter({ starred: null }))}
-			{filters.type &&
-				removable('type', types[filters.type], () => setFilter({ type: null }))}
-			{filters.access.map((a) =>
-				removable(`access-${a}`, accesses[a], () => setFilter({ access: nextAccess(a) }))
+			{filters.recent && (
+				<RemovableChip label={t('Recent')} onRemove={() => setFilter({ recent: null })} />
 			)}
+			{filters.starred && (
+				<RemovableChip label={t('Starred')} onRemove={() => setFilter({ starred: null })} />
+			)}
+			{filters.type && (
+				<RemovableChip
+					label={types[filters.type]}
+					onRemove={() => setFilter({ type: null })}
+				/>
+			)}
+			{filters.access.map((a) => (
+				<RemovableChip
+					key={`access-${a}`}
+					label={accesses[a]}
+					onRemove={() => setFilter({ access: nextAccess(a) })}
+				/>
+			))}
 			{extraChips}
 		</Toolbar>
 	)
@@ -296,20 +276,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 		<ActionSheet isOpen={sheetOpen} onClose={() => setSheetOpen(false)} title={t('Filters')}>
 			<VBox gap={3} padding={2}>
 				<SheetGroup label={t('Filters')}>{finderToggles}</SheetGroup>
-				<SheetGroup label={t('Type')}>
-					<Tag pressed={!filters.type} onClick={() => setFilter({ type: null })}>
-						{t('Any type')}
-					</Tag>
-					{(Object.keys(types) as FilesType[]).map((type) => (
-						<Tag
-							key={type}
-							pressed={filters.type === type}
-							onClick={() => setFilter({ type })}
-						>
-							{types[type]}
-						</Tag>
-					))}
-				</SheetGroup>
+				<FilterSheetGroup {...typeProps} />
 				<SheetGroup label={t('Access')}>
 					{(Object.keys(accesses) as FilesAccess[]).map((access) => (
 						<Tag
@@ -375,27 +342,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 					) : (
 						<>
 							{finderToggles}
-							<Menu
-								trigger={
-									<Tag caret color={filters.type ? 'primary' : undefined}>
-										{filters.type ? types[filters.type] : t('Type')}
-									</Tag>
-								}
-							>
-								<MenuItem
-									label={t('Any type')}
-									selected={!filters.type}
-									onClick={() => setFilter({ type: null })}
-								/>
-								{(Object.keys(types) as FilesType[]).map((type) => (
-									<MenuItem
-										key={type}
-										label={types[type]}
-										selected={filters.type === type}
-										onClick={() => setFilter({ type })}
-									/>
-								))}
-							</Menu>
+							<FilterMenu {...typeProps} />
 							<Menu
 								trigger={
 									<Tag
@@ -457,7 +404,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 						</>
 					)}
 					{/* ms-auto, not a spacer: a spacer stays behind on row 1 when this group wraps */}
-					{!isMobile && (
+					{!narrow && (
 						<HBox gap={1} className="ms-auto" role="group" aria-label={t('View')}>
 							{sortControl}
 							{layoutControl}
@@ -465,7 +412,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 					)}
 				</Toolbar>
 				{activeRow}
-				{isMobile && (
+				{narrow && (
 					<Toolbar autoHide aria-label={t('View')}>
 						{sortControl}
 						<ToolbarSpacer />

@@ -6,7 +6,7 @@ import { HBox, IcTag, Popover, SearchInput, Tag, Text, VBox } from '@cloudillo/r
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useContextAwareApi } from '../../../context/index.js'
+import { useContextAwareApi } from '../context/index.js'
 
 const CLOUD_LIMIT = 30
 
@@ -14,10 +14,12 @@ export interface TagFilterProps {
 	/** URL `tags` (AND) */
 	selected: string[]
 	onChange: (tags: string[]) => void
+	/** Tag source; absent = files */
+	source?: 'files' | 'posts'
 }
 
 /** The filter bar's Tags button: up to 2 selected tags then `+n`; a popover with the tag cloud */
-export function TagFilter({ selected, onChange }: TagFilterProps) {
+export function TagFilter({ selected, onChange, source }: TagFilterProps) {
 	const { t } = useTranslation()
 	const { api } = useContextAwareApi()
 	const [open, setOpen] = React.useState(false)
@@ -29,7 +31,12 @@ export function TagFilter({ selected, onChange }: TagFilterProps) {
 			if (!open || !api) return
 			let cancelled = false
 			api.tags
-				.list({ include: ['counts'], limit: CLOUD_LIMIT, ...(prefix && { prefix }) })
+				.list({
+					include: ['counts'],
+					limit: CLOUD_LIMIT,
+					...(prefix && { prefix }),
+					...(source && { source })
+				})
 				.then((res) => {
 					if (!cancelled) setCloud(res)
 				})
@@ -40,7 +47,7 @@ export function TagFilter({ selected, onChange }: TagFilterProps) {
 				cancelled = true
 			}
 		},
-		[open, api, prefix]
+		[open, api, prefix, source]
 	)
 
 	function toggle(tag: string) {

@@ -33,6 +33,7 @@ import {
 	IcUnstar
 } from '../../../icons.js'
 import { DrawerToggle } from '../../../ui/DrawerToggle.js'
+import { useBarSearch } from '../../../ui/use-bar-search.js'
 import { useFileAccess } from '../hooks/useFileAccess.js'
 import type { BreadcrumbItem } from '../hooks/useFileNavigation.js'
 import type { FileOwnerScopeOverride } from '../hooks/useFileOwnerScope.js'
@@ -114,35 +115,15 @@ export function FilesBar({
 	const placeFolder = isBrowse && !allRooms ? currentFolder : undefined
 	const { access } = useFileAccess(placeFolder, ownerScope)
 
-	// Search: local text, written to `q` debounced (replace). Expanded whenever `q` is set.
-	const [text, setText] = React.useState(q)
-	const [searchOpen, setSearchOpen] = React.useState(false)
-	// A ref, so a parent re-render (new `onSearch` identity) does not restart the timer
-	const onSearchRef = React.useRef(onSearch)
-	onSearchRef.current = onSearch
-	React.useEffect(() => setText(q), [q])
 	// Navigating drops a pending keystroke, so it never lands as `q` on the new folder
-	React.useEffect(() => setText(q), [folderId])
-	React.useEffect(() => {
-		if (text === q) return
-		const timer = setTimeout(() => onSearchRef.current(text || null), 300)
-		return () => clearTimeout(timer)
-	}, [text, q])
-	const searchExpanded = searchOpen || !!q || !!text
-
-	function onSearchKeyDown(evt: React.KeyboardEvent<HTMLInputElement>) {
-		if (evt.key !== 'Escape') return
-		evt.preventDefault()
-		if (text) {
-			setText('')
-			onSearch(null)
-			return
-		}
-		setSearchOpen(false)
-		evt.currentTarget.blur()
-		// useKeyboardShortcuts ignores input targets, so the selection's Esc is ours here
-		if (selecting) onClearSelection()
-	}
+	const {
+		text,
+		open: searchOpen,
+		setOpen: setSearchOpen,
+		expanded: searchExpanded,
+		clear: clearSearch,
+		inputProps: searchInputProps
+	} = useBarSearch(q, onSearch, folderId)
 
 	// Title + crumb in reading order: Room › … › Parent › Folder
 	const root = breadcrumbs[0]
@@ -227,11 +208,11 @@ export function FilesBar({
 			autoFocus={searchOpen && !q}
 			className={isMobile ? 'flex-fill' : undefined}
 			aria-label={t('Search names in {{place}}', { place: title ?? '' })}
-			value={text}
-			onChange={(evt) => setText(evt.target.value)}
-			onKeyDown={onSearchKeyDown}
-			onBlur={() => {
-				if (!text) setSearchOpen(false)
+			{...searchInputProps}
+			onKeyDown={(evt) => {
+				searchInputProps.onKeyDown(evt)
+				// useKeyboardShortcuts ignores input targets, so the selection's Esc is ours here
+				if (evt.key === 'Escape' && !text && selecting) onClearSelection()
 			}}
 		/>
 	)
@@ -373,9 +354,8 @@ export function FilesBar({
 					icon={<IcBack />}
 					aria-label={t('Back')}
 					onClick={() => {
-						setText('')
+						clearSearch()
 						setSearchOpen(false)
-						if (q) onSearch(null)
 					}}
 				/>
 				{searchInput}

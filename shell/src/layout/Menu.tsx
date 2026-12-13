@@ -7,15 +7,8 @@
  * which items are visible, and what badge each carries.
  */
 
-import {
-	APP_IDS,
-	AppIcon,
-	type AppId,
-	Badge,
-	BottomSheet,
-	Popover,
-	useAuth
-} from '@cloudillo/react'
+import { getAppVisuals } from '@cloudillo/core'
+import { AppIcon, Badge, BottomSheet, Popover, useAuth } from '@cloudillo/react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -111,8 +104,8 @@ export function Menu({
 		menuItem: MenuLinkItem,
 		opts: { className?: string; vertical?: boolean; onClick?: () => void } = {}
 	) {
-		const icon = (APP_IDS as readonly string[]).includes(menuItem.id) ? (
-			<AppIcon app={menuItem.id as AppId} />
+		const icon = Object.hasOwn(getAppVisuals().glyphs, menuItem.id) ? (
+			<AppIcon app={menuItem.id} />
 		) : (
 			menuItem.icon && React.createElement(menuItem.icon)
 		)

@@ -46,6 +46,7 @@ import {
 } from '../../context/index.js'
 import { useSettingsDetails } from '../details-slot.js'
 import { useReauth } from '../reauth.js'
+import { useSettings } from '../settings.js'
 import { GrantSummary } from './GrantSummary.js'
 import {
 	COMMUNITY_MAX_DAYS,
@@ -115,6 +116,8 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 	const [error, setError] = React.useState<string>()
 	const [duplicate, setDuplicate] = React.useState(false)
 	const dialog = useDialog()
+	// Full-access keys live at most `auth.remember_days` from creation (the server refuses more)
+	const { settings } = useSettings('auth.remember_days')
 	// Edit mode: the key's audit events, newest first (undefined = loading, null = failed)
 	const [events, setEvents] = React.useState<AuditEvent[] | null>()
 
@@ -159,9 +162,30 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 	const hasFileTarget = draft.targets.some((x) => x.target.kind === 'file')
 	const hasDriveTarget = draft.targets.some((x) => x.target.kind === 'drive')
 	const owned = draft.owner === 'community'
-	// Community keys: at most a year, from creation (`createdAt` when editing)
-	const maxDate = community ? dateInDays(COMMUNITY_MAX_DAYS, existing?.createdAt) : undefined
-	const presetFits = (n: number) => !maxDate || dateInDays(n) <= maxDate
+	// Community keys: at most a year; full-access keys: `auth.remember_days` (unknown until
+	// loaded, then the server's refusal is the backstop). From creation (`createdAt` when editing).
+	// N - 1 days: the expiry lands at the end of the picked day, up to a day past its start
+	const rawRemember = Number(settings?.['auth.remember_days'] ?? 30)
+	const rememberDays = settings
+		? Number.isFinite(rawRemember) && rawRemember > 0
+			? rawRemember
+			: 30
+		: undefined
+	// The server refuses full-access keys when it is 0 or below
+	const fullDisabled = !!settings && Number.isFinite(rawRemember) && rawRemember <= 0
+	const fullMaxDate =
+		rememberDays !== undefined ? dateInDays(rememberDays - 1, existing?.createdAt) : undefined
+	const maxDate = community
+		? dateInDays(COMMUNITY_MAX_DAYS - 1, existing?.createdAt)
+		: draft.full
+			? fullMaxDate
+			: undefined
+	// A preset at exactly the limit is offered, and stored clamped to it
+	const presetFits = (n: number) => !maxDate || dateInDays(n - 1) <= maxDate
+	const presetDate = (n: number) => {
+		const d = dateInDays(n)
+		return maxDate && d > maxDate ? maxDate : d
+	}
 
 	function driveLabel(drive: DriveId): string {
 		// '' lets GrantSummary say "all your drives"
@@ -267,7 +291,7 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 
 	// --- Expiry ---
 	const expiryDate = draft.expiry.kind === 'date' ? draft.expiry.date : ''
-	const preset = PRESET_DAYS.find((n) => dateInDays(n) === expiryDate)
+	const preset = PRESET_DAYS.find((n) => presetFits(n) && presetDate(n) === expiryDate)
 	const expiryMode =
 		draft.expiry.kind === 'never'
 			? 'never'
@@ -280,7 +304,7 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 		if (value === 'never') update({ expiry: { kind: 'never' } })
 		else if (value === 'custom') {
 			if (!expiryDate) update({ expiry: { kind: 'date', date: dateInDays(90) } })
-		} else update({ expiry: { kind: 'date', date: dateInDays(Number(value)) } })
+		} else update({ expiry: { kind: 'date', date: presetDate(Number(value)) } })
 	}
 
 	function onFullChange(full: boolean) {
@@ -288,10 +312,21 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 			...d,
 			full,
 			...(full && { targets: [], caps: [], postChannels: [] }),
-			// Full keys get no "Never": the server clamps their lifetime anyway
-			...(full && d.expiry.kind === 'never' && { expiry: defaultExpiry(d.template) })
+			// Full keys get no "Never" and no date past their limit
+			...(full && d.expiry.kind === 'never' && { expiry: defaultExpiry(d.template) }),
+			...(full &&
+				fullMaxDate !== undefined &&
+				d.expiry.kind === 'date' &&
+				d.expiry.date > fullMaxDate && { expiry: { kind: 'date', date: fullMaxDate } })
 		}))
 	}
+
+	// A new key's default date (or one picked before the limit loaded) may be past the limit
+	React.useEffect(() => {
+		if (!existing && maxDate && draft.expiry.kind === 'date' && draft.expiry.date > maxDate) {
+			setDraft((d) => ({ ...d, expiry: { kind: 'date', date: maxDate } }))
+		}
+	}, [existing, maxDate, draft.expiry])
 
 	// --- Save ---
 	async function handleSave() {
@@ -348,6 +383,19 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 				setError(
 					t(
 						'Full-access API keys are unavailable while two-factor authentication is enabled or required. Choose at least one scope instead.'
+					)
+				)
+			} else if (
+				err instanceof FetchError &&
+				err.httpStatus === 400 &&
+				draft.full &&
+				// `clamp_unscoped_expiry` (community keys also use this field, hence `draft.full`)
+				(err.details as { field?: unknown } | undefined)?.field === 'expiresAt'
+			) {
+				setError(
+					t(
+						'This date is past the limit for full-access keys ({{days}} days from creation). Pick an earlier date or create a new key.',
+						{ days: rememberDays ?? 30 }
 					)
 				)
 			} else {
@@ -462,16 +510,20 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 								color="warning"
 								checked={draft.full}
 								onChange={(e) => onFullChange(e.target.checked)}
-								disabled={existing?.kind === 'remember'}
+								disabled={
+									existing?.kind === 'remember' || (fullDisabled && !draft.full)
+								}
 								label={t('Full access')}
 								description={
 									existing?.kind === 'remember'
 										? t(
 												'This key keeps a device logged in, so it always has full access.'
 											)
-										: t(
-												'Everything your account can do, like being logged in. Use sparingly.'
-											)
+										: fullDisabled
+											? t('Full-access keys are turned off on this server.')
+											: t(
+													'Everything your account can do, like being logged in. Use sparingly.'
+												)
 								}
 							/>
 						)}
@@ -664,7 +716,22 @@ export function KeyEditor({ initial, existing, onCreated, onDone }: KeyEditorPro
 
 				<Panel title={t('Expiry')}>
 					<VBox gap={2}>
-						<Field label={t('Expires')}>
+						<Field
+							label={t('Expires')}
+							hint={
+								!community && draft.full && fullMaxDate
+									? t(
+											'Full-access keys stay valid at most {{days}} days from creation, until {{date}}. Create a new key to go further.',
+											{
+												days: rememberDays,
+												date: new Date(
+													`${fullMaxDate}T00:00:00`
+												).toLocaleDateString()
+											}
+										)
+									: undefined
+							}
+						>
 							<NativeSelect
 								value={expiryMode}
 								onChange={(e) => onExpiryChange(e.target.value)}

@@ -607,7 +607,7 @@ export function SharedFolderView({
 					}
 				/>
 			) : (
-				<Grid min="8rem" gap={2}>
+				<Grid fixed="10rem" gap={2}>
 					{children.map((file) => (
 						<FolderItem
 							key={file.id}
@@ -673,6 +673,8 @@ function FolderItem({
 			src={thumbUrl}
 			alt={file.fileName}
 			contentType={fileType === 'FLDR' ? 'cloudillo/folder' : file.contentType}
+			aspect={4 / 3}
+			richPlaceholder
 			onClick={onOpen}
 			actions={
 				<>

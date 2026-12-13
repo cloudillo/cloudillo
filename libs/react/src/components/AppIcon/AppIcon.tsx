@@ -3,8 +3,11 @@
 
 import * as React from 'react'
 
+import type { VisualShape } from '@cloudillo/types'
+
 import { mergeClasses } from '../utils.js'
-import { type AppId, GLYPHS, type GlyphId } from './glyphs.js'
+import { BUILTIN_GLYPHS } from './glyphs.js'
+import { own, renderShapes, useAppVisuals } from './shapes.js'
 
 /** Only the sizes the atlas glyphs were drawn and checked at (px, so strokes stay on the grid) */
 export type AppIconSize = 'sm' | 'md' | 'lg'
@@ -24,42 +27,48 @@ interface GlyphIconProps extends Omit<React.SVGAttributes<SVGSVGElement>, 'child
 }
 
 export interface AppIconProps extends GlyphIconProps {
-	app: AppId
+	/** App id; a manifest's `glyph`, else a builtin (`qrscan`). Unknown ids draw the generic glyph */
+	app: string
 }
 
 /** Shared by AppIcon and FileTypeIcon */
-export const GlyphIcon = React.forwardRef<SVGSVGElement, GlyphIconProps & { glyph: GlyphId }>(
-	function GlyphIcon({ glyph, size = 'md', tile = true, label, className, ...props }, ref) {
-		const px = SIZE_PX[size]
-		const markup = { __html: GLYPHS[glyph] }
-		return (
-			<svg
-				ref={ref}
-				className={mergeClasses('c-app-icon', tile && 'tile', className)}
-				viewBox={tile ? '0 0 64 64' : '0 0 48 48'}
-				width={px}
-				height={px}
-				{...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
-				{...props}
-			>
-				{tile ? (
-					<>
-						<path className="c-app-icon-tile" d={TILE} />
-						<g transform={GLYPH_ON_TILE} dangerouslySetInnerHTML={markup} />
-					</>
-				) : (
-					<g dangerouslySetInnerHTML={markup} />
-				)}
-			</svg>
-		)
-	}
-)
+export const GlyphIcon = React.forwardRef<
+	SVGSVGElement,
+	GlyphIconProps & { shapes: VisualShape[] }
+>(function GlyphIcon({ shapes, size = 'md', tile = true, label, className, ...props }, ref) {
+	const px = SIZE_PX[size]
+	return (
+		<svg
+			ref={ref}
+			className={mergeClasses('c-app-icon', tile && 'tile', className)}
+			viewBox={tile ? '0 0 64 64' : '0 0 48 48'}
+			width={px}
+			height={px}
+			{...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
+			{...props}
+		>
+			{tile ? (
+				<>
+					<path className="c-app-icon-tile" d={TILE} />
+					<g transform={GLYPH_ON_TILE}>{renderShapes(shapes)}</g>
+				</>
+			) : (
+				<g>{renderShapes(shapes)}</g>
+			)}
+		</svg>
+	)
+})
 
 export const AppIcon = React.forwardRef<SVGSVGElement, AppIconProps>(function AppIcon(
 	{ app, tile = false, ...props },
 	ref
 ) {
-	return <GlyphIcon ref={ref} glyph={app} tile={tile} {...props} />
+	// Iframes get the visuals only at `auth:init` (never under an older shell), so no blank chips meanwhile
+	const shapes =
+		own(useAppVisuals().glyphs, app) ??
+		own<VisualShape[]>(BUILTIN_GLYPHS, app) ??
+		BUILTIN_GLYPHS.generic
+	return <GlyphIcon ref={ref} shapes={shapes} tile={tile} {...props} />
 })
 
 // vim: ts=4

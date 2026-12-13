@@ -3,7 +3,6 @@
 
 import {
 	AppIcon,
-	type AppId,
 	Button,
 	FAB,
 	IcAdd,
@@ -27,7 +26,9 @@ import { useContextAwareApi, useCtx } from '../../../context/index.js'
 import { appPath } from '../../../routes.js'
 
 /** `label` is the document type; `name` is the app, a brand name, so it is not translated */
-const createItems = (t: TFunction): { app: AppId; db?: boolean; label: string; name: string }[] => [
+const createItems = (
+	t: TFunction
+): { app: string; db?: boolean; label: string; name: string }[] => [
 	{ app: 'quillo', label: t('Text document'), name: 'Quillo' },
 	{ app: 'calcillo', label: t('Spreadsheet'), name: 'Calcillo' },
 	{ app: 'ideallo', label: t('Whiteboard'), name: 'Ideallo' },
@@ -67,7 +68,7 @@ export function CreateMenu({
 	const toast = useToast()
 	const picker = useFilePicker({ multiple: true, onFiles: onUpload })
 
-	async function create(app: AppId, db: boolean | undefined) {
+	async function create(app: string, db: boolean | undefined) {
 		if (!api) return
 		const contentType = `cloudillo/${app}`
 

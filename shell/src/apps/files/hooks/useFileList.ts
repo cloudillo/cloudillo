@@ -50,9 +50,14 @@ export function useFileList({ query, perm, permRoles, remoteApi }: UseFileListOp
 	// list it counts, so a new list starts from 0 and a stale fetch cannot bump it
 	const [permEmpty, setPermEmpty] = React.useState({ key: '', n: 0 })
 
-	// One string key for the whole query (incl. sort; `recent` overrides it), so deps don't
-	// churn on object identity
-	const queryKey = JSON.stringify({ sort: sort.field, sortDir: sort.dir, ...query })
+	// One string key for the whole query (incl. sort; `recent` overrides it and keeps folders
+	// interleaved), so deps don't churn on object identity
+	const queryKey = JSON.stringify({
+		sort: sort.field,
+		sortDir: sort.dir,
+		foldersFirst: query.sort !== 'recent',
+		...query
+	})
 	const fullQuery = React.useMemo(() => JSON.parse(queryKey) as Types.ListFilesQuery, [queryKey])
 	const permKey = perm ? `${perm}:${auth?.idTag ?? ''}:${(permRoles ?? []).join(',')}` : ''
 	const listKey = `${queryKey}|${permKey}|${contextIdTag}|${refreshCounter}`

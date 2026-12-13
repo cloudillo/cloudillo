@@ -10,7 +10,7 @@ import * as React from 'react'
 
 import { useLibTranslation } from '../../i18n.js'
 import { IcError, IcFileError, IcNested, IcNoAccess, IcOffline, IcUntrusted } from '../../icons.js'
-import { AppIcon, isAppId } from '../AppIcon/index.js'
+import { AppIcon } from '../AppIcon/index.js'
 import { Button } from '../Button/index.js'
 import { EmptyState } from '../EmptyState/index.js'
 import { LoadingSpinner, Skeleton } from '../Loading/index.js'
@@ -177,7 +177,7 @@ export function EmbedPlaceholder({
 				title={
 					title && (
 						<span className="cl-embed-placeholder-title">
-							{isAppId(appId) && <AppIcon app={appId} size="sm" />}
+							{appId && <AppIcon app={appId} size="sm" />}
 							{title}
 						</span>
 					)

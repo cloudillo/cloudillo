@@ -33,6 +33,7 @@ export async function coreSubmodules() {
 		...(await import('../../../core/lib/api-registry.js')),
 		...(await import('../../../core/lib/file-utils.js')),
 		...(await import('../../../core/lib/presence.js')),
+		...(await import('../../../core/lib/app-visuals.js')),
 		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges
 	}
 }

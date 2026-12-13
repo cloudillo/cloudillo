@@ -58,7 +58,7 @@ export const lastOpenedFileAtom = atom<{ search: string; entryId: string; key: s
 
 export const displayModeAtom = atomWithStorage<DisplayMode>('cloudillo:files-display-mode', 'list')
 
-export type FilesSortField = 'name' | 'modified' | 'created'
+export type FilesSortField = 'name' | 'modified' | 'created' | 'size'
 export interface FilesSort {
 	field: FilesSortField
 	dir: 'asc' | 'desc'
@@ -68,5 +68,12 @@ export const sortAtom = atomWithStorage<FilesSort>('cloudillo:files-sort', {
 	field: 'name',
 	dir: 'asc'
 })
+
+/** Sorting by `field`: the same field flips the direction, a new one starts at its default
+ *  (names A→Z, dates and sizes newest/largest first) */
+export function nextSort(sort: FilesSort, field: FilesSortField): FilesSort {
+	if (sort.field === field) return { field, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
+	return { field, dir: field === 'name' ? 'asc' : 'desc' }
+}
 
 // vim: ts=4

@@ -31,7 +31,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IcRecent, IcStar, IcUnstar } from '../../../icons.js'
-import { displayModeAtom, type FilesSortField, sortAtom } from '../atoms.js'
+import { displayModeAtom, type FilesSortField, nextSort, sortAtom } from '../atoms.js'
 import {
 	countActiveFilters,
 	type FilesAccess,
@@ -69,7 +69,7 @@ function permLabels(t: TFn): Record<FilesPerm, string> {
 	return { edit: t('Can edit'), read: t('Read only') }
 }
 function sortLabels(t: TFn): Record<FilesSortField, string> {
-	return { name: t('Name'), modified: t('Modified'), created: t('Created') }
+	return { name: t('Name'), modified: t('Modified'), created: t('Created'), size: t('Size') }
 }
 
 /** `⋯` extras: once set, each pins into the bar as a removable chip */
@@ -217,7 +217,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 					key={field}
 					label={sorts[field]}
 					selected={sort.field === field}
-					onClick={() => setSort({ ...sort, field })}
+					onClick={() => sort.field !== field && setSort(nextSort(sort, field))}
 				/>
 			))}
 			<MenuDivider />

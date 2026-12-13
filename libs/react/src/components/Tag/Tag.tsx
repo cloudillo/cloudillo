@@ -35,18 +35,18 @@ interface TagActionProps {
 	removeLabel?: never
 }
 
-/** A removable chip: the chip itself is static, only its remove button acts. */
+/** A removable chip; with `onClick` its label is a second button (e.g. filter by this tag). */
 interface TagRemoveProps {
 	onRemove: () => void
 	/** Overrides the remove button's `Remove {label}` aria-label. */
 	removeLabel?: string
-	onClick?: never
+	onClick?: React.MouseEventHandler<HTMLElement>
 	href?: never
 	pressed?: never
 	caret?: never
 }
 
-/** `onClick`/`href` + `pressed` + `caret`, or `onRemove` — never both. */
+/** `onClick`/`href` + `pressed` + `caret`, or `onRemove` (+ `onClick` on the label). */
 export type TagProps = TagBaseProps & (TagActionProps | TagRemoveProps)
 
 function textOf(node: React.ReactNode): string | undefined {
@@ -79,7 +79,7 @@ export const Tag = createComponent<HTMLElement, TagProps>(
 	) => {
 		const { t } = useLibTranslation()
 		const label = textOf(children)
-		const interactive = !!href || !!onClick || !!caret
+		const interactive = !onRemove && (!!href || !!onClick || !!caret)
 
 		const classes = mergeClasses(
 			'c-tag',
@@ -141,7 +141,13 @@ export const Tag = createComponent<HTMLElement, TagProps>(
 
 		return (
 			<span ref={ref} className={classes} {...props}>
-				{content}
+				{onClick ? (
+					<button type="button" className="c-tag-label" onClick={onClick}>
+						{content}
+					</button>
+				) : (
+					content
+				)}
 				{onRemove && (
 					<button
 						type="button"

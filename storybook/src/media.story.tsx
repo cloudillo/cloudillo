@@ -5,7 +5,9 @@ import {
 	Breadcrumbs,
 	Button,
 	FileTile,
+	Grid,
 	IcHome,
+	IcPin,
 	IcVideo,
 	Image,
 	ImageCropper,
@@ -15,6 +17,7 @@ import {
 } from '@cloudillo/react'
 import * as React from 'react'
 
+import './app-visuals.js'
 import { Story, Variant } from './storybook.js'
 
 const PHOTO = 'https://picsum.photos/seed/cloudillo/480/320'
@@ -109,7 +112,18 @@ export function FileTileStory() {
 				{ name: 'contentType', type: 'string', descr: 'MIME type for the icon' },
 				{ name: 'selected', type: 'boolean', descr: 'Selected look + check mark' },
 				{ name: 'actions', type: 'ReactNode', descr: 'Hover-revealed actions' },
-				{ name: 'href / onClick', type: 'string / handler', descr: 'Tile target' }
+				{ name: 'href / onClick', type: 'string / handler', descr: 'Tile target' },
+				{ name: 'aspect', type: 'number', descr: 'Media width / height (default 1)' },
+				{
+					name: 'badges',
+					type: 'ReactNode',
+					descr: 'Status icons on the media, bottom-end'
+				},
+				{
+					name: 'richPlaceholder',
+					type: 'boolean',
+					descr: 'No src: full-bleed FilePlaceholder + corner type glyph'
+				}
 			]}
 		>
 			<Variant name="Grid">
@@ -137,6 +151,48 @@ export function FileTileStory() {
 						href="#"
 					/>
 				</div>
+			</Variant>
+			<Variant name="Rich placeholders (Grid fixed, 4:3)">
+				<Grid fixed="10rem" gap={3}>
+					<FileTile
+						name="Holiday.jpg"
+						meta="1.2 MB · Edited 2h"
+						src={PHOTO}
+						aspect={4 / 3}
+						richPlaceholder
+						badges={<IcPin aria-label="Pinned" />}
+						href="#"
+					/>
+					{[
+						['Documents', 'cloudillo/folder'],
+						['Letter', 'cloudillo/quillo'],
+						['Wiki', 'cloudillo/notillo'],
+						['Receipt', 'cloudillo/scanillo'],
+						['Flyer', 'cloudillo/pagillo'],
+						['Survey', 'cloudillo/formillo'],
+						['readme.txt', 'text/plain'],
+						['Budget', 'cloudillo/calcillo'],
+						['Pitch', 'cloudillo/prezillo'],
+						['Todo', 'cloudillo/taskillo'],
+						['Board', 'cloudillo/ideallo'],
+						['Trip', 'cloudillo/mapillo'],
+						['Clip.mp4', 'video/mp4'],
+						['Song.mp3', 'audio/mpeg'],
+						['Scan.png', 'image/png'],
+						['Report.pdf', 'application/pdf'],
+						['data.bin', 'application/octet-stream']
+					].map(([name, contentType]) => (
+						<FileTile
+							key={name}
+							name={name}
+							meta="Edited 2h"
+							contentType={contentType}
+							aspect={4 / 3}
+							richPlaceholder
+							href="#"
+						/>
+					))}
+				</Grid>
 			</Variant>
 		</Story>
 	)

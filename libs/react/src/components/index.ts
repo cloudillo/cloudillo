@@ -26,12 +26,19 @@ export { Alert } from './Alert/index.js'
 export type {
 	AppIconProps,
 	AppIconSize,
-	AppId,
+	FilePlaceholderProps,
 	FileTypeIconProps,
 	FileTypeId
 } from './AppIcon/index.js'
 // App and file-type icons
-export { APP_IDS, AppIcon, FileTypeIcon } from './AppIcon/index.js'
+export {
+	AppIcon,
+	BUILTIN_GLYPHS,
+	FilePlaceholder,
+	FileTypeIcon,
+	renderShapes,
+	useAppVisuals
+} from './AppIcon/index.js'
 export type {
 	AvatarGroupProps,
 	AvatarProps,

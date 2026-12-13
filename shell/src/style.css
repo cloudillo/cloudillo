@@ -51,6 +51,75 @@ p {
 	}
 }
 
+/* Files list columns (Date · Size · Type · Owner): `useListColumns` measures the list and renders
+ * each from a width on, dropping Type → Owner → Size → Date as it narrows; a dropped field goes
+ * into the subtitle. These only size them. */
+.files-col-date,
+.files-col-size,
+.files-col-type,
+.files-col-owner {
+	flex: none;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.files-col-date {
+	width: 8rem;
+}
+.files-col-size {
+	width: 5rem;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+.files-col-type {
+	width: 9rem;
+}
+.files-col-owner {
+	width: 10rem;
+}
+/* Same trailing width on every row and the header, so the columns line up */
+.files-list .c-list-item-trailing {
+	min-width: 8rem;
+	justify-content: flex-end;
+}
+.files-list-header-lead {
+	display: block;
+	width: 32px;
+}
+.files-list-header .c-list-item {
+	min-height: 0;
+	padding-block: 0;
+	border-bottom: 1px solid var(--col-outline);
+	color: color-mix(in srgb, var(--col-on-container) 70%, transparent);
+	font-size: var(--text-sm);
+	& .c-list-item-title,
+	& .c-list-item-meta {
+		font-weight: 400;
+		color: inherit;
+	}
+	& .c-button {
+		margin-inline-start: calc(-1 * var(--space-2));
+		color: inherit;
+	}
+	& .files-col-size .c-button {
+		margin-inline: 0 calc(-1 * var(--space-2));
+	}
+}
+
+/* Details tag editor: a borderless input inline after the chips, wrapping onto its own line
+ * when narrow */
+.files-tag-input {
+	flex: 1 1 8rem;
+	min-width: 0;
+	& .files-tag-input-field {
+		width: 100%;
+		min-height: 0;
+		padding-block: var(--space-1);
+		border-color: transparent;
+		background: transparent;
+	}
+}
+
 /* Profile About editor: an empty column's drop target */
 .profile-about-drop {
 	border: 1px dashed var(--col-outline);

@@ -6,11 +6,13 @@ import {
 	Button,
 	HBox,
 	IcDownload,
+	IcInfo,
 	IcMore,
 	IcUpload,
 	Menu,
 	MenuItem,
 	Panel,
+	Popover,
 	Text,
 	useDialog,
 	useToast,
@@ -268,13 +270,6 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 		const iso = rowTime(v, file.createdAt)
 		const fullTime = formatVersionFullTime(iso, i18n.language)
 		const author = v.savedBy ?? v.replacedBy
-		const maxSizeMb = policy?.maxSizeMb
-		const oversize =
-			!!v.current &&
-			maxSizeMb != null &&
-			maxSizeMb > 0 &&
-			v.size != null &&
-			v.size > maxSizeMb * 2 ** 20
 		const downloadLabel = t('Download version from {{time}}', { time })
 		const moreLabel = t('More actions for version from {{time}}', { time })
 
@@ -309,13 +304,6 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 							.filter(Boolean)
 							.join(' · ')}
 					</Text>
-					{oversize && (
-						<Text size="sm" emphasis="muted">
-							{t('Files over {{n}} MB keep earlier versions only when named', {
-								n: maxSizeMb
-							})}
-						</Text>
-					)}
 				</VBox>
 				{!v.current && (
 					<Button
@@ -420,9 +408,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 				{rows.map((v, i) => renderRow(v, seconds[i]))}
 				{!versions.some((v) => !v.current) && (
 					<Text size="sm" emphasis="muted">
-						{t(
-							'No earlier versions yet. Upload a new version to keep this one in history.'
-						)}
+						{t('No earlier versions yet.')}
 					</Text>
 				)}
 				{versions.length > rows.length && (
@@ -430,42 +416,72 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 						{t('Show all ({{n}})', { n: versions.length })}
 					</Button>
 				)}
-				{policy && (
-					<Text size="sm" emphasis="muted">
-						{t(
-							'Unnamed versions are kept for {{count}} days (up to {{max}}). Named versions are kept until you remove the name.',
-							{
-								count: policy.keepDays,
-								max: policy.keepCount,
-								defaultValue_one:
-									'Unnamed versions are kept for {{count}} day (up to {{max}}). Named versions are kept until you remove the name.'
-							}
-						)}
-					</Text>
-				)}
 			</VBox>
 		)
 	}
 
 	const pickNewVersion = fileOps.pickNewVersion
+	const maxSizeMb = policy?.maxSizeMb
+	// The retention rules, on demand: a click/tap toggletip instead of a paragraph under the list
+	const info = policy && (
+		<Popover
+			width="md"
+			placement="bottom-end"
+			aria-label={t('About versions')}
+			trigger={
+				<Button
+					size="sm"
+					variant="ghost"
+					icon={<IcInfo />}
+					aria-label={t('About versions')}
+				/>
+			}
+		>
+			<VBox gap={2} className="p-2">
+				<Text size="sm">
+					{t(
+						'Unnamed versions are kept for {{count}} days (up to {{max}}). Named versions are kept until you remove the name.',
+						{
+							count: policy.keepDays,
+							max: policy.keepCount,
+							defaultValue_one:
+								'Unnamed versions are kept for {{count}} day (up to {{max}}). Named versions are kept until you remove the name.'
+						}
+					)}
+				</Text>
+				{maxSizeMb != null && maxSizeMb > 0 && (
+					<Text size="sm">
+						{t('Files over {{n}} MB keep earlier versions only when named', {
+							n: maxSizeMb
+						})}
+					</Text>
+				)}
+			</VBox>
+		</Popover>
+	)
 	return (
 		<Panel
 			title={t('Versions')}
 			headingLevel={3}
 			actions={
-				pickNewVersion && (
-					<Button
-						size="sm"
-						icon={<IcUpload />}
-						disabledReason={
-							processing ? t('Wait until processing finishes') : undefined
-						}
-						// The file picker opens only inside the click's user activation
-						immediate
-						onClick={() => pickNewVersion(file)}
-					>
-						{t('Upload new version')}
-					</Button>
+				(info || pickNewVersion) && (
+					<HBox gap={1} align="center">
+						{info}
+						{pickNewVersion && (
+							<Button
+								size="sm"
+								icon={<IcUpload />}
+								disabledReason={
+									processing ? t('Wait until processing finishes') : undefined
+								}
+								// The file picker opens only inside the click's user activation
+								immediate
+								onClick={() => pickNewVersion(file)}
+							>
+								{t('Upload new version')}
+							</Button>
+						)}
+					</HBox>
 				)
 			}
 		>

@@ -15,6 +15,8 @@ import { mockCloudilloReact, mockI18n, mockRealCore } from './helpers/mocks.js'
 const MFA_REFUSAL =
 	'Full-access API keys are unavailable while two-factor authentication is enabled or required. Choose at least one scope instead.'
 const REAUTH_FAILED = 'Re-authentication failed. Check your password and try again.'
+const EXPIRY_LIMIT =
+	'This date is past the limit for full-access keys ({{days}} days from creation). Pick an earlier date or create a new key.'
 
 const created = { id: 'k2', keyPrefix: 'cl_', plaintextKey: 'secret', createdAt: 'x' }
 const fn = () => jest.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -59,9 +61,15 @@ jest.unstable_mockModule('../components/DocumentPicker/useDocumentPicker.js', ()
 jest.unstable_mockModule('../settings/reauth.js', () => ({
 	useReauth: () => [null, promptReauth]
 }))
+const SETTINGS: { settings: Record<string, unknown> } = { settings: { 'auth.remember_days': 30 } }
+jest.unstable_mockModule('../settings/settings.js', () => ({
+	useSettings: () => SETTINGS
+}))
 
 const { KeyEditor } = await import('../settings/access-keys/KeyEditor.js')
-const { draftFromKey, draftFromTemplate } = await import('../settings/access-keys/model.js')
+const { dateInDays, dateInputToExpiresAt, draftFromKey, draftFromTemplate } = await import(
+	'../settings/access-keys/model.js'
+)
 type KeyDraft = ReturnType<typeof draftFromTemplate>
 
 const scoped = (): KeyDraft => ({
@@ -93,6 +101,7 @@ const lastArg = (m: jest.Mock) => m.mock.calls[0]?.at(-1) as Record<string, unkn
 
 beforeEach(() => {
 	community = undefined
+	SETTINGS.settings = { 'auth.remember_days': 30 }
 	for (const m of Object.values(api.auth)) m.mockReset()
 	api.auth.createApiKey.mockResolvedValue(created)
 	api.auth.createMemberApiKey.mockResolvedValue(created)
@@ -191,6 +200,81 @@ describe('KeyEditor save', () => {
 		renderEditor({ ...scoped(), full: true, caps: [] })
 		save('Create access key')
 		await screen.findByText(MFA_REFUSAL)
+	})
+
+	it('words the expiry-limit validation error as the full-access limit', async () => {
+		api.auth.createApiKey.mockRejectedValue(
+			new core.FetchError(
+				'E',
+				'full-access keys expire at most 30 days after creation',
+				400,
+				'E-CORE-INVALID',
+				{ field: 'expiresAt' }
+			)
+		)
+		renderEditor({ ...scoped(), full: true, caps: [] })
+		save('Create access key')
+		await screen.findByText(EXPIRY_LIMIT)
+	})
+})
+
+describe('KeyEditor expiry limit', () => {
+	const options = () =>
+		Array.from((screen.getByLabelText('Expires') as HTMLSelectElement).options, (o) => o.value)
+
+	it('offers a full key only dates inside auth.remember_days, and says why', async () => {
+		renderEditor({ ...scoped(), full: true, caps: [] })
+		expect(options()).not.toContain('90')
+		expect(options()).not.toContain('365')
+		expect(screen.getByText(/^Full-access keys stay valid at most/)).toBeTruthy()
+		save('Create access key')
+		await waitFor(() => expect(api.auth.createApiKey).toHaveBeenCalled())
+		const sent = String(lastArg(api.auth.createApiKey).expiresAt)
+		expect(Date.parse(sent)).toBeLessThanOrEqual(Date.now() + 30 * 86400_000)
+	})
+
+	it('offers a community key "In 1 year", stored at the limit', async () => {
+		community = { idTag: 'ctx.test' }
+		renderEditor({ ...scoped(), owner: 'community' })
+		expect(options()).toContain('365')
+		fireEvent.change(screen.getByLabelText('Expires'), { target: { value: '365' } })
+		save('Create access key')
+		await waitFor(() => expect(api.auth.createMemberApiKey).toHaveBeenCalled())
+		expect(lastArg(api.auth.createMemberApiKey).expiresAt).toBe(
+			dateInputToExpiresAt(dateInDays(364))
+		)
+	})
+
+	it('offers a full key "In 30 days" at remember_days 30, stored at the limit', async () => {
+		renderEditor({ ...scoped(), full: true, caps: [] })
+		expect(options()).toContain('30')
+		fireEvent.change(screen.getByLabelText('Expires'), { target: { value: '30' } })
+		expect((screen.getByLabelText('Expires') as HTMLSelectElement).value).toBe('30')
+		save('Create access key')
+		await waitFor(() => expect(api.auth.createApiKey).toHaveBeenCalled())
+		expect(lastArg(api.auth.createApiKey).expiresAt).toBe(dateInputToExpiresAt(dateInDays(29)))
+	})
+
+	it('falls back to 30 days for a non-numeric auth.remember_days', () => {
+		SETTINGS.settings = { 'auth.remember_days': 'abc' }
+		renderEditor({ ...scoped(), full: true, caps: [] })
+		expect(options()).toContain('30')
+		expect(options()).not.toContain('90')
+	})
+
+	it('turns off Full access when auth.remember_days is 0', () => {
+		SETTINGS.settings = { 'auth.remember_days': 0 }
+		renderEditor(scoped())
+		expect(
+			(screen.getByRole('switch', { name: /Full access/ }) as HTMLInputElement).disabled
+		).toBe(true)
+		expect(screen.getByText('Full-access keys are turned off on this server.')).toBeTruthy()
+	})
+
+	it('offers a scoped key every preset', () => {
+		renderEditor(scoped())
+		expect(options()).toEqual(expect.arrayContaining(['30', '90', '365']))
+		expect(screen.queryByText(/^Full-access keys stay valid at most/)).toBeNull()
 	})
 })
 

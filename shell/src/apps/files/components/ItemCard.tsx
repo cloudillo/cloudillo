@@ -14,8 +14,11 @@ import {
 	IcInfo,
 	IcNoAccess,
 	Icon,
+	IcSortAsc,
+	IcSortDesc,
 	IcView,
 	InlineEditForm,
+	List,
 	ListItem,
 	ProfilePicture,
 	Tag,
@@ -24,17 +27,23 @@ import {
 	useToast,
 	VBox
 } from '@cloudillo/react'
+import { useAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
 import { IcPinned, IcProcessing, IcReadOnly, IcStar, IcUnstar, IcUnsynced } from '../../../icons.js'
-import { useAppConfig } from '../../../utils.js'
+import { formatBytes, useAppConfig } from '../../../utils.js'
 import { isViewerSupported, triggerFileDownload } from '../../viewer/MediaViewer.js'
+import { type FilesSortField, nextSort, sortAtom } from '../atoms.js'
 import type { File, FileOps, ViewMode } from '../types.js'
 import { isFileProcessing, MANAGED_FOLDER_ID, TRASH_FOLDER_ID } from '../types.js'
 import {
 	canWrite,
+	contentTypeLabel,
+	type FileDateField,
+	formatRelativeTime,
+	getDateForField,
 	getSmartTimestamp,
 	getVisibilityIcon,
 	getVisibilityLabel,
@@ -57,6 +66,34 @@ interface ItemCardProps {
 	fileOps: FileOps
 	viewMode?: ViewMode
 	showParentChip?: boolean
+	/** The timestamp the Date column shows (it follows the list's sort) */
+	dateField?: FileDateField
+	/** List columns shown (`useListColumns`); a field without its column goes in the subtitle */
+	cols?: number
+}
+
+// List width (rem) from which each column shows: Date, + Size, + Owner, + Type
+const COL_REM = [32, 40, 48, 56]
+
+/**
+ * How many list columns fit `el`'s width (0–4). Measured in JS rather than by container queries
+ * so each field renders once, either as a column or in the subtitle.
+ */
+export function useListColumns(el: HTMLElement | null): number {
+	const [cols, setCols] = React.useState(0)
+	React.useLayoutEffect(() => {
+		if (!el || typeof ResizeObserver === 'undefined') return
+		const check = () => {
+			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+			const w = el.clientWidth / rem
+			setCols(COL_REM.filter((min) => w >= min).length)
+		}
+		check()
+		const ro = new ResizeObserver(check)
+		ro.observe(el)
+		return () => ro.disconnect()
+	}, [el])
+	return cols
 }
 
 export const ItemCard = React.memo(function ItemCard({
@@ -72,7 +109,9 @@ export const ItemCard = React.memo(function ItemCard({
 	renameFileName,
 	fileOps,
 	viewMode = 'browse',
-	showParentChip = false
+	showParentChip = false,
+	dateField = 'modified',
+	cols = 0
 }: ItemCardProps) {
 	const [auth] = useAuth()
 	const { t } = useTranslation()
@@ -192,6 +231,15 @@ export const ItemCard = React.memo(function ItemCard({
 	const attribution = file.upstream ?? file.owner
 	const showAttribution = !!attribution && attribution.idTag !== contextIdTag
 	const editable = isLive && (canWrite(file.accessLevel) || !file.accessLevel)
+	const sizeLabel = file.size != null ? formatBytes(file.size) : undefined
+	const typeLabel = contentTypeLabel(t, file.contentType, file.fileType)
+	const ownerEl = showAttribution && attribution && (
+		<>
+			{/* The listing came from the active context, which holds the blob. */}
+			<ProfilePicture profile={attribution} tiny srcTag={contextIdTag ?? auth?.idTag} />
+			<Text truncate>{attribution.name || `@${attribution.idTag}`}</Text>
+		</>
+	)
 
 	return (
 		<ListItem
@@ -244,32 +292,23 @@ export const ItemCard = React.memo(function ItemCard({
 			}
 			subtitle={
 				<VBox gap={1}>
-					{/* Meta line: smart timestamp, parent chip, owner, visibility */}
+					{/* Meta line: the fields whose column does not show (`cols`) */}
 					<HBox gap={2} align="center">
-						<Text>
-							{smartTimestamp.label && <Text>{t(smartTimestamp.label)} </Text>}
-							{smartTimestamp.time}
-						</Text>
+						{cols < 1 && (
+							<Text>
+								{smartTimestamp.label && <Text>{t(smartTimestamp.label)} </Text>}
+								{smartTimestamp.time}
+							</Text>
+						)}
+						{cols < 2 && sizeLabel && <Text>{sizeLabel}</Text>}
+						{cols < 4 && typeLabel && <Text>{typeLabel}</Text>}
 						{showParentChip && (
 							<LocationChip file={file} roomOnly={isInTrash || isManagedView} />
 						)}
-						{showAttribution && attribution && (
+						{cols < 3 && ownerEl && (
 							<HBox gap={1} align="center" fill>
-								{/* The listing came from the active context, which holds the blob. */}
-								<ProfilePicture
-									profile={attribution}
-									tiny
-									srcTag={contextIdTag ?? auth?.idTag}
-								/>
-								<Text truncate>{attribution.name || `@${attribution.idTag}`}</Text>
+								{ownerEl}
 							</HBox>
-						)}
-						{/* Direct is the default, so only a wider visibility earns an icon */}
-						{!isDirect && (
-							<Icon
-								as={getVisibilityIcon(file.visibility ?? 'unknown')}
-								label={getVisibilityLabel(t, file.visibility ?? 'unknown')}
-							/>
 						)}
 					</HBox>
 					{/* Tombstone subtitle */}
@@ -296,26 +335,51 @@ export const ItemCard = React.memo(function ItemCard({
 				</VBox>
 			}
 			meta={
-				<HBox gap={1} align="center">
-					{isBroken && (
-						<Icon as={IcFileError} color="warning" label={brokenSubtitle ?? ''} />
-					)}
-					{!isBroken && isProcessing && (
-						<Icon as={IcProcessing} label={t('Still processing — available shortly')} />
-					)}
-					{/* 'none' is shown once, by the lock on the open button */}
-					{!isFolder &&
-						file.accessLevel &&
-						file.accessLevel !== 'none' &&
-						!canWrite(file.accessLevel) && (
-							<Icon as={IcReadOnly} label={t('Read only')} />
+				<HBox gap={3} align="center">
+					<HBox gap={1} align="center">
+						{/* Direct is the default, so only a wider visibility earns an icon */}
+						{!isDirect && (
+							<Icon
+								as={getVisibilityIcon(file.visibility ?? 'unknown')}
+								label={getVisibilityLabel(t, file.visibility ?? 'unknown')}
+							/>
 						)}
-					{isDirty && (
-						<Icon
-							as={IcUnsynced}
-							color="warning"
-							label={t('Has unsynced local edits')}
-						/>
+						{isBroken && (
+							<Icon as={IcFileError} color="warning" label={brokenSubtitle ?? ''} />
+						)}
+						{!isBroken && isProcessing && (
+							<Icon
+								as={IcProcessing}
+								label={t('Still processing — available shortly')}
+							/>
+						)}
+						{/* 'none' is shown once, by the lock on the open button */}
+						{!isFolder &&
+							file.accessLevel &&
+							file.accessLevel !== 'none' &&
+							!canWrite(file.accessLevel) && (
+								<Icon as={IcReadOnly} label={t('Read only')} />
+							)}
+						{isDirty && (
+							<Icon
+								as={IcUnsynced}
+								color="warning"
+								label={t('Has unsynced local edits')}
+							/>
+						)}
+					</HBox>
+					{/* Columns come after the variable-width status icons, so they stay aligned */}
+					{cols >= 1 && (
+						<Text className="files-col-date">
+							{formatRelativeTime(getDateForField(file, dateField))}
+						</Text>
+					)}
+					{cols >= 2 && <Text className="files-col-size">{sizeLabel ?? '—'}</Text>}
+					{cols >= 4 && <Text className="files-col-type">{typeLabel}</Text>}
+					{cols >= 3 && (
+						<HBox gap={1} align="center" className="files-col-owner">
+							{ownerEl}
+						</HBox>
 					)}
 				</HBox>
 			}
@@ -383,5 +447,64 @@ export const ItemCard = React.memo(function ItemCard({
 		/>
 	)
 })
+
+/** The list's column header, for the `cols` columns shown (none: no header). Name, Date and
+ *  Size sort; under the Recent finder the sort is fixed, so all are plain text. */
+export function ItemListHeader({ dateField, cols }: { dateField: FileDateField; cols: number }) {
+	const { t } = useTranslation()
+	const [sort, setSort] = useAtom(sortAtom)
+	const locked = dateField === 'recent'
+
+	function sortCell(field: FilesSortField, label: string) {
+		if (locked) return label
+		const active = sort.field === field
+		return (
+			<Button
+				variant="ghost"
+				size="sm"
+				onClick={() => setSort(nextSort(sort, field))}
+				icon={active ? sort.dir === 'asc' ? <IcSortAsc /> : <IcSortDesc /> : undefined}
+				aria-label={
+					active
+						? `${label}, ${sort.dir === 'asc' ? t('Ascending') : t('Descending')}`
+						: t('Sort by {{field}}', { field: label })
+				}
+			>
+				{label}
+			</Button>
+		)
+	}
+
+	const dateLabel =
+		dateField === 'recent'
+			? t('Last opened')
+			: dateField === 'created'
+				? t('Created')
+				: t('Modified')
+
+	if (cols === 0) return null
+	return (
+		<List className="files-list-header">
+			<ListItem
+				size="sm"
+				leading={<Text className="files-list-header-lead" />}
+				title={sortCell('name', t('Name'))}
+				meta={
+					<HBox gap={3} align="center">
+						<Text className="files-col-date">
+							{sortCell(dateField === 'created' ? 'created' : 'modified', dateLabel)}
+						</Text>
+						{cols >= 2 && (
+							<Text className="files-col-size">{sortCell('size', t('Size'))}</Text>
+						)}
+						{cols >= 4 && <Text className="files-col-type">{t('Type')}</Text>}
+						{cols >= 3 && <Text className="files-col-owner">{t('Owner')}</Text>}
+					</HBox>
+				}
+				trailing={<Text />}
+			/>
+		</List>
+	)
+}
 
 // vim: ts=4

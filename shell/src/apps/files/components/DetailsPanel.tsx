@@ -14,26 +14,27 @@ import {
 	IcMore,
 	IconText,
 	IcPin,
+	Image,
 	IcShare,
 	IcView,
 	Menu,
 	MenuItem,
 	Panel,
 	Text,
-	Thumbnail,
 	VBox
 } from '@cloudillo/react'
-import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
 import { IcStar, IcUnstar } from '../../../icons.js'
+import { formatBytes } from '../../../utils.js'
 import { useFileAccess } from '../hooks/useFileAccess.js'
 import { type FileOwnerScopeOverride, useFileOwnerScope } from '../hooks/useFileOwnerScope.js'
 import type { File, FileOps } from '../types.js'
 import {
 	canWrite,
+	contentTypeLabel,
 	formatRelativeTime,
 	getVisibilityDropdownOptions,
 	getVisibilityIcon,
@@ -45,28 +46,6 @@ import { AccessList } from './AccessList.js'
 import { LocationChip } from './LocationChip.js'
 import { TagsCell } from './TagsCell.js'
 import { VersionsPanel } from './VersionsPanel.js'
-
-/** Human label for a content type ("Quillo document", "Folder", "PDF document"), shown
- *  instead of the raw MIME type. Unknown types fall back to the MIME type itself. */
-export function contentTypeLabel(
-	t: TFunction,
-	contentType: string | undefined,
-	fileType?: string
-): string | undefined {
-	const ct = iconContentType(contentType, fileType)
-	if (!ct) return undefined
-	if (ct === 'cloudillo/folder') return t('Folder')
-	if (ct.startsWith('cloudillo/')) {
-		const app = ct.slice('cloudillo/'.length)
-		return t('{{app}} document', { app: app.charAt(0).toUpperCase() + app.slice(1) })
-	}
-	if (ct === 'application/pdf') return t('PDF document')
-	if (ct.startsWith('image/')) return t('Image')
-	if (ct.startsWith('video/')) return t('Video')
-	if (ct.startsWith('audio/')) return t('Audio')
-	if (ct.startsWith('text/')) return t('Text file')
-	return ct
-}
 
 // Abbreviate deeply nested paths so they stay on one line.
 const MAX_INLINE_SEGMENTS = 4
@@ -115,6 +94,8 @@ interface DetailsPanelProps {
 	// the context-aware API when not supplied. Carries the browsed tenant and
 	// our roles there too — the node and the standing that gates it must agree.
 	ownerScope?: FileOwnerScopeOverride
+	/** A tag chip's label was clicked: filter the list by it */
+	onTagClick?: (tag: string) => void
 }
 
 export function DetailsPanel({
@@ -122,7 +103,8 @@ export function DetailsPanel({
 	fileOps,
 	onShare,
 	onNavigateToFolder,
-	ownerScope
+	ownerScope,
+	onTagClick
 }: DetailsPanelProps) {
 	const { t } = useTranslation()
 	const contextIdTag = useCurrentContextIdTag()
@@ -213,7 +195,27 @@ export function DetailsPanel({
 	const thumbId = isImage ? file.contentId : file.variantId
 	const thumbSrc = thumbId && thumbIdTag ? getFileUrl(thumbIdTag, thumbId, 'vis.sd') : undefined
 
-	const properties: DescriptionListItem[] = [
+	const where: DescriptionListItem[] = [
+		{
+			key: 'location',
+			term: t('Folder'),
+			description: (
+				<PathBreadcrumb
+					path={filePath}
+					parentId={file.parentId}
+					onNavigate={onNavigateToFolder}
+				/>
+			)
+		},
+		...(file.channel
+			? [
+					{
+						key: 'room',
+						term: t('Room'),
+						description: <LocationChip file={file} roomOnly />
+					}
+				]
+			: []),
 		{
 			key: 'visibility',
 			term: t('Visibility'),
@@ -253,35 +255,16 @@ export function DetailsPanel({
 		},
 		...(file.owner?.name
 			? [{ key: 'owner', term: t('Owner'), description: file.owner.name }]
+			: [])
+	]
+
+	const dim = file.extra?.dim
+	const info: DescriptionListItem[] = [
+		...(file.size != null
+			? [{ key: 'size', term: t('Size'), description: formatBytes(file.size) }]
 			: []),
-		{
-			key: 'location',
-			term: t('Location'),
-			description: (
-				<PathBreadcrumb
-					path={filePath}
-					parentId={file.parentId}
-					onNavigate={onNavigateToFolder}
-				/>
-			)
-		},
-		...(file.channel
-			? [
-					{
-						key: 'room',
-						term: t('Room'),
-						description: <LocationChip file={file} roomOnly />
-					}
-				]
-			: []),
-		...(file.contentType
-			? [
-					{
-						key: 'type',
-						term: t('Type'),
-						description: contentTypeLabel(t, file.contentType, file.fileType)
-					}
-				]
+		...(dim
+			? [{ key: 'dim', term: t('Dimensions'), description: `${dim[0]} × ${dim[1]}` }]
 			: []),
 		{ key: 'created', term: t('Created'), description: formatRelativeTime(file.createdAt) },
 		...(file.userData?.modifiedAt
@@ -301,31 +284,30 @@ export function DetailsPanel({
 						description: formatRelativeTime(file.userData.accessedAt)
 					}
 				]
-			: []),
-		{
-			key: 'tags',
-			term: t('Tags'),
-			// Tag writes go to the active context's client, so a cross-owner row is
-			// read-only here rather than routed to the owner's node.
-			description: (
-				<TagsCell
-					entryId={file.id}
-					tags={file.tags}
-					editable={canManage && !isCrossOwner}
-					setTags={(tags) => fileOps.setFile?.({ ...file, tags })}
-				/>
-			)
-		}
+			: [])
 	]
+	const subtitle = [
+		contentTypeLabel(t, file.contentType, file.fileType),
+		file.size != null && formatBytes(file.size)
+	]
+		.filter(Boolean)
+		.join(' · ')
 
 	return (
 		<VBox gap={2}>
 			{/* Header — subject of the panel — and quick-actions toolbar */}
 			<Panel>
+				{thumbSrc && (
+					<Image
+						src={thumbSrc}
+						alt={file.fileName}
+						aspect={4 / 3}
+						fit="contain"
+						className="mb-2"
+					/>
+				)}
 				<HBox gap={3} align="center">
-					{thumbSrc ? (
-						<Thumbnail src={thumbSrc} alt={file.fileName} size="lg" />
-					) : (
+					{!thumbSrc && (
 						<FileTypeIcon
 							contentType={iconContentType(file.contentType, file.fileType)}
 							size="lg"
@@ -335,14 +317,9 @@ export function DetailsPanel({
 						<Heading level={2} size="lg" className="text-truncate">
 							{file.fileName}
 						</Heading>
-						{(file.contentType || file.owner?.name) && (
+						{subtitle && (
 							<Text size="sm" emphasis="muted">
-								{[
-									contentTypeLabel(t, file.contentType, file.fileType),
-									file.owner?.name
-								]
-									.filter(Boolean)
-									.join(' · ')}
+								{subtitle}
 							</Text>
 						)}
 					</VBox>
@@ -395,9 +372,24 @@ export function DetailsPanel({
 				</HBox>
 			</Panel>
 
-			{/* Properties */}
-			<Panel>
-				<DescriptionList items={properties} />
+			<Panel title={t('Tags')} headingLevel={3}>
+				{/* Tag writes go to the active context's client, so a cross-owner row is
+				    read-only here rather than routed to the owner's node. */}
+				<TagsCell
+					entryId={file.id}
+					tags={file.tags}
+					editable={canManage && !isCrossOwner}
+					setTags={(tags) => fileOps.setFile?.({ ...file, tags })}
+					onTagClick={onTagClick}
+				/>
+			</Panel>
+
+			<Panel title={t('Location')} headingLevel={3}>
+				<DescriptionList items={where} />
+			</Panel>
+
+			<Panel title={t('Info')} headingLevel={3}>
+				<DescriptionList items={info} />
 			</Panel>
 
 			<Panel

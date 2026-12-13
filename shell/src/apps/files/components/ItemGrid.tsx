@@ -5,7 +5,6 @@ import { getFileUrl } from '@cloudillo/core'
 import {
 	Button,
 	FileTile,
-	HBox,
 	IcInfo,
 	IcNoAccess,
 	Icon,
@@ -17,6 +16,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
+import { formatBytes } from '../../../utils.js'
 import {
 	IcLive,
 	IcPinned,
@@ -127,42 +127,55 @@ export const ItemGrid = React.memo(function ItemGrid({
 		fileOps.toggleStarred?.(file.id)
 	}
 
+	const timeLabel = smartTimestamp.label
+		? `${t(smartTimestamp.label)} ${smartTimestamp.time}`
+		: smartTimestamp.time
 	const meta = (
 		<VBox gap={1}>
+			<Text size="sm" truncate>
+				{file.size != null ? `${formatBytes(file.size)} · ${timeLabel}` : timeLabel}
+			</Text>
 			{/* Parent folder context — shown only in hierarchy-agnostic views
 			    or during cross-folder search. */}
 			{showParentChip && <LocationChip file={file} roomOnly={isInTrash || isManagedView} />}
-			<Text size="sm">
-				{smartTimestamp.label && <Text emphasis="muted">{t(smartTimestamp.label)} </Text>}
-				{smartTimestamp.time}
-			</Text>
-			<HBox gap={1} align="center" wrap>
-				{isProcessing && (
-					<Icon as={IcProcessing} label={t('Still processing — available shortly')} />
-				)}
-				{isPinned && <Icon as={IcPinned} label={t('Pinned')} />}
-				{isLive && <Icon as={IcLive} color="success" label={t('Live document')} />}
-				{isDirty && (
-					<Icon as={IcUnsynced} color="warning" label={t('Has unsynced local edits')} />
-				)}
-				{!isFolder &&
-					file.accessLevel &&
-					!canWrite(file.accessLevel) &&
-					(file.accessLevel === 'none' ? (
-						<Icon as={IcNoAccess} label={t('No access')} />
-					) : (
-						<Icon as={IcReadOnly} label={t('Read only')} />
-					))}
-				{/* Direct is the default, so only a wider visibility earns an icon */}
-				{!isDirect && (
-					<Icon
-						as={getVisibilityIcon(file.visibility ?? 'unknown')}
-						label={getVisibilityLabel(t, file.visibility ?? 'unknown')}
-					/>
-				)}
-			</HBox>
 		</VBox>
 	)
+
+	const statusIcons = [
+		isProcessing && (
+			<Icon
+				key="processing"
+				as={IcProcessing}
+				label={t('Still processing — available shortly')}
+			/>
+		),
+		isPinned && <Icon key="pin" as={IcPinned} label={t('Pinned')} />,
+		isLive && <Icon key="live" as={IcLive} color="success" label={t('Live document')} />,
+		isDirty && (
+			<Icon
+				key="dirty"
+				as={IcUnsynced}
+				color="warning"
+				label={t('Has unsynced local edits')}
+			/>
+		),
+		!isFolder &&
+			file.accessLevel &&
+			!canWrite(file.accessLevel) &&
+			(file.accessLevel === 'none' ? (
+				<Icon key="access" as={IcNoAccess} label={t('No access')} />
+			) : (
+				<Icon key="access" as={IcReadOnly} label={t('Read only')} />
+			)),
+		// Direct is the default, so only a wider visibility earns an icon
+		!isDirect && (
+			<Icon
+				key="vis"
+				as={getVisibilityIcon(file.visibility ?? 'unknown')}
+				label={getVisibilityLabel(t, file.visibility ?? 'unknown')}
+			/>
+		)
+	].filter(Boolean)
 
 	const actions = (
 		<>
@@ -220,6 +233,9 @@ export const ItemGrid = React.memo(function ItemGrid({
 				alt={file.fileName}
 				contentType={iconContentType(file.contentType, file.fileType)}
 				meta={meta}
+				badges={statusIcons.length > 0 ? statusIcons : undefined}
+				aspect={4 / 3}
+				richPlaceholder
 				actions={actions}
 			/>
 		</VBox>

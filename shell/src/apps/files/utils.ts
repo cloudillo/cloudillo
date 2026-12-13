@@ -89,6 +89,38 @@ export function getSmartTimestamp(file: File): SmartTimestamp {
 	return { label: '', time: formatRelativeTime(file.createdAt) }
 }
 
+/** Human label for a content type ("Quillo document", "Folder", "PDF document"), shown
+ *  instead of the raw MIME type. Unknown types fall back to the MIME type itself. */
+export function contentTypeLabel(
+	t: TFunction,
+	contentType: string | undefined,
+	fileType?: string
+): string | undefined {
+	const ct = iconContentType(contentType, fileType)
+	if (!ct) return undefined
+	if (ct === 'cloudillo/folder') return t('Folder')
+	if (ct.startsWith('cloudillo/')) {
+		const app = ct.slice('cloudillo/'.length)
+		return t('{{app}} document', { app: app.charAt(0).toUpperCase() + app.slice(1) })
+	}
+	if (ct === 'application/pdf') return t('PDF document')
+	if (ct.startsWith('image/')) return t('Image')
+	if (ct.startsWith('video/')) return t('Video')
+	if (ct.startsWith('audio/')) return t('Audio')
+	if (ct.startsWith('text/')) return t('Text file')
+	return ct
+}
+
+/** Which timestamp the list's Date column shows: the sort key it follows */
+export type FileDateField = 'modified' | 'created' | 'recent'
+
+/** The ISO time behind `field`, with the same fallbacks the backend sorts on */
+export function getDateForField(file: File, field: FileDateField): string {
+	if (field === 'recent') return file.userData?.accessedAt ?? file.createdAt
+	if (field === 'modified') return file.userData?.modifiedAt ?? file.createdAt
+	return file.createdAt
+}
+
 /**
  * Visibility options configuration (label is already translated)
  */

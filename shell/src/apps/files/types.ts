@@ -37,6 +37,9 @@ export interface File {
 		type?: Profile['type']
 	}
 	fileType?: string
+	/** Bytes of the original; absent for folders and live docs */
+	size?: number
+	extra?: { dim?: [number, number] }
 	/** Room the file was posted in (`name` or `@tenant~name`); absent = open floor. */
 	channel?: string
 	contentType: string

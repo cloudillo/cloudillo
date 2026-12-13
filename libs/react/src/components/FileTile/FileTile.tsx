@@ -5,7 +5,7 @@ import * as React from 'react'
 
 import { useLibTranslation } from '../../i18n.js'
 import { IcCheck } from '../../icons.js'
-import { FileTypeIcon } from '../AppIcon/index.js'
+import { FilePlaceholder, FileTypeIcon } from '../AppIcon/index.js'
 import { ActionTarget, Image } from '../Image/index.js'
 import { mergeClasses } from '../utils.js'
 
@@ -25,6 +25,13 @@ export interface FileTileProps {
 	actions?: React.ReactNode
 	href?: string
 	onClick?: (evt: React.MouseEvent<HTMLElement>) => void
+	/** Media width / height (default 1, square) */
+	aspect?: number
+	/** Status icons overlaid on the media, bottom-end, on a translucent pill */
+	badges?: React.ReactNode
+	/** Without `src`: a full-bleed FilePlaceholder (a big folder, or a sketch of the content
+	 *  type) plus a small type glyph, instead of the centered type icon */
+	richPlaceholder?: boolean
 	className?: string
 	style?: React.CSSProperties
 }
@@ -40,6 +47,9 @@ export function FileTile({
 	actions,
 	href,
 	onClick,
+	aspect = 1,
+	badges,
+	richPlaceholder,
 	className,
 	style
 }: FileTileProps) {
@@ -49,12 +59,29 @@ export function FileTile({
 			className={mergeClasses('c-file-tile', selected && 'selected', className)}
 			style={style}
 		>
-			<span className="c-file-tile-media">
+			<span
+				className="c-file-tile-media"
+				style={
+					aspect !== 1 ? ({ '--tile-aspect': aspect } as React.CSSProperties) : undefined
+				}
+			>
 				{src ? (
-					<Image src={src} alt={alt} aspect={1} fit="cover" />
+					<Image src={src} alt={alt} aspect={aspect} fit="cover" />
+				) : richPlaceholder ? (
+					<>
+						<FilePlaceholder contentType={contentType} />
+						{contentType !== 'cloudillo/folder' && (
+							<FileTypeIcon
+								contentType={contentType}
+								size="sm"
+								className="c-file-tile-glyph"
+							/>
+						)}
+					</>
 				) : (
 					<FileTypeIcon contentType={contentType} size="lg" />
 				)}
+				{badges && <span className="c-file-tile-badges">{badges}</span>}
 			</span>
 			<ActionTarget
 				href={href}

@@ -44,7 +44,13 @@ import { usePorch } from '../../lib/porch.js'
 import { getDirtyDocIds } from '../../message-bus/handlers/crdt.js'
 import { appPath, type QueryInit } from '../../routes.js'
 import { isPermissionError, useAppConfig } from '../../utils.js'
-import { displayModeAtom, lastFilesUrlAtom, lastOpenedFileAtom, roomLabel } from './atoms.js'
+import {
+	displayModeAtom,
+	lastFilesUrlAtom,
+	lastOpenedFileAtom,
+	roomLabel,
+	sortAtom
+} from './atoms.js'
 import { audienceText, confirmAudienceDialog, widensAudience } from './audience.js'
 import type { ContextMenuPosition } from './components/index.js'
 import {
@@ -57,9 +63,11 @@ import {
 	ImportChoiceDialog,
 	ItemCard,
 	ItemGrid,
+	ItemListHeader,
 	ShareDialog,
 	Sidebar,
-	UploadProgress
+	UploadProgress,
+	useListColumns
 } from './components/index.js'
 import { useCurrentFolder } from './hooks/useCurrentFolder.js'
 import {
@@ -73,7 +81,7 @@ import {
 import { useFilesFilters } from './hooks/useFilesFilters.js'
 import type { File, FileOps, ViewMode } from './types.js'
 import { isFileProcessing } from './types.js'
-import { canWrite, fileSrcIdTag } from './utils.js'
+import { canWrite, type FileDateField, fileSrcIdTag } from './utils.js'
 import { fileExt } from './version-format.js'
 
 export function FilesApp() {
@@ -203,6 +211,10 @@ export function FilesApp() {
 		// Channel of the current room; the hooks send it only at the root (folders inherit)
 		channel: isRemoteBrowsing ? undefined : roomChannel
 	})
+
+	// List view columns, by the list's own width (it mounts only in list view, hence a state ref)
+	const [listEl, setListEl] = React.useState<HTMLDivElement | null>(null)
+	const cols = useListColumns(listEl)
 
 	// "Upload new version": one hidden picker shared by the Versions panel and the context menu.
 	// No `accept`: pickFiles would drop a file of another type, which is allowed (confirmed below).
@@ -361,6 +373,13 @@ export function FilesApp() {
 
 	// Display mode (grid/list, persists via localStorage); toggled in the FilterBar
 	const displayMode = useAtomValue(displayModeAtom)
+	const sort = useAtomValue(sortAtom)
+	// The list's Date column follows the sort key; the Recent finder sorts by last opened
+	const dateField: FileDateField = filters.recent
+		? 'recent'
+		: sort.field === 'created'
+			? 'created'
+			: 'modified'
 
 	// Context menu state
 	const [contextMenuFile, setContextMenuFile] = React.useState<File | undefined>()
@@ -441,6 +460,15 @@ export function FilesApp() {
 			setShowMobileDetails(true)
 		},
 		[multiSelect]
+	)
+
+	// A tag chip in the details panel filters the list by that tag alone
+	const onTagClick = React.useCallback(
+		function onTagClick(tag: string) {
+			setFilter({ tags: [tag] })
+			setShowMobileDetails(false)
+		},
+		[setFilter]
 	)
 
 	const clearSelectionRef = React.useRef(multiSelect.clearSelection)
@@ -1260,7 +1288,7 @@ export function FilesApp() {
 							/>
 						) : displayMode === 'grid' ? (
 							<>
-								<Grid min="8rem" gap={3} className="p-2" data-file-grid>
+								<Grid fixed="10rem" gap={3} className="p-2" data-file-grid>
 									{files.map((file) => (
 										<ItemGrid
 											key={file.id}
@@ -1285,27 +1313,32 @@ export function FilesApp() {
 							</>
 						) : (
 							<>
-								<List variant="divided">
-									{files.map((file) => (
-										<ItemCard
-											key={file.id}
-											selected={multiSelect.isSelected(file.id)}
-											file={file}
-											isDirty={dirtyDocIds.has(
-												`${contextIdTag}:${file.contentId}`
-											)}
-											onClick={onClickFile}
-											onDoubleClick={onDoubleClickFile}
-											onContextMenu={onContextMenuFile}
-											onInfoClick={auth ? onInfoClick : undefined}
-											renameFileId={renameFileId}
-											renameFileName={renameFileName}
-											fileOps={fileOps}
-											viewMode={viewMode}
-											showParentChip={showParentChip}
-										/>
-									))}
-								</List>
+								<VBox ref={setListEl} className="files-list">
+									<ItemListHeader dateField={dateField} cols={cols} />
+									<List variant="divided">
+										{files.map((file) => (
+											<ItemCard
+												dateField={dateField}
+												cols={cols}
+												key={file.id}
+												selected={multiSelect.isSelected(file.id)}
+												file={file}
+												isDirty={dirtyDocIds.has(
+													`${contextIdTag}:${file.contentId}`
+												)}
+												onClick={onClickFile}
+												onDoubleClick={onDoubleClickFile}
+												onContextMenu={onContextMenuFile}
+												onInfoClick={auth ? onInfoClick : undefined}
+												renameFileId={renameFileId}
+												renameFileName={renameFileName}
+												fileOps={fileOps}
+												viewMode={viewMode}
+												showParentChip={showParentChip}
+											/>
+										))}
+									</List>
+								</VBox>
 								{loadMoreFooter}
 							</>
 						)}
@@ -1329,6 +1362,7 @@ export function FilesApp() {
 								onShare={setShareDialogFile}
 								onNavigateToFolder={navigateToFolder}
 								ownerScope={remoteScope}
+								onTagClick={onTagClick}
 							/>
 						)}
 					</Fcd.Details>

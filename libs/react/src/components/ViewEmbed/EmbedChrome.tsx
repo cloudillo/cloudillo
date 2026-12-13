@@ -28,7 +28,7 @@ import {
 	IcUnlink,
 	IcUseCurrentView
 } from '../../icons.js'
-import { AppIcon, isAppId } from '../AppIcon/index.js'
+import { AppIcon } from '../AppIcon/index.js'
 import { Button } from '../Button/index.js'
 import { Menu, MenuDivider, MenuItem } from '../Menu/index.js'
 import { Popover } from '../Popover/index.js'
@@ -122,7 +122,7 @@ export function EmbedChrome({
 			onDoubleClick={(evt) => evt.stopPropagation()}
 		>
 			<span className="cl-embed-chrome-chip">
-				{isAppId(appId) && <AppIcon app={appId} size="sm" />}
+				{appId && <AppIcon app={appId} size="sm" />}
 				<span className="cl-embed-chrome-title">{title}</span>
 				{owner && <span className="cl-embed-chrome-owner">{owner}</span>}
 			</span>

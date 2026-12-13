@@ -176,11 +176,7 @@ describe('DetailsPanel versions', () => {
 	it('says when there are no earlier versions', async () => {
 		api.files.versions.mockResolvedValueOnce([currentRow])
 		await renderPanel()
-		expect(
-			screen.getByText(
-				'No earlier versions yet. Upload a new version to keep this one in history.'
-			)
-		).toBeTruthy()
+		expect(screen.getByText('No earlier versions yet.')).toBeTruthy()
 		// The current row has no download and no Restore
 		expect(screen.queryByRole('button', { name: 'Download version from {{time}}' })).toBeNull()
 		await clickEl(screen.getByRole('button', { name: MORE }))
@@ -381,16 +377,22 @@ describe('DetailsPanel versions', () => {
 		)
 	})
 
-	it('shows the retention footer from the policy', async () => {
+	it('shows the retention rules behind the info button', async () => {
 		await renderPanel()
 		expect(api.files.versionPolicy).toHaveBeenCalledWith('e1')
+		// Not inline: only in the info popover
+		expect(screen.queryByText(FOOTER)).toBeNull()
+		await click('About versions')
 		expect(screen.getByText(FOOTER)).toBeTruthy()
+		expect(
+			screen.getByText('Files over {{n}} MB keep earlier versions only when named')
+		).toBeTruthy()
 	})
 
-	it('hides the retention footer when the policy fails', async () => {
+	it('has no info button when the policy fails', async () => {
 		api.files.versionPolicy.mockRejectedValueOnce(new Error('boom'))
 		await renderPanel()
-		expect(screen.queryByText(FOOTER)).toBeNull()
+		expect(screen.queryByRole('button', { name: 'About versions' })).toBeNull()
 	})
 
 	it('shows 20 rows, then all after "Show all"', async () => {
@@ -543,6 +545,8 @@ describe('DetailsPanel versions', () => {
 		api.files.versions.mockResolvedValue([currentRow])
 		api.files.versionPolicy.mockResolvedValueOnce({ ...policy, maxSizeMb: 0 })
 		await renderPanel()
+		await click('About versions')
+		expect(screen.getByText(FOOTER)).toBeTruthy()
 		expect(
 			screen.queryByText('Files over {{n}} MB keep earlier versions only when named')
 		).toBeNull()

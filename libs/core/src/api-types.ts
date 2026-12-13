@@ -722,7 +722,8 @@ export interface ListFilesQuery {
 	modifiedBefore?: string // Exclusive (ISO)
 	pinned?: boolean // Filter by pinned status (user-specific)
 	starred?: boolean // Filter by starred status (user-specific)
-	sort?: 'name' | 'created' | 'modified' | 'recent' // Sort field
+	sort?: 'name' | 'created' | 'modified' | 'recent' | 'size' // Sort field
+	foldersFirst?: boolean // Folders ahead of files (paging-safe, server-side)
 	sortDir?: 'asc' | 'desc' // Sort direction
 	cursor?: string // Cursor for pagination
 	limit?: number // Items per page
@@ -754,6 +755,7 @@ export const tFileView = T.struct({
 	preset: T.optional(T.string),
 	contentType: T.string,
 	fileName: T.string,
+	size: T.optional(T.number), // Bytes of the `orig` variant; absent for folders and live docs
 	fileType: T.optional(T.string), // 'BLOB', 'CRDT', 'RTDB', 'FLDR'
 	createdAt: tIsoTime,
 	accessedAt: T.optional(tIsoTime), // Global access timestamp

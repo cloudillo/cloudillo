@@ -5,6 +5,7 @@
 
 import { jest } from '@jest/globals'
 import { act, renderHook } from '@testing-library/react'
+import { atom } from 'jotai'
 import * as React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -13,6 +14,7 @@ import { mockCloudilloReact, mockI18n } from './helpers/mocks.js'
 type Handler = (msg: { cmd?: string; type: string; data: unknown }) => unknown
 const handlers: Record<string, Handler> = {}
 jest.unstable_mockModule('../ws-bus.js', () => ({
+	wsReconnectAtom: atom(0),
 	useWsBus: (opts: { types: string[] }, cb: Handler) => {
 		handlers[opts.types[0]] = cb
 	}

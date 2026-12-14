@@ -1,38 +1,87 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { NotificationCounts } from '@cloudillo/core'
-import { useApi } from '@cloudillo/react'
+import { type ApiClient, type NotificationCounts, tNotificationCounts } from '@cloudillo/core'
+import { useApi, useAuth } from '@cloudillo/react'
 import { type ActionView, type Notification, tNotification } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
-import { atom, useAtom, useStore } from 'jotai'
+import { atom, type PrimitiveAtom, useAtom, useStore } from 'jotai'
 import * as React from 'react'
 
 import type { WsBusMsg } from '../ws-bus.js'
 import { getKind } from './kinds.js'
 
 export interface NotificationStore {
-	/** Unarchived rows of the home tenant (`/ws/bus` and `useApi()` both resolve to it), keyed by id. */
+	/** Unarchived rows of the store's tenant (home: `/ws/bus` and `useApi()`), keyed by id. */
 	items: Map<string, Notification>
 	counts: NotificationCounts
 	/** Referenced actions of decision-kind rows, keyed by action id; null: the fetch failed. */
 	actionStates: Map<string, ActionView | null>
 }
 
-const notificationStoreAtom = atom<NotificationStore>({
-	items: new Map(),
-	counts: { unread: 0, unseen: 0, pending: 0 },
-	actionStates: new Map()
-})
+/** Another node's inbox (a led community's), read through its own client. */
+export interface NotificationTarget {
+	idTag: string
+	api: ApiClient | null
+}
 
-// Latest request per action id with a fetch in flight: repeated loads / frames don't refetch,
-// only the latest response (a forced refetch's) is applied, and the toast awaits it.
+const HOME_KEY = ''
+// One store per tenant; never evicted (a handful of led communities at most)
+const storeAtoms = new Map<string, PrimitiveAtom<NotificationStore>>()
+function emptyStore(): NotificationStore {
+	return {
+		items: new Map(),
+		counts: { unread: 0, unseen: 0, pending: 0 },
+		actionStates: new Map()
+	}
+}
+function storeAtomFor(key: string) {
+	let a = storeAtoms.get(key)
+	if (!a) {
+		a = atom<NotificationStore>(emptyStore())
+		storeAtoms.set(key, a)
+	}
+	return a
+}
+
+// When a home frame last applied counts (epoch ms): an own summary started before it is stale.
+let homeFrameCountsAt = 0
+// The idTag whose home list has loaded (lazy list): set by any home `load()` (bell popover
+// open, notifications page, onboarding). Until then home frames update only the counts.
+let homeListLoadedFor: string | undefined
+// Bumped by `resetNotifications`: a `load()` begun before it drops its response
+let resetGen = 0
+
+/**
+ * Set the home (bell) store's counts from an own `/me/summary` whose request started at
+ * `startedAt` (epoch ms). Dropped if a notification frame applied counts since then.
+ */
+export function setHomeNotificationCounts(
+	jotaiStore: ReturnType<typeof useStore>,
+	counts: NotificationCounts,
+	startedAt: number
+) {
+	if (homeFrameCountsAt >= startedAt) return
+	jotaiStore.set(storeAtomFor(HOME_KEY), (s) => ({ ...s, counts }))
+}
+
+// Latest request per `<store key>:<action id>` with a fetch in flight: repeated loads / frames
+// don't refetch, only the latest response (a forced refetch's) is applied, and the toast awaits it.
 const actionFetches = new Map<string, { seq: number; promise: Promise<ActionView | null> }>()
 let lastFetchSeq = 0
 
-/** The bell store's in-flight fetch of an action, if any. */
+/** Forget every store (home and communities) and the latches: on logout or a change of identity. */
+export function resetNotifications(jotaiStore: ReturnType<typeof useStore>) {
+	homeListLoadedFor = undefined
+	homeFrameCountsAt = 0
+	resetGen++
+	actionFetches.clear()
+	for (const a of storeAtoms.values()) jotaiStore.set(a, emptyStore())
+}
+
+/** The bell (home) store's in-flight fetch of an action, if any. */
 export function inflightAction(actionId: string) {
-	return actionFetches.get(actionId)?.promise
+	return actionFetches.get(`${HOME_KEY}:${actionId}`)?.promise
 }
 
 /** Close the OS (service worker) notifications shown for a row. */
@@ -52,10 +101,16 @@ function matchesKind(n: Notification, kindPrefix?: string) {
 	return !kindPrefix || n.kind.startsWith(kindPrefix)
 }
 
-export function useNotifications() {
-	const { api } = useApi()
-	const [store, setStore] = useAtom(notificationStoreAtom)
+/** The bell (home) store, or with `target` that node's own store and client. */
+export function useNotifications(target?: NotificationTarget) {
+	const home = useApi().api
+	const api = target ? target.api : home
+	const key = target?.idTag ?? HOME_KEY
+	const storeAtom = storeAtomFor(key)
+	const [store, setStore] = useAtom(storeAtom)
 	const jotaiStore = useStore()
+	const isHome = key === HOME_KEY
+	const ownIdTag = useAuth()[0]?.idTag
 
 	/** Newest activity first (`seq` is bumped on a group upsert). */
 	const notifications = React.useMemo(
@@ -65,11 +120,12 @@ export function useNotifications() {
 
 	const fetchAction = React.useCallback(
 		function fetchAction(actionId: string, force: boolean) {
-			if (!api || (!force && actionFetches.has(actionId))) return
+			const fetchKey = `${key}:${actionId}`
+			if (!api || (!force && actionFetches.has(fetchKey))) return
 			// A cached non-null state needs no refetch; a cached `null` (failed fetch) is retried.
-			if (!force && jotaiStore.get(notificationStoreAtom).actionStates.get(actionId)) return
+			if (!force && jotaiStore.get(storeAtom).actionStates.get(actionId)) return
 			const seq = ++lastFetchSeq
-			const isLatest = () => actionFetches.get(actionId)?.seq === seq
+			const isLatest = () => actionFetches.get(fetchKey)?.seq === seq
 			const put = (action: ActionView | null, overwrite: boolean) =>
 				setStore((s) => {
 					if (!isLatest() || (!overwrite && s.actionStates.get(actionId) != null))
@@ -92,11 +148,11 @@ export function useNotifications() {
 					return null
 				})
 				.finally(() => {
-					if (isLatest()) actionFetches.delete(actionId)
+					if (isLatest()) actionFetches.delete(fetchKey)
 				})
-			actionFetches.set(actionId, { seq, promise })
+			actionFetches.set(fetchKey, { seq, promise })
 		},
-		[api, setStore, jotaiStore]
+		[api, key, storeAtom, setStore, jotaiStore]
 	)
 
 	const fetchActionStates = React.useCallback(
@@ -108,15 +164,32 @@ export function useNotifications() {
 		[fetchAction]
 	)
 
-	/** First page of unarchived rows; replaces the store's items. */
+	/** First page of unarchived rows; replaces the store's items (rows framed in meanwhile stay). */
 	const load = React.useCallback(
 		async function load() {
 			if (!api) return
-			const rows = await api.notifications.list({ archived: false })
-			setStore((s) => ({ ...s, items: new Map(rows.map((n) => [n.id, n])) }))
+			// Latch before the fetch, so frames arriving during it are kept (merged below)
+			if (isHome) homeListLoadedFor = ownIdTag
+			const gen = resetGen
+			const before = jotaiStore.get(storeAtom).items
+			let rows: Notification[]
+			try {
+				rows = await api.notifications.list({ archived: false })
+			} catch (err) {
+				if (isHome && homeListLoadedFor === ownIdTag) homeListLoadedFor = undefined
+				throw err
+			}
+			// Logged out / switched identity meanwhile: the response belongs to no store
+			if (gen !== resetGen) return
+			setStore((s) => {
+				const items = new Map(rows.map((n) => [n.id, n]))
+				// Keep only rows a frame put in (or replaced) during the fetch
+				for (const n of s.items.values()) if (before.get(n.id) !== n) items.set(n.id, n)
+				return { ...s, items }
+			})
 			fetchActionStates(rows)
 		},
-		[api, setStore, fetchActionStates]
+		[api, setStore, fetchActionStates, isHome, ownIdTag, jotaiStore, storeAtom]
 	)
 
 	const loadCounts = React.useCallback(
@@ -128,12 +201,32 @@ export function useNotifications() {
 		[api, setStore]
 	)
 
+	// Home counts come from frames and the own summary, never a count GET;
+	// other stores get no frames, so they keep it (`refreshAction` aside).
 	const reload = React.useCallback(
 		function reload() {
 			load().catch((err) => console.warn('[notifications] reload failed', err))
-			loadCounts().catch((err) => console.warn('[notifications] count failed', err))
+			if (!isHome)
+				loadCounts().catch((err) => console.warn('[notifications] count failed', err))
 		},
-		[load, loadCounts]
+		[load, loadCounts, isHome]
+	)
+
+	/** Home: `reload()` unless this identity's list has loaded already. Others: `reload()`. */
+	const loadOnce = React.useCallback(
+		function loadOnce() {
+			if (isHome && ownIdTag && homeListLoadedFor === ownIdTag) return
+			reload()
+		},
+		[isHome, ownIdTag, reload]
+	)
+
+	/** Home: `reload()` only if this identity's list has loaded (after a WS reconnect). */
+	const reloadIfLoaded = React.useCallback(
+		function reloadIfLoaded() {
+			if (isHome && ownIdTag && homeListLoadedFor === ownIdTag) reload()
+		},
+		[isHome, ownIdTag, reload]
 	)
 
 	const putRow = React.useCallback(
@@ -169,9 +262,11 @@ export function useNotifications() {
 				patchRow(await api.notifications.update(n.id, { read: true }))
 			} catch {
 				reload()
+				// Undo the optimistic decrement (home included: no frame will follow)
+				if (isHome) loadCounts().catch(() => {})
 			}
 		},
-		[api, setStore, reload]
+		[api, setStore, reload, loadCounts, isHome]
 	)
 
 	const archive = React.useCallback(
@@ -181,12 +276,12 @@ export function useNotifications() {
 			putRow({ ...n, archivedAt: new Date().toISOString() })
 			try {
 				await api.notifications.update(n.id, { archived: true })
-				await loadCounts()
+				if (!isHome) await loadCounts()
 			} catch {
 				reload()
 			}
 		},
-		[api, putRow, loadCounts, reload]
+		[api, putRow, loadCounts, reload, isHome]
 	)
 
 	const markAllRead = React.useCallback(
@@ -215,12 +310,12 @@ export function useNotifications() {
 			try {
 				// One POST per kind; switch to a single call once read-all accepts a kind list
 				await Promise.all(list.map((k) => api.notifications.readAll(k)))
-				await loadCounts()
+				if (!isHome) await loadCounts()
 			} catch {
 				reload()
 			}
 		},
-		[api, markAllRead, setStore, loadCounts, reload]
+		[api, markAllRead, setStore, loadCounts, reload, isHome]
 	)
 
 	/** Clear the badge (`unseen`); called when the popover opens. */
@@ -240,6 +335,12 @@ export function useNotifications() {
 	/** Apply a WS `notification` / `notificationsReadAll` / `notificationsSeen` frame. */
 	const applyFrame = React.useCallback(
 		function applyFrame(msg: WsBusMsg) {
+			// Read before the row decode, which drops unknown fields
+			const countsRes = T.decode(
+				tNotificationCounts,
+				(msg.data as { counts?: unknown } | undefined)?.counts,
+				{ unknownFields: 'drop' }
+			)
 			switch (msg.type) {
 				case 'notification': {
 					const res = T.decode(tNotification, msg.data, { unknownFields: 'drop' })
@@ -248,8 +349,10 @@ export function useNotifications() {
 						return
 					}
 					const n = res.ok
-					const prev = jotaiStore.get(notificationStoreAtom).items.get(n.id)
+					const prev = jotaiStore.get(storeAtom).items.get(n.id)
 					if (n.readAt && !prev?.readAt) closeOsNotifications(n)
+					// Lazy list: until the home list has loaded, a frame only updates counts
+					if (isHome && homeListLoadedFor !== ownIdTag) break
 					putRow(n)
 					// An update may mean the referenced action changed (accepted, revoked, …)
 					fetchActionStates([n], !!prev)
@@ -269,9 +372,26 @@ export function useNotifications() {
 				default:
 					return
 			}
-			loadCounts().catch((err) => console.warn('[notifications] count failed', err))
+			// Any home frame makes an own summary started before it stale, counts or not
+			if (isHome) homeFrameCountsAt = Date.now()
+			// A frame without counts (older backend): fetch them
+			if (!T.isOk(countsRes)) {
+				loadCounts().catch((err) => console.warn('[notifications] count failed', err))
+				return
+			}
+			setStore((s) => ({ ...s, counts: countsRes.ok }))
 		},
-		[jotaiStore, putRow, fetchActionStates, markAllRead, loadCounts]
+		[
+			jotaiStore,
+			storeAtom,
+			putRow,
+			fetchActionStates,
+			markAllRead,
+			setStore,
+			loadCounts,
+			isHome,
+			ownIdTag
+		]
 	)
 
 	/** Re-read one action's status after a decision, and the counts (`pending`). */
@@ -322,6 +442,8 @@ export function useNotifications() {
 		counts: store.counts,
 		actionStates: store.actionStates,
 		load,
+		loadOnce,
+		reloadIfLoaded,
 		loadCounts,
 		reload,
 		markRead,

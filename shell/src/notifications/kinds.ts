@@ -28,6 +28,7 @@ import {
 	IcHeart,
 	IcIdTag,
 	IcInvitation,
+	IcLogin,
 	IcMessage,
 	IcNotifications,
 	IcPost,
@@ -60,6 +61,7 @@ export type NotificationCategory =
 	| 'social'
 	| 'calendar'
 	| 'system'
+	| 'signins'
 	| 'security'
 	| 'other'
 
@@ -76,6 +78,7 @@ export const CATEGORIES: {
 	{ key: 'social', icon: IcHeart, label: (t) => t('Social') },
 	{ key: 'calendar', icon: IcCalendar, label: (t) => t('Calendar') },
 	{ key: 'system', icon: IcSystemTheme, label: (t) => t('System') },
+	{ key: 'signins', icon: IcLogin, label: (t) => t('Sign-ins') },
 	{ key: 'security', icon: IcSecurity, label: (t) => t('Security') },
 	{ key: 'other', icon: IcNotifications, label: (t) => t('Other') }
 ]
@@ -403,9 +406,18 @@ const KINDS: Record<string, NotificationKind> = {
 		body: str(n.data.title)
 	})),
 	'security.login': withRender(
-		IcSecurity,
-		'security',
-		(n, t) => ({ title: t('New sign-in'), body: str(n.data.method) }),
+		IcLogin,
+		'signins',
+		(n, t) => {
+			const ip = str(n.data.ip)
+			const method = str(n.data.method)
+			if (!ip) return { title: t('New sign-in'), body: method }
+			return {
+				title: method
+					? t('New sign-in from {{ip}} · {{method}}', { ip, method })
+					: t('New sign-in from {{ip}}', { ip })
+			}
+		},
 		{ href: () => settingsPath(HOME_BASE, 'security') }
 	),
 	'security.passkey': withRender(

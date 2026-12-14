@@ -21,13 +21,20 @@
 import type { ApiClient } from '@cloudillo/core'
 import { useApi, useAuth, useThrottledCallback } from '@cloudillo/react'
 import type { ActionView } from '@cloudillo/types'
-import { atom, type PrimitiveAtom, useAtom, useSetAtom, type useStore } from 'jotai'
+import { atom, type PrimitiveAtom, useAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import * as React from 'react'
 import { useLocation } from 'react-router-dom'
 
+import {
+	activeContextAtom,
+	communitiesAtom,
+	partnerRequestsVersionAtom,
+	unreadConversationsAtom
+} from './context/atoms.js'
 import { useApiContext, useCommunitiesList } from './context/index.js'
+import { setHomeNotificationCounts } from './notifications/state.js'
 import { runWithLimit } from './utils.js'
-import { useWsBus } from './ws-bus.js'
+import { useWsBus, wsReconnectAtom } from './ws-bus.js'
 
 // The backend stores all timestamps in epoch SECONDS (actions.created_at =
 // unixepoch(), profiles.feed_read_at, Timestamp::now() = as_secs()), and
@@ -483,19 +490,26 @@ export function liveProbeTargets(
 }
 
 /**
+ * Set to a fresh `{ idTag }` to have `useGlobalUnreadProbe` summarize that community now,
+ * bypassing the TTL (its chip count and dots follow).
+ */
+export const communityProbeRequestAtom = atom<{ idTag: string } | null>(null)
+
+/**
  * App-wide unread probe (Pillar D coverage). Mounted once at the layout level so
  * the nav/sidebar dots populate for every context — home + each community —
  * regardless of which page is open.
  *
- * Home dot: a single own-node count against the home watermark, so it reflects
- * exactly what is in the merged home feed (own-node received content).
+ * One `GET /me/summary` per node: the own node with the own token, each community
+ * on its OWN node via a proxy token (a federated community's posts live only
+ * there). `activity.feed` counts visible POST/REPOST rows newer than the watermark
+ * (own node: the merged home feed). Community summaries also carry the member's
+ * knocks, notification counts and CONN request counts, stored on its `CommunityRef`.
  *
- * Community dot: probed on the community's OWN node via a proxy token, because a
- * federated community's posts live only on its node — a member who merely belongs
- * to it (without following an author there) has zero community-audience rows on
- * their own node, so an own-node count would always be 0. The proxy list probe
- * (`createdAfter` + `limit:1`) detects existence the same federation path the
- * community feed view uses.
+ * Cadence: own node at load, 3 s after a relevant own-bus `action` frame and on bus
+ * reconnect — no timers. Communities at load (3 at a time), on focus / visible
+ * (the 60 s TTL throttles each), every 5 min while visible, every 60 s for the
+ * active one, and 4 s after an own-bus POST/REPOST/SUBS naming that community.
  *
  * When a context has no watermark yet, the count is computed against a week-ago
  * floor so a fresh deployment shows recent content as unread — but the marker is
@@ -510,12 +524,27 @@ export function useGlobalUnreadProbe(): void {
 	const setUnread = useSetAtom(unreadCountAtom)
 	const setReadPosition = useSetAtom(readPositionAtom)
 	const setSeedLoaded = useSetAtom(feedSeedLoadedAtom)
+	const setUnreadConversations = useSetAtom(unreadConversationsAtom)
+	const activeContext = useAtomValue(activeContextAtom)
+	const partnerVersion = useAtomValue(partnerRequestsVersionAtom)
+	const reconnect = useAtomValue(wsReconnectAtom)
+	const store = useStore()
 
 	const ownIdTag = auth?.idTag
+	const activeCommunity = activeContext?.type === 'community' ? activeContext.idTag : undefined
 	// `communities` is a fresh array on every refresh (`loadCommunities` always
-	// rebuilds it), so probeAll is re-created and the effect below re-fires each
-	// time. Harmless: `PROBE_TTL_MS` in `probeTarget` suppresses the redundant
-	// network probes.
+	// rebuilds it), so the probes read it through a ref and the effect below is
+	// keyed on what changes the probe set: the idTags and their `showInHome`.
+	const communitiesRef = React.useRef(communities)
+	communitiesRef.current = communities
+	const communitiesKey = React.useMemo(
+		() =>
+			communities
+				.map((c) => `${c.idTag}:${c.showInHome}`)
+				.sort()
+				.join(','),
+		[communities]
+	)
 	// idTag → showInHome lookup, refreshed each render so the live WS re-probe
 	// handler (which reads it from a ref) sees the current toggle state.
 	const showInHomeRef = React.useRef<Map<string, boolean>>(new Map())
@@ -523,8 +552,18 @@ export function useGlobalUnreadProbe(): void {
 
 	// Per-target last successful probe time (epoch ms), for the TTL guard below.
 	const lastProbedRef = React.useRef<Map<string, number>>(new Map())
+	// TTL key → sequence of the probe that owns it (in flight): focus and visibilitychange
+	// fire together, and a forced probe takes the key over from a running one.
+	const inFlightRef = React.useRef<Map<string, number>>(new Map())
+	const probeSeqRef = React.useRef(0)
+	// `partnerRequestsVersionAtom` bumps this probe made itself (not a user action) since
+	// `afterPartnerRequestChange` last ran.
+	const selfBumpsRef = React.useRef(0)
+	// Read after an await: a summary of the previous identity must not write its counts
+	const ownIdTagRef = React.useRef(ownIdTag)
+	ownIdTagRef.current = ownIdTag
 
-	// Probe a single target (own home or one community) and store its count.
+	// Summarize a single target (own home or one community) and store its counts.
 	const probeTarget = React.useCallback(
 		async (
 			idTag: string,
@@ -535,15 +574,38 @@ export function useGlobalUnreadProbe(): void {
 			// A shown-in-Home community probes knocks only, under its own TTL key, so a
 			// later shown→hidden toggle still re-probes posts immediately.
 			const ttlKey = opts?.knocksOnly ? `${idTag}:knocks` : idTag
+			// Skip if probed recently or already in flight, unless a live push forces it.
+			const last = lastProbedRef.current.get(ttlKey) ?? 0
+			if (
+				!opts?.force &&
+				(Date.now() - last < PROBE_TTL_MS || inFlightRef.current.has(ttlKey))
+			)
+				return
+			const seq = ++probeSeqRef.current
+			inFlightRef.current.set(ttlKey, seq)
+			const startedAt = Date.now()
+			// A summary of the previous identity must not write its counts
+			const startIdentity = ownIdTagRef.current
 			try {
-				// Skip if probed recently, unless a live ACTION push forces it.
-				const last = lastProbedRef.current.get(ttlKey) ?? 0
-				if (!opts?.force && Date.now() - last < PROBE_TTL_MS) return
-				const profile = await api.profiles.get(idTag)
-				let since = createdAtToSeconds(profile?.feedState?.readAt)
+				// Community: `readAt` came with `loadCommunities`, but is refreshed only
+				// there, so a later local read position wins over it. Own node: the
+				// profile GET is the only source of the Home `readAt`, fetched once; after
+				// that the local watermark is current.
+				let since: number
+				let seedTs = 0
+				if (community) {
+					const c = communitiesRef.current.find((x) => x.idTag === idTag)
+					seedTs = createdAtToSeconds(c?.readAt)
+					since = Math.max(seedTs, store.get(readPositionAtom)[`feed:${idTag}`] ?? 0)
+				} else if (store.get(feedSeedLoadedAtom)[idTag]) {
+					since = store.get(readPositionAtom)[`feed:${idTag}`] ?? 0
+				} else {
+					const profile = await api.profiles.get(idTag)
+					since = createdAtToSeconds(profile?.feedState?.readAt)
+					seedTs = since
+				}
 				// Seed FeedApp's watermark (forward-only) so it needn't re-fetch the
-				// same profile when the context is opened, and mark it ready.
-				const seedTs = since
+				// profile when the context is opened, and mark it ready.
 				if (seedTs > 0) {
 					const k = `feed:${idTag}`
 					setReadPosition((prev) => {
@@ -557,12 +619,8 @@ export function useGlobalUnreadProbe(): void {
 					// FeedApp persists the bootstrap marker when the feed is opened).
 					since = nowSeconds() - INITIAL_UNREAD_WINDOW_SEC
 				}
-				// A community's posts live on its OWN node — probe there via a proxy
-				// token (connected communities are an established relationship, so
-				// `explicit:true` bypasses the passive-trust gate). The owner-only
-				// unread-count endpoint rejects a proxied member, so detect existence
-				// with the (proxy-readable) list endpoint: any POST/REPOST newer than
-				// the member's locally-stored watermark lights the dot.
+				// Connected communities are an established relationship, so
+				// `explicit:true` bypasses the passive-trust gate.
 				let client: ApiClient | null = api
 				if (community) {
 					const tok = await getTokenFor(idTag, { explicit: true })
@@ -570,101 +628,228 @@ export function useGlobalUnreadProbe(): void {
 					client = getClientFor(idTag, { token: tok.token })
 				}
 				if (!client) return
-				// Existence probe via the (proxy-readable) list endpoint: only a
-				// *visible* unread post lights the dot. A pre-visibility COUNT(*)
-				// could count rows the reader can never load (e.g. hidden-community
-				// posts), pinning the dot on with nothing to show. Home dot: same
-				// probe on the own node, minus the proxy token and audience — no
-				// audience = the merged home feed, so the server's hidden-community
-				// exclusion applies.
-				const res = opts?.knocksOnly
-					? undefined
-					: await client.actions.listPaginated({
-							type: ['POST', 'REPOST'],
-							status: ['active'],
-							...(community ? { audienceIdTag: idTag } : {}),
-							createdAfter: secondsToIso(since),
-							excludeOwnIssuer: true,
-							sort: 'received',
-							sortDir: 'asc',
-							limit: 1
-						})
-				// Pending knocks (SUBS 'C') the member can answer
-				// keep the community dot lit until handled, whatever the feed watermark.
-				const knocks = community
-					? await client.actions
-							.listPaginated({ type: 'SUBS', status: ['confirmation'], limit: 1 })
-							.catch(() => null)
-					: undefined
-				const found = (r?: typeof res | null) => !!r && (r.data.length > 0 || !!r.meta.next)
-				// A failed knock query is unknown, not zero: keep the prior value and
-				// leave lastProbed unset so the next probe retries.
-				if (knocks === null && !found(res)) return
-				const count = found(res) || found(knocks) ? 1 : 0
+				// A shown-in-Home community's posts are on the Home dot: no `since`, so
+				// only its knocks (absent on a personal node) light its own dot.
+				const sum = await client.profile.summary(
+					opts?.knocksOnly ? undefined : { since: { feed: secondsToIso(since) } }
+				)
+				// A newer (forced) probe of this target owns the writes
+				if (inFlightRef.current.get(ttlKey) !== seq) return
+				if (ownIdTagRef.current !== startIdentity) return
+				const count = (sum.activity?.feed?.count ?? 0) > 0 || (sum.knocks ?? 0) > 0 ? 1 : 0
 				lastProbedRef.current.set(ttlKey, Date.now())
 				setUnread((prev) => (prev[idTag] === count ? prev : { ...prev, [idTag]: count }))
-			} catch {
-				/* best-effort; leave the prior value */
+				if (!community) {
+					setUnreadConversations(sum.unreadConversations)
+					if (sum.notifications)
+						setHomeNotificationCounts(store, sum.notifications, startedAt)
+					return
+				}
+				const list = store.get(communitiesAtom)
+				const cur = list.find((c) => c.idTag === idTag)
+				if (!cur) return
+				const conn = sum.connRequests
+				const n = sum.notifications
+				store.set(
+					communitiesAtom,
+					list.map((c) =>
+						c === cur
+							? {
+									...c,
+									summary: { notifications: n, connRequests: conn },
+									unreadCount: n ? n.pending + n.unseen : 0
+								}
+							: c
+					)
+				)
+				// New or gone CONN requests: the partner lists reload on the version.
+				const prevConn = cur.summary?.connRequests
+				if (
+					(prevConn?.members ?? 0) !== (conn?.members ?? 0) ||
+					(prevConn?.partners ?? 0) !== (conn?.partners ?? 0)
+				) {
+					selfBumpsRef.current++
+					store.set(partnerRequestsVersionAtom, store.get(partnerRequestsVersionAtom) + 1)
+				}
+			} catch (err) {
+				// Best-effort: leave the prior value; lastProbed stays unset, so the next
+				// trigger retries.
+				console.warn('[unread] probe failed:', idTag, err)
+				// The bell's counts must not freeze when the own summary fails
+				if (!community && api && inFlightRef.current.get(ttlKey) === seq) {
+					api.notifications
+						.count()
+						.then((c) => {
+							if (ownIdTagRef.current === startIdentity && idTag === startIdentity)
+								setHomeNotificationCounts(store, c, startedAt)
+						})
+						.catch(() => {})
+				}
+			} finally {
+				if (inFlightRef.current.get(ttlKey) === seq) inFlightRef.current.delete(ttlKey)
 			}
 		},
-		[api, getTokenFor, getClientFor, setUnread, setReadPosition, setSeedLoaded]
+		[
+			api,
+			store,
+			getTokenFor,
+			getClientFor,
+			setUnread,
+			setReadPosition,
+			setSeedLoaded,
+			setUnreadConversations
+		]
 	)
 
-	const probeAll = React.useCallback(async () => {
-		if (!api || !ownIdTag) return
-		await probeTarget(ownIdTag, false)
-		const communityTasks = communities.map((c) => () => {
+	const probeCommunity = React.useCallback(
+		(c: { idTag: string; showInHome: boolean }, force = false) => {
 			if (c.showInHome) {
 				// Shown in Home → its posts are already represented by the Home
 				// dot, so only knocks light its own dot (the knocks-only probe sets
 				// it, so a hidden→shown toggle drops a posts-only dot). Clear the
 				// posts lastProbed so a later shown→hidden toggle re-probes immediately.
 				lastProbedRef.current.delete(c.idTag)
-				return probeTarget(c.idTag, true, { knocksOnly: true })
+				return probeTarget(c.idTag, true, { knocksOnly: true, force })
 			}
-			return probeTarget(c.idTag, true)
-		})
-		await runWithLimit(communityTasks, 3)
-	}, [api, ownIdTag, communities, probeTarget])
+			return probeTarget(c.idTag, true, { force })
+		},
+		[probeTarget]
+	)
 
+	const probeCommunities = React.useCallback(
+		() =>
+			runWithLimit(
+				communitiesRef.current.map((c) => () => probeCommunity(c)),
+				3
+			),
+		[probeCommunity]
+	)
+
+	const probeAll = React.useCallback(async () => {
+		if (!api || !ownIdTag) return
+		await probeTarget(ownIdTag, false)
+		await probeCommunities()
+	}, [api, ownIdTag, probeTarget, probeCommunities])
+
+	// `communitiesKey` is the trigger; probeAll reads the list from a ref
 	React.useEffect(() => {
 		probeAll()
-	}, [probeAll])
+	}, [probeAll, communitiesKey])
 
-	// Debounced re-probe on live POST/REPOST arrivals (avoid a storm). Re-probe
-	// every audience affected during the window: a community post carries
-	// `audience.idTag`; a personal post falls back to the own home. Hold both
-	// closures in refs so the debounced handler calls the latest ones.
-	const probeAllRef = React.useRef(probeAll)
-	probeAllRef.current = probeAll
+	// Hold the latest closures in refs so timers and frame handlers call them.
 	const probeTargetRef = React.useRef(probeTarget)
 	probeTargetRef.current = probeTarget
-	const ownIdTagRef = React.useRef(ownIdTag)
-	ownIdTagRef.current = ownIdTag
+	const probeCommunityRef = React.useRef(probeCommunity)
+	probeCommunityRef.current = probeCommunity
+	const probeCommunitiesRef = React.useRef(probeCommunities)
+	probeCommunitiesRef.current = probeCommunities
+	const activeCommunityRef = React.useRef(activeCommunity)
+	activeCommunityRef.current = activeCommunity
+
+	const probeActive = React.useCallback((force: boolean) => {
+		const c = communitiesRef.current.find((x) => x.idTag === activeCommunityRef.current)
+		if (c) probeCommunityRef.current(c, force)
+	}, [])
+
+	// Communities: on focus / becoming visible and every 5 min while visible. The
+	// 60 s TTL keeps focus bursts to one summary per community.
+	React.useEffect(function refreshCommunities() {
+		const refresh = () => {
+			if (document.visibilityState === 'visible') probeCommunitiesRef.current()
+		}
+		const timer = setInterval(refresh, 5 * 60_000)
+		window.addEventListener('focus', refresh)
+		document.addEventListener('visibilitychange', refresh)
+		return () => {
+			clearInterval(timer)
+			window.removeEventListener('focus', refresh)
+			document.removeEventListener('visibilitychange', refresh)
+		}
+	}, [])
+
+	// The active community every 60 s while visible (forced: the timer equals the TTL).
+	React.useEffect(
+		function refreshActive() {
+			if (!activeCommunity) return
+			const timer = setInterval(() => {
+				if (document.visibilityState === 'visible') probeActive(true)
+			}, 60_000)
+			return () => clearInterval(timer)
+		},
+		[activeCommunity, probeActive]
+	)
+
+	// A partnership/membership request was answered or sent (`partnerRequestsVersionAtom`
+	// bump that this probe did not make): every community refreshes now, bypassing the TTL
+	// (the bump may come from a non-active one, e.g. its profile page).
+	const seenVersionRef = React.useRef(partnerVersion)
+	React.useEffect(
+		function afterPartnerRequestChange() {
+			const delta = partnerVersion - seenVersionRef.current
+			seenVersionRef.current = partnerVersion
+			const self = selfBumpsRef.current
+			selfBumpsRef.current = 0
+			if (delta <= self) return
+			lastProbedRef.current.clear()
+			probeCommunitiesRef.current()
+		},
+		[partnerVersion]
+	)
+
+	// A TTL-bypassing summary of one community, asked for from outside (community inbox).
+	const probeRequest = useAtomValue(communityProbeRequestAtom)
+	React.useEffect(
+		function onProbeRequest() {
+			if (!probeRequest) return
+			const c = communitiesRef.current.find((x) => x.idTag === probeRequest.idTag)
+			if (c) probeCommunityRef.current(c, true)
+		},
+		[probeRequest]
+	)
+
+	// Own node: one summary on every bus reconnect (frames may have been missed).
+	React.useEffect(
+		function afterReconnect() {
+			if (!reconnect || !ownIdTagRef.current) return
+			probeTargetRef.current(ownIdTagRef.current, false, { force: true })
+		},
+		[reconnect]
+	)
+
+	// Debounced re-probes on live own-bus `action` frames (avoid a storm). Own node,
+	// 3 s: POST/REPOST without a community audience (home feed), MSG and CONV:UPD
+	// (`unreadConversations`). Communities, 4 s: POST/REPOST/SUBS naming a community
+	// audience — every audience affected during the window, bypassing the TTL.
 	const pendingAudiencesRef = React.useRef<Set<string>>(new Set())
+	const ownTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 	const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 	useWsBus({ types: ['action'] }, function handleAction(msg) {
 		const action = msg.data as ActionView
+		const own = ownIdTagRef.current
+		const aud = action.audience?.idTag
+		const post = action.type === 'POST' || action.type === 'REPOST'
+		if (
+			action.type === 'MSG' ||
+			(action.type === 'CONV' && action.subType === 'UPD') ||
+			(post && (!aud || aud === own))
+		) {
+			if (!own || ownTimerRef.current) return
+			ownTimerRef.current = setTimeout(() => {
+				ownTimerRef.current = null
+				const id = ownIdTagRef.current
+				if (id) probeTargetRef.current(id, false, { force: true })
+			}, 3000)
+			return
+		}
 		// SUBS: a join/knock routed to a community (audience) may change its knock dot.
-		if (action.type === 'SUBS') {
-			if (!action.audience?.idTag || action.audience.idTag === ownIdTagRef.current) return
-		} else if (action.type !== 'POST' && action.type !== 'REPOST') return
-		const aud = action.audience?.idTag ?? ownIdTagRef.current
-		// '*' = no audience and no own id yet → fall back to a full probe.
-		pendingAudiencesRef.current.add(aud || '*')
+		if (!aud || aud === own || (!post && action.type !== 'SUBS')) return
+		pendingAudiencesRef.current.add(aud)
 		if (timerRef.current) return
 		timerRef.current = setTimeout(() => {
 			timerRef.current = null
 			const targets = pendingAudiencesRef.current
 			pendingAudiencesRef.current = new Set()
-			if (targets.has('*')) {
-				// The '*' fallback respects the TTL (no force) — a rare path
-				// (no audience and no own id yet); a real per-target push below
-				// forces a fresh probe.
-				probeAllRef.current()
-				return
-			}
-			// A live POST/REPOST is real new content → bypass the TTL.
+			// A live POST/REPOST/SUBS is real new content → bypass the TTL.
 			for (const { idTag, isCommunity, knocksOnly } of liveProbeTargets(
 				targets,
 				ownIdTagRef.current,
@@ -680,6 +865,7 @@ export function useGlobalUnreadProbe(): void {
 	React.useEffect(
 		() => () => {
 			if (timerRef.current) clearTimeout(timerRef.current)
+			if (ownTimerRef.current) clearTimeout(ownTimerRef.current)
 		},
 		[]
 	)

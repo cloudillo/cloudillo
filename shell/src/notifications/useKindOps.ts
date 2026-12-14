@@ -9,19 +9,22 @@ import { useNavigate } from 'react-router-dom'
 import { useDocumentPicker } from '../components/DocumentPicker/useDocumentPicker.js'
 import { useContextSwitch, useCtx } from '../context/index.js'
 import type { KindOps } from './kinds.js'
-import { useNotifications } from './state.js'
+import { type NotificationTarget, useNotifications } from './state.js'
 
-/** `KindOps` bound to the store, the router, the context switcher and the folder picker. */
-export function useKindOps(): KindOps {
+/**
+ * `KindOps` bound to the store (`target`: another node's), the router, the context switcher
+ * and the folder picker.
+ */
+export function useKindOps(target?: NotificationTarget): KindOps {
 	const { t } = useTranslation()
 	const navigate = useNavigate()
 	const { base } = useCtx()
-	// Accept goes through the home client, so the picker browses home too
+	// The picker browses the node the accept goes to
 	const [auth] = useAuth()
-	const idTag = auth?.idTag
+	const idTag = target?.idTag ?? auth?.idTag
 	const { switchTo } = useContextSwitch()
 	const { pickDocument } = useDocumentPicker()
-	const { accept, reject, archive } = useNotifications()
+	const { accept, reject, archive } = useNotifications(target)
 
 	return React.useMemo(
 		() => ({

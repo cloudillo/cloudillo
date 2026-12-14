@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { useAuth } from '@cloudillo/react'
+import { useApi, useAuth } from '@cloudillo/react'
 import type { ActionView } from '@cloudillo/types'
 import { useAtomValue, useSetAtom } from 'jotai'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 import {
 	createdAtToSeconds,
@@ -18,9 +19,9 @@ import { useWsBus } from '../../../ws-bus.js'
 import type { Conversation, MsgAction } from '../types.js'
 import {
 	conversationsAtom,
+	groupFromConv,
 	sortByRecency,
 	useConversations,
-	useConversationsLoader,
 	useConversationsReload
 } from './useConversations.js'
 import { applyConvPatch } from './useConvPrefs.js'
@@ -68,6 +69,8 @@ export function applyLiveMsg(
 // moves past the newest message.
 export function useConversationUnread(conversations: Conversation[] | undefined): void {
 	const [auth] = useAuth()
+	const { api } = useApi()
+	const { t } = useTranslation()
 	const setUnread = useSetAtom(unreadCountAtom)
 	const setConversations = useSetAtom(conversationsAtom)
 	const readPositions = useAtomValue(readPositionAtom)
@@ -78,6 +81,35 @@ export function useConversationUnread(conversations: Conversation[] | undefined)
 	const [live, setLive] = React.useState<LiveMap>({})
 	// Bumped when the next timed mute runs out, so its count reaches the badge again.
 	const [tick, setTick] = React.useState(0)
+
+	// Re-read one group after a `CONV:UPD` instead of reloading the inbox. There is no
+	// single reader-state GET; `GET /actions/{id}` embeds the owner's `A:CONV` row as
+	// `readerState`, without `last`, so the preview fields are kept.
+	function patchConv(convId: string) {
+		if (!api) return
+		api.actions
+			.get(convId)
+			.then((conv) => {
+				if (conv?.type !== 'CONV') return
+				const g = groupFromConv(conv, t('Unnamed Group'), false)
+				setConversations((prev) =>
+					prev?.map((c) =>
+						c.id === convId
+							? {
+									...c,
+									...g,
+									profiles: c.profiles,
+									memberCount: c.memberCount,
+									left: c.left,
+									lastMessage: c.lastMessage,
+									lastMessageAt: c.lastMessageAt
+								}
+							: c
+					)
+				)
+			})
+			.catch((err) => console.error('Failed to refresh CONV', convId, err))
+	}
 
 	React.useEffect(() => {
 		const now = nowSeconds()
@@ -96,7 +128,8 @@ export function useConversationUnread(conversations: Conversation[] | undefined)
 	useWsBus({ types: ['action'] }, function handleAction(m) {
 		const a = m.data as ActionView
 		if (a.type === 'CONV' && a.subType === 'UPD') {
-			if (conversations?.some((c) => c.id === a.subject)) reload()
+			const convId = a.subject
+			if (convId && conversations?.some((c) => c.id === convId)) patchConv(convId)
 			return
 		}
 		if (a.type !== 'MSG' || a.subType === 'DEL' || a.subType === 'UPD') return
@@ -220,11 +253,19 @@ export function useConversationUnread(conversations: Conversation[] | undefined)
 	}, [conversations, live, readPositions, setUnread, setConversations, reload, tick])
 }
 
-// Root-level probe: load all conversations (unfiltered) and keep the msg: unread
-// counts in unreadCountAtom live regardless of whether MessagesApp is mounted.
-// Mirrors useGlobalUnreadProbe() for the feed. Call once from Layout().
+// Root-level: once MessagesApp has loaded the inbox, keep it and the msg: unread counts in
+// unreadCountAtom live whether or not MessagesApp is mounted. Loads nothing itself (lazy
+// inbox); until the first load the nav badge reads `unreadConversationsAtom`. Owns the
+// identity-change blanking, since the loader is not always mounted. Call once from Layout().
 export function useGlobalMessageUnreadProbe(): void {
-	useConversationsLoader()
+	const [auth] = useAuth()
+	const setConversations = useSetAtom(conversationsAtom)
+	const idTagRef = React.useRef(auth?.idTag)
+	React.useEffect(() => {
+		if (idTagRef.current === auth?.idTag) return
+		idTagRef.current = auth?.idTag
+		setConversations(undefined)
+	}, [auth?.idTag, setConversations])
 	const { conversations } = useConversations(undefined)
 	useConversationUnread(conversations)
 }

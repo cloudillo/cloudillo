@@ -28,7 +28,7 @@ export interface ContextAvatarProps {
 	/** DNS propagation still running: a clock instead of the unread badge */
 	pending?: boolean
 	unread?: boolean
-	/** Unread count; shown instead of the dot */
+	/** Notification count; shown beside the dot */
 	count?: number
 	/** Worn hat (the context is entered via this community): hat badge on the avatar */
 	hat?: { idTag: string; profilePic?: string }
@@ -47,13 +47,15 @@ export function ContextAvatar({
 	className
 }: ContextAvatarProps) {
 	const { t } = useTranslation()
-	const badge = pending ? undefined : count ? (
-		<Badge color="error" size="sm" aria-hidden="true">
+	const badge = !pending && !!count && (
+		<Badge
+			color="error"
+			size="sm"
+			aria-label={t('{{count}} community notifications', { count })}
+		>
 			{count}
 		</Badge>
-	) : unread ? (
-		<Badge dot color="accent" aria-label={t('New content')} />
-	) : undefined
+	)
 	return (
 		<BadgeAnchor className={mergeClasses('c-ctx-chip-avatar', className)} badge={badge}>
 			<ProfilePicture
@@ -61,6 +63,15 @@ export function ContextAvatar({
 				srcTag={idTag}
 				hat={hat && { ...hat, srcTag: hat.idTag }}
 			/>
+			{/* A child, not in `badge`: the badge slot is one corner, the dot sits opposite */}
+			{!pending && unread && (
+				<Badge
+					dot
+					color="accent"
+					className="c-ctx-chip-dot"
+					aria-label={t('New content')}
+				/>
+			)}
 			{pending && (
 				<span className="c-ctx-chip-pending" title={t('Setting up...')}>
 					<IcPending />

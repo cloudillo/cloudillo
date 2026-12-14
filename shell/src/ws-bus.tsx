@@ -3,7 +3,7 @@
 
 import { delay, getMessageBusUrl } from '@cloudillo/core'
 import { useAuth } from '@cloudillo/react'
-import { atom, useAtom } from 'jotai'
+import { atom, useAtom, useSetAtom } from 'jotai'
 import React from 'react'
 
 import { handleFileIdGenerated } from './services/file-id-resolver.js'
@@ -27,6 +27,9 @@ const wsBusAtom = atom<WsBusState>({ connected: false })
 export function useWsBusState() {
 	return useAtom(wsBusAtom)
 }
+
+/** Bumped on every successful reconnect of `/ws/bus` (not the first connect), to refetch state. */
+export const wsReconnectAtom = atom(0)
 
 // Listeners run synchronously from the socket handler: React state would merge same-render frames
 // No replay on purpose: subscribers registered in the first commit precede any frame; late mounts
@@ -70,6 +73,9 @@ export function WsBusRoot({ children }: { children: React.ReactNode }) {
 	const wsRef = React.useRef<WebSocket | undefined>(undefined)
 	const [reconnectNonce, setReconnectNonce] = React.useState(0)
 	const attemptRef = React.useRef(0)
+	const bumpReconnect = useSetAtom(wsReconnectAtom)
+	// idTag the socket last opened for: a later open for the same idTag is a reconnect
+	const openedForRef = React.useRef<string | undefined>(undefined)
 
 	// The init effect deliberately ignores token rotations (see its dep array), with
 	// one exception: a socket the server closed as unauthenticated, which the backoff
@@ -106,6 +112,7 @@ export function WsBusRoot({ children }: { children: React.ReactNode }) {
 				return
 			}
 			const connectedToken = auth.token
+			const idTag = auth.idTag
 
 			// Close existing connection before creating a new one
 			if (wsRef.current) {
@@ -126,6 +133,8 @@ export function WsBusRoot({ children }: { children: React.ReactNode }) {
 				}
 				connSendBuf.length = 0
 				setWsBus((prev) => ({ ...prev, connected: true }))
+				if (openedForRef.current === idTag) bumpReconnect((n) => n + 1)
+				openedForRef.current = idTag
 			}
 
 			newWs.onclose = async function close(event) {

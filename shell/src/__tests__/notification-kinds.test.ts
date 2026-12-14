@@ -174,6 +174,25 @@ describe('post links', () => {
 	})
 })
 
+describe('security.login', () => {
+	const render = (data: Record<string, unknown>) =>
+		getKind('security.login').render(notif('security.login', { data }), t)
+
+	it('titles by ip and method', () => {
+		expect(render({ ip: '1.2.3.4', method: 'passkey' }).title).toBe(
+			'New sign-in from {{ip}} · {{method}}'
+		)
+		expect(render({ ip: '1.2.3.4' }).title).toBe('New sign-in from {{ip}}')
+		const bare = render({})
+		expect(bare.title).toBe('New sign-in')
+		expect(bare.body).toBeUndefined()
+	})
+
+	it('is in the sign-ins category', () => {
+		expect(getKind('security.login').category).toBe('signins')
+	})
+})
+
 describe('action.INVT', () => {
 	const accept = async (subject: string) => {
 		const ops = mockOps()

@@ -12,12 +12,13 @@ import {
 	Text,
 	VBox
 } from '@cloudillo/react'
+import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useCtx } from '../context/index.js'
+import { communitiesAtom, useCtx } from '../context/index.js'
 import { IcNotifications } from '../icons.js'
-import { contextPath } from '../routes.js'
+import { contextPath, HOME_BASE } from '../routes.js'
 import { AppHeaderItem } from '../ui/AppHeader.js'
 import type { KindOps } from './kinds.js'
 import { NotificationItem } from './NotificationItem.js'
@@ -28,9 +29,14 @@ const MAX_POPOVER_ITEMS = 6
 
 export function NotificationPopover() {
 	const { t } = useTranslation()
-	const urlContext = useCtx().base
+	const ctx = useCtx()
+	// The bell is always the personal inbox; a moderated community's own inbox gets a footer
+	// link (`unreadCount` is only ever set for communities you moderate or lead).
+	const community = useAtomValue(communitiesAtom).find(
+		(c) => !ctx.isHome && c.idTag === ctx.idTag && c.unreadCount > 0
+	)
 	const [open, setOpen] = React.useState(false)
-	const { notifications, counts, actionStates, markRead, markSeen } = useNotifications()
+	const { notifications, counts, actionStates, markRead, markSeen, loadOnce } = useNotifications()
 	const kindOps = useKindOps()
 	// Any navigation from a row or button closes the popover first
 	const ops = React.useMemo<KindOps>(
@@ -47,14 +53,17 @@ export function NotificationPopover() {
 	const onOpenChange = React.useCallback(
 		(next: boolean) => {
 			setOpen(next)
-			if (next && counts.unseen) markSeen()
+			if (!next) return
+			// The home list loads on first open, not on mount (the popover is always mounted)
+			loadOnce()
+			if (counts.unseen) markSeen()
 		},
-		[counts.unseen, markSeen]
+		[counts.unseen, markSeen, loadOnce]
 	)
 
 	const items = notifications.slice(0, MAX_POPOVER_ITEMS)
 	const badgeCount = counts.unseen
-	const allPath = contextPath(urlContext, 'notifications')
+	const allPath = contextPath(HOME_BASE, 'notifications')
 
 	return (
 		<AppHeaderItem tour="notifications">
@@ -109,6 +118,20 @@ export function NotificationPopover() {
 								/>
 							))}
 						</List>
+					)}
+					{community && (
+						<HBox justify="center" className="px-3 py-2">
+							<Button
+								variant="link"
+								href={contextPath(ctx.base, 'notifications')}
+								onClick={() => setOpen(false)}
+							>
+								{t('{{name}} notifications ({{count}})', {
+									name: community.name,
+									count: community.unreadCount
+								})}
+							</Button>
+						</HBox>
 					)}
 				</VBox>
 			</Popover>

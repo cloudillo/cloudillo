@@ -12,16 +12,20 @@ import { mockCloudilloReact, mockI18n } from './helpers/mocks.js'
 
 const api = {
 	notifications: {
+		list: jest.fn(async (_q: object) => [row('l1', 'action.FLLW')]),
 		count: jest.fn(async () => ({ unread: 0, unseen: 0, pending: 0 })),
 		update: jest.fn(async (id: string, _p: object) => row(id, 'action.FLLW')),
 		readAll: jest.fn(async (_kind?: string) => {})
 	},
 	actions: { get: jest.fn(async () => ({})) }
 }
-await mockCloudilloReact({ useApi: () => ({ api }) })
+let ownIdTag: string | undefined
+await mockCloudilloReact({ useApi: () => ({ api }), useAuth: () => [{ idTag: ownIdTag }] })
 mockI18n()
 
-const { useNotifications } = await import('../notifications/state.js')
+const { resetNotifications, setHomeNotificationCounts, useNotifications } = await import(
+	'../notifications/state.js'
+)
 const { categorySettings, loadSettings } = await import(
 	'../notifications/useLocalNotifySettings.js'
 )
@@ -151,12 +155,169 @@ describe('markRead / readAll', () => {
 		expect(res.current.items.has('x1')).toBe(false)
 	})
 
-	it('reads several kinds with one counts refetch', async () => {
+	it('reads several kinds without a counts refetch (frames carry counts)', async () => {
 		const res = setup()
 		api.notifications.count.mockClear()
 		await act(async () => res.current.readAll(['a.x', 'b.y']))
 		expect(api.notifications.readAll.mock.calls.map((c) => c[0])).toEqual(['a.x', 'b.y'])
+		expect(api.notifications.count).not.toHaveBeenCalled()
+	})
+})
+
+describe('target store', () => {
+	it("reads through the target's client and leaves the home store alone", async () => {
+		const other = {
+			notifications: {
+				list: jest.fn(async () => [row('c1', 'action.SUBS')]),
+				count: jest.fn(async () => ({ unread: 0, unseen: 0, pending: 2 }))
+			},
+			actions: { get: jest.fn(async () => ({})) }
+		}
+		const store = createStore()
+		const wrapper = ({ children }: { children: React.ReactNode }) => (
+			<Provider store={store}>{children}</Provider>
+		)
+		const res = renderHook(
+			() => ({
+				home: useNotifications(),
+				comm: useNotifications({ idTag: 'c.tld', api: other as never })
+			}),
+			{ wrapper }
+		).result
+		await act(async () => {
+			await res.current.comm.load()
+			await res.current.comm.loadCounts()
+		})
+		expect([...res.current.comm.items.keys()]).toEqual(['c1'])
+		expect(res.current.comm.counts.pending).toBe(2)
+		expect(res.current.home.items.size).toBe(0)
+		expect(res.current.home.counts.pending).toBe(0)
+	})
+})
+
+describe('home counts', () => {
+	function setup() {
+		const store = createStore()
+		const wrapper = ({ children }: { children: React.ReactNode }) => (
+			<Provider store={store}>{children}</Provider>
+		)
+		return { store, res: renderHook(() => useNotifications(), { wrapper }).result }
+	}
+	const counts = (unseen: number) => ({ unread: 0, unseen, pending: 0 })
+
+	afterEach(() => {
+		ownIdTag = undefined
+	})
+
+	it('drops a summary that started before a counts-carrying frame', () => {
+		const { store, res } = setup()
+		resetNotifications(store)
+		const before = Date.now() - 1
+		act(() =>
+			res.current.applyFrame({ type: 'notificationsSeen', data: { counts: counts(1) } })
+		)
+		act(() => setHomeNotificationCounts(store, counts(7), before))
+		expect(res.current.counts.unseen).toBe(1)
+		act(() => setHomeNotificationCounts(store, counts(7), Date.now() + 1))
+		expect(res.current.counts.unseen).toBe(7)
+	})
+
+	it('fetches the counts for a frame without them', async () => {
+		const { res } = setup()
+		api.notifications.count.mockClear()
+		api.notifications.count.mockImplementationOnce(async () => counts(4))
+		await act(async () =>
+			res.current.applyFrame({ type: 'notification', data: row('f1', 'action.FLLW') })
+		)
 		expect(api.notifications.count).toHaveBeenCalledTimes(1)
+		expect(res.current.counts.unseen).toBe(4)
+	})
+
+	it('keeps a row framed in while the home list is loading', async () => {
+		ownIdTag = 'me.tld'
+		const { store, res } = setup()
+		act(() => resetNotifications(store))
+		let resolve!: (rows: ReturnType<typeof row>[]) => void
+		api.notifications.list.mockImplementationOnce(
+			() =>
+				new Promise((r) => {
+					resolve = r
+				})
+		)
+		let loading!: Promise<void>
+		act(() => {
+			loading = res.current.load()
+		})
+		act(() =>
+			res.current.applyFrame({
+				type: 'notification',
+				data: row('f1', 'action.FLLW', { seq: 5, counts: counts(1) })
+			})
+		)
+		await act(async () => {
+			resolve([row('l1', 'action.FLLW')])
+			await loading
+		})
+		expect([...res.current.items.keys()].sort()).toEqual(['f1', 'l1'])
+	})
+
+	it('an empty response drops the rows the server no longer returns', async () => {
+		ownIdTag = 'me.tld'
+		const { store, res } = setup()
+		act(() => resetNotifications(store))
+		await act(async () => res.current.load())
+		expect(res.current.items.size).toBe(1)
+		api.notifications.list.mockImplementationOnce(async () => [])
+		await act(async () => res.current.load())
+		expect(res.current.items.size).toBe(0)
+	})
+
+	it('a reset while the list is loading drops the response', async () => {
+		ownIdTag = 'me.tld'
+		const { store, res } = setup()
+		act(() => resetNotifications(store))
+		let resolve!: (rows: ReturnType<typeof row>[]) => void
+		api.notifications.list.mockImplementationOnce(
+			() =>
+				new Promise((r) => {
+					resolve = r
+				})
+		)
+		let loading!: Promise<void>
+		act(() => {
+			loading = res.current.load()
+		})
+		act(() => resetNotifications(store))
+		await act(async () => {
+			resolve([row('l1', 'action.FLLW')])
+			await loading
+		})
+		expect(res.current.items.size).toBe(0)
+	})
+
+	it('reset empties the home store and lets loadOnce load again', async () => {
+		ownIdTag = 'me.tld'
+		const { store, res } = setup()
+		act(() => resetNotifications(store))
+		api.notifications.list.mockClear()
+		await act(async () => res.current.loadOnce())
+		await act(async () => res.current.loadOnce())
+		expect(api.notifications.list).toHaveBeenCalledTimes(1)
+		expect(res.current.items.size).toBe(1)
+		const wrapper = ({ children }: { children: React.ReactNode }) => (
+			<Provider store={store}>{children}</Provider>
+		)
+		const comm = renderHook(() => useNotifications({ idTag: 'c.org', api: api as never }), {
+			wrapper
+		}).result
+		await act(async () => comm.current.load())
+		expect(comm.current.items.size).toBe(1)
+		act(() => resetNotifications(store))
+		expect(res.current.items.size).toBe(0)
+		expect(comm.current.items.size).toBe(0)
+		api.notifications.list.mockClear()
+		await act(async () => res.current.loadOnce())
+		expect(api.notifications.list).toHaveBeenCalledTimes(1)
 	})
 })
 
@@ -189,6 +350,12 @@ describe('loadSettings', () => {
 		const files = { toast: false, sound: 'chime' }
 		localStorage.setItem('notify.local', JSON.stringify({ toast: true, categories: { files } }))
 		expect(loadSettings().categories.files).toEqual(files)
+	})
+
+	it('lets signins inherit a stored security setting', () => {
+		const security = { toast: false, sound: '' }
+		localStorage.setItem('notify.local', JSON.stringify({ categories: { security } }))
+		expect(loadSettings().categories.signins).toEqual(security)
 	})
 })
 

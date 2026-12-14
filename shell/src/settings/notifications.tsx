@@ -127,7 +127,7 @@ function VolumeSlider({
 
 /**
  * Settings-matrix rows. `server` is the suffix of the backend keys `notify.push.<server>` /
- * `notify.email.<server>`; security has none — those always go out.
+ * `notify.email.<server>`; security (account changes) has none — those always go out.
  */
 interface MatrixRow {
 	category: LocalNotifyCategory

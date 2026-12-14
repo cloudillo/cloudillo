@@ -83,7 +83,6 @@ import { CommunityMap } from '../communities/CommunityMap.js'
 import {
 	activeContextAtom,
 	communitiesAtom,
-	fromCommunity,
 	fromPerson,
 	partnerRequestsVersionAtom,
 	useApiContext,
@@ -227,11 +226,11 @@ function ProfileTabs({
 	const managesPartners = userLevel >= ROLE_LEVELS.leader
 	const memberRequests = usePendingConnRequests(
 		managesMembers ? profile.idTag : undefined,
-		fromPerson
+		'members'
 	)
 	const partnerRequests = usePendingConnRequests(
 		managesPartners ? profile.idTag : undefined,
-		fromCommunity
+		'partners'
 	)
 	const hasPartners = React.useMemo(
 		() => countPartnerCommunities(profile.partners) > 0,
@@ -1367,7 +1366,7 @@ export function ProfileConnections({
 	const canAward = isCommunity && userRoleLevel >= ROLE_LEVELS.moderator
 	const requestCount = usePendingConnRequests(
 		canManageMembers ? profile.idTag : undefined,
-		fromPerson
+		'members'
 	)
 	const bumpRequests = useSetAtom(partnerRequestsVersionAtom)
 	const [memberBadges, setMemberBadges] = React.useState<Map<string, ReceivedBadge[]>>(

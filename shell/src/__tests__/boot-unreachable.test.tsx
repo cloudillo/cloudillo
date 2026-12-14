@@ -76,7 +76,6 @@ async function bootWithProbe(probe: () => Promise<unknown>) {
 		setFavorites: () => {},
 		setContextColors: () => {},
 		setContextIdpEnabled: () => {},
-		loadNotifications: () => {},
 		toastWarning: () => {},
 		t: ((key: string) => key) as never,
 		getPathname: () => '/',

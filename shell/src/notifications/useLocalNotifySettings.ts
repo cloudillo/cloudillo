@@ -37,6 +37,7 @@ const defaultSettings: LocalNotifySettings = {
 		social: { toast: false, sound: '' },
 		calendar: on,
 		system: on,
+		signins: on,
 		security: on,
 		message: on
 	},
@@ -89,7 +90,8 @@ function mergeCategories(stored: unknown): LocalNotifySettings['categories'] {
 	if (!stored || typeof stored !== 'object') return res
 	const src = stored as Record<string, unknown>
 	for (const key of Object.keys(res) as LocalNotifyCategory[]) {
-		const c = src[key]
+		// `signins` split off `security`: an older stored object inherits its setting
+		const c = src[key] ?? (key === 'signins' ? src.security : undefined)
 		if (!c || typeof c !== 'object') continue
 		const { toast, sound } = c as Record<string, unknown>
 		res[key] = {

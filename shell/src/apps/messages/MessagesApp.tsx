@@ -28,6 +28,7 @@ import { useCommunityMemberRoles } from './hooks/useCommunityMemberRoles.js'
 import {
 	conversationsAtom,
 	useConversationMembersEnrichment,
+	useConversationsLoader,
 	useConversationsReload
 } from './hooks/useConversations.js'
 import { useMessages } from './hooks/useMessages.js'
@@ -56,6 +57,8 @@ export function MessagesApp() {
 	const scrollPositions = React.useRef<Map<string, number>>(new Map()).current
 
 	const reloadConversations = useConversationsReload()
+	// Lazy inbox: the first open loads it; later opens reuse `conversationsAtom`.
+	useConversationsLoader()
 	// Cosmetic group-member avatars/counts — only enriched while Messages is open.
 	useConversationMembersEnrichment()
 	// Typing state for the inbox rows and the open conversation.

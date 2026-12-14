@@ -8,6 +8,8 @@
  * switching between user's own profile and communities.
  */
 
+import type { NotificationCounts } from '@cloudillo/core'
+
 /**
  * Type of context (user's own profile or community)
  */
@@ -76,6 +78,21 @@ export interface CommunityRef {
 
 	/** Number of unread notifications in this community */
 	unreadCount: number
+
+	/**
+	 * The member's feed read watermark (ISO) on this community, from the profile's
+	 * `feedState.readAt`. Refreshed only by `loadCommunities`.
+	 */
+	readAt?: string
+
+	/**
+	 * This node's `/me/summary` counts for the member, written by `useGlobalUnreadProbe`.
+	 * `notifications`: moderator and up; `connRequests.members` moderator+, `.partners` leader.
+	 */
+	summary?: {
+		notifications?: NotificationCounts
+		connRequests?: { members?: number; partners?: number }
+	}
 
 	/** Last activity timestamp */
 	lastActivityAt: Date | null

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { Field, List, LoadError, LoadingSpinner, Panel, RadioGroup, useApi } from '@cloudillo/react'
+import { useSetAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { singleKeyShortcutsAtom } from '../context/atoms.js'
 import { IcDarkMode, IcGlass, IcLightMode, IcOpaque, IcSystemTheme } from '../icons.js'
 import { getShellBus } from '../message-bus/index.js'
 import { SwitchRow, useSettings } from './settings.js'
@@ -148,6 +150,13 @@ export function AppearanceSettings() {
 	useApi()
 
 	const { settings, onSettingChange, error, refresh } = useSettings('ui')
+	const setSingleKeyShortcuts = useSetAtom(singleKeyShortcutsAtom)
+
+	// The Header reads the shortcut flag from an atom (seeded at boot), so keep it in step
+	function onShortcutsChange(evt: React.ChangeEvent<HTMLInputElement>) {
+		setSingleKeyShortcuts(evt.target.checked)
+		return onSettingChange(evt)
+	}
 
 	// RadioGroup reports a value, onSettingChange reads a select-shaped event target
 	function onThemeChange(name: 'ui.theme' | 'ui.colors', value: string) {
@@ -201,7 +210,7 @@ export function AppearanceSettings() {
 				<SwitchRow
 					name="ui.single_key_shortcuts"
 					checked={settings['ui.single_key_shortcuts'] !== false}
-					onChange={onSettingChange}
+					onChange={onShortcutsChange}
 					label={t('Single-key shortcuts')}
 					description={t(
 						'Press / or @ to open search. Turn off if they interfere with speech input or assistive tools.'

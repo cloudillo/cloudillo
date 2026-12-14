@@ -139,8 +139,8 @@ export function useActionNotifications() {
 		const n = res.ok
 		// Inserts only: a group upsert, read, archive or revoke is an update. The backend
 		// flags inserts (`inserted`, dropped by the decode); older backends: equal timestamps.
-		// The bell's store has already applied this frame (its listener registers first), so
-		// "not in the store yet" cannot tell an insert apart.
+		// The bell's store may not hold the row (lazy list) or may have applied this frame
+		// already, so "not in the store yet" cannot tell an insert apart.
 		const inserted = (msg.data as { inserted?: unknown }).inserted
 		const isInsert = typeof inserted === 'boolean' ? inserted : n.createdAt === n.updatedAt
 		if (!isInsert || n.readAt || n.archivedAt || n.data.revoked) return
@@ -150,7 +150,7 @@ export function useActionNotifications() {
 		if (n.kind.startsWith('msg.')) return
 		const kind = getKind(n.kind)
 		if (kind.toast === false) return
-		// The store's listener has already started this fetch; the fallback covers a cached action
+		// Reuse the store's in-flight fetch if any; else (list unloaded, cached action) fetch it
 		const a =
 			kind.decision && n.ref && api
 				? ((await (inflightAction(n.ref) ?? api.actions.get(n.ref)).catch(() => null)) ??

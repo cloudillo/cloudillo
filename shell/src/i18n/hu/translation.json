@@ -575,6 +575,10 @@
 	"Volume when tab is inactive (background)": "Hangerő inaktív fül esetén (háttérben)",
 	"Direct messages": "Közvetlen üzenetek",
 	"Comments": "Hozzászólások",
+	"Comment": "Hozzászólás",
+	"Sign-ins": "Bejelentkezések",
+	"New sign-in from {{ip}}": "Új bejelentkezés innen: {{ip}}",
+	"New sign-in from {{ip}} · {{method}}": "Új bejelentkezés innen: {{ip}} · {{method}}",
 	"Mentions": "Említések",
 	"Enable toast notifications": "Felugró értesítések engedélyezése",
 	"Get more out of Cloudillo": "Hozd ki a legtöbbet a Cloudillóból",
@@ -3303,5 +3307,10 @@
 	"Recent posts": "Legutóbbi bejegyzések",
 	"No files yet": "Még nincsenek fájlok",
 	"About this room": "A szobáról",
-	"Enter": "Belépés"
+	"Enter": "Belépés",
+	"{{count}} community notifications": "{{count}} közösségi értesítés",
+	"{{name}} notifications": "{{name}} – értesítések",
+	"My notifications": "Saját értesítéseim",
+	"Shared with the community’s other moderators and leaders": "Közös a közösség többi moderátorával és vezetőjével",
+	"{{name}} notifications ({{count}})": "{{name}} – értesítések ({{count}})"
 }

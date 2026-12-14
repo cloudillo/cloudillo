@@ -347,7 +347,7 @@ function Extras({ pwa }: { pwa: UsePWA }) {
 	const { api } = useApi()
 	const [auth] = useAuth()
 	const { error: toastError } = useToast()
-	const { load: loadNotifications, loadCounts: loadNotificationCounts } = useNotifications()
+	const { load: loadNotifications } = useNotifications()
 	const { loadCommunities, pinCommunities } = useCommunitiesList()
 	const setTour = useSetAtom(tourAtom)
 	const { refId } = useParams<{ refId?: string }>()
@@ -469,7 +469,7 @@ function Extras({ pwa }: { pwa: UsePWA }) {
 		// post-onboarding state so the bell never flashes stale, already-handled
 		// invitations on the way to the feed.
 		try {
-			await Promise.all([loadNotifications(), loadNotificationCounts()])
+			await loadNotifications()
 		} catch (err) {
 			console.warn('Failed to refresh notifications after onboarding:', err)
 		}

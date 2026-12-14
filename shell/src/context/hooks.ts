@@ -26,7 +26,6 @@ import { crossContextApps } from '../manifest-registry.js'
 import { installHatToken } from '../pwa.js'
 import { seedCommunityFromHome } from '../read-position.js'
 import { CTX_SECTION_MATCH, ctxBase, feedPath, isContextSegment, switchPath } from '../routes.js'
-import { useWsBus } from '../ws-bus.js'
 import {
 	activeContextAtom,
 	activeContextDisplayAtom,
@@ -41,7 +40,6 @@ import {
 	favoritesAtom,
 	lastContextSwitchAtom,
 	partnerCommunitiesAtom,
-	partnerRequestsVersionAtom,
 	pinKeyFor,
 	recentCommunitiesAtom,
 	recentContextsAtom,
@@ -181,6 +179,13 @@ export function contextToolAllowed(
 /** What `getTokenFor` resolves to: the proxy token and the roles it reports, or a refusal. */
 type ProxyTokenResult = { token: string; roles: string[]; role?: string } | null
 
+/**
+ * In-flight proxy-token fetches, keyed by `<own idTag>|<contextKey>` (`contextKey`: target idTag,
+ * or `B|A` hatted) so the next identity never joins one. The registry holds a token only once it
+ * has landed, so this module-level map is what lets every `useApiContext()` share one fetch.
+ */
+const inFlightTokens = new Map<string, Promise<ProxyTokenResult>>()
+
 /** Bumped per `setActiveContext` call; a switch that lost the race drops its result. */
 let switchSeq = 0
 /** Context key of the latest `setActiveContext` call. */
@@ -218,12 +223,6 @@ export function useApiContext() {
 	const setContextHatRole = useSetAtom(contextHatRoleAtom)
 	const [isLoading, setIsLoading] = React.useState(false)
 	const [error, setError] = React.useState<Error | undefined>()
-
-	// In-flight proxy-token fetches, keyed by `contextKey` (target idTag, or `B|A` hatted). The registry only holds a token once
-	// it has LANDED, so without this, concurrent first-time callers (DetailsPanel and the
-	// ShareDialog it opens both mount useFileOwnerScope for the same file) each issue their own
-	// network request.
-	const inFlightTokensRef = React.useRef(new Map<string, Promise<ProxyTokenResult>>())
 
 	/**
 	 * Get API client for specific context
@@ -354,7 +353,8 @@ export function useApiContext() {
 			// short-circuits above stay ABOVE this: the own-context branch never touches the
 			// network, and a passive read refused by the trust gate must not ride in on an explicit
 			// caller's request.
-			const inFlight = inFlightTokensRef.current.get(key)
+			const flightKey = `${ownIdTag}|${key}`
+			const inFlight = inFlightTokens.get(flightKey)
 			if (inFlight) return inFlight
 
 			const pending = (async function fetchProxyToken(): Promise<ProxyTokenResult> {
@@ -381,7 +381,7 @@ export function useApiContext() {
 			})()
 			// Evicted in `finally`, so a rejection rejects for every awaiter and the next call
 			// retries instead of replaying the failure.
-			inFlightTokensRef.current.set(key, pending)
+			inFlightTokens.set(flightKey, pending)
 
 			try {
 				return await pending
@@ -389,7 +389,7 @@ export function useApiContext() {
 				console.error(`Failed to get proxy token for ${key}:`, err)
 				throw err
 			} finally {
-				inFlightTokensRef.current.delete(key)
+				inFlightTokens.delete(flightKey)
 			}
 		},
 		[store, setContextRoles, setContextHatRole]
@@ -677,7 +677,9 @@ export function useCommunitiesList() {
 						// NULL/absent for shown communities, true only when opted out.
 						showInHome: profile.hiddenInHome !== true,
 						unreadCount: existing?.unreadCount || 0,
+						summary: existing?.summary,
 						lastActivityAt: existing?.lastActivityAt || null,
+						readAt: profile.feedState?.readAt,
 						// Backend reports connected === true here, so the community is no longer
 						// pending — clear any stale pending flag carried over from creation.
 						isPending: false,
@@ -1241,86 +1243,20 @@ export function useActiveCommunity() {
 /** Partnership requests (from another community) vs. membership requests (from a person). */
 export const fromCommunity = (a: ActionView) => a.issuer.type === 'community'
 export const fromPerson = (a: ActionView) => !fromCommunity(a)
-/** Order-independent identity of a request list, for the change check. */
-export const connIdsKey = (l: ActionView[]) =>
-	l
-		.map((a) => a.id)
-		.sort()
-		.join(',')
-
 /**
- * Pending CONN requests to community `idTag` that `pick` keeps (partnerships, membership
- * requests); 0 while `idTag` is unset. Read on the community's own node.
+ * Pending CONN requests to community `idTag` of `kind` (`members`: membership requests from a
+ * person, `partners`: partnerships from a community); 0 while `idTag` is unset or not a member
+ * community. Read from that community's `/me/summary` counts, kept fresh by `useGlobalUnreadProbe`.
  */
 export function usePendingConnRequests(
 	idTag: string | undefined,
-	pick: (a: ActionView) => boolean
+	kind: 'members' | 'partners'
 ): number {
-	const version = useAtomValue(partnerRequestsVersionAtom)
-	const bumpVersion = useSetAtom(partnerRequestsVersionAtom)
-	const { getClientFor, getTokenFor } = useApiContext()
-	// Keyed by community, so a poll doesn't blank the count and a switch doesn't show the old one
-	const [requests, setRequests] = React.useState<{ of?: string; list: ActionView[] }>({
-		list: []
-	})
-	// Mirror of `requests` for the change check below, read outside any state updater
-	const last = React.useRef(requests)
-	const [tick, setTick] = React.useState(0)
-
-	useWsBus({ types: ['action'] }, (msg) => {
-		if ((msg.data as ActionView).type === 'CONN') setTick((n) => n + 1)
-	})
-
-	// Requests to a community node never reach the home WsBus
-	// ponytail: polling; switch to a per-context bus subscription if one appears
-	React.useEffect(
-		function pollRequests() {
-			if (!idTag) return
-			const bump = () => setTick((n) => n + 1)
-			const timer = setInterval(bump, 60_000)
-			window.addEventListener('focus', bump)
-			return () => {
-				clearInterval(timer)
-				window.removeEventListener('focus', bump)
-			}
-		},
-		[idTag]
-	)
-
-	React.useEffect(
-		function loadRequests() {
-			if (!idTag) return
-			let cancelled = false
-			;(async () => {
-				// Passive: a community the trust gate keeps anonymous shows no badge
-				const client = (await getTokenFor(idTag)) && getClientFor(idTag)
-				if (!client || cancelled) return
-				const rs = await client.actions.list({
-					type: 'CONN',
-					audienceIdTag: idTag,
-					status: ['confirmation', 'pending']
-				})
-				if (cancelled) return
-				const next = { of: idTag, list: rs as ActionView[] }
-				const prev = last.current
-				last.current = next
-				setRequests(next)
-				// New or gone requests: the hub's lists reload on the version, not on this poll.
-				// The bump refetches once, finds the same ids, and stops.
-				if (prev.of === idTag && connIdsKey(prev.list) !== connIdsKey(next.list)) {
-					bumpVersion((n) => n + 1)
-				}
-			})()
-				// Keep the last list: a failed poll must not blank the badge
-				.catch((err) => console.warn('Failed to count CONN requests', err))
-			return () => {
-				cancelled = true
-			}
-		},
-		[idTag, getClientFor, getTokenFor, version, tick, bumpVersion]
-	)
-
-	return idTag && requests.of === idTag ? requests.list.filter(pick).length : 0
+	const communities = useAtomValue(communitiesAtom)
+	const conn = idTag
+		? communities.find((c) => c.idTag === idTag)?.summary?.connRequests
+		: undefined
+	return conn?.[kind] ?? 0
 }
 
 // vim: ts=4

@@ -3,7 +3,7 @@
 
 import type { ActionView } from '@cloudillo/types'
 
-import { connIdsKey, fromCommunity, fromPerson } from '../context/hooks.js'
+import { fromCommunity, fromPerson } from '../context/hooks.js'
 import { defaultFrom, type PartnershipState, proposeBlocked } from '../communities/partners.js'
 
 describe('proposeBlocked', () => {
@@ -64,18 +64,6 @@ describe('fromCommunity / fromPerson', () => {
 		expect(fromPerson(community)).toBe(false)
 		expect(fromCommunity(person)).toBe(false)
 		expect(fromPerson(person)).toBe(true)
-	})
-})
-
-describe('connIdsKey', () => {
-	const of = (...ids: string[]) => ids.map((actionId) => ({ id: actionId }) as ActionView)
-
-	it('ignores server order', () => {
-		expect(connIdsKey(of('b', 'a'))).toBe(connIdsKey(of('a', 'b')))
-	})
-
-	it('tells different ids apart', () => {
-		expect(connIdsKey(of('a', 'b'))).not.toBe(connIdsKey(of('a', 'c')))
 	})
 })
 

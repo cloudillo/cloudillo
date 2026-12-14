@@ -32,7 +32,7 @@ import type { TFunction } from 'i18next'
 import type { NavigateFunction } from 'react-router-dom'
 
 import { isContextColor } from '../context/context-colors.js'
-import { loadIdpEnabled } from '../context/index.js'
+import type { ContextIdpEnabledCacheEntry } from '../context/atoms.js'
 import { applyTileSourcesSetting } from '../disabled-apps.js'
 import { applyMenuConfig, withoutDisabledApps } from '../manifest-registry.js'
 import { readSwKeyCookie } from '../pwa/cookie.js'
@@ -69,8 +69,14 @@ export interface BootDeps {
 	setContextIdpEnabled: (
 		updater: (prev: Record<string, boolean | 'unknown'>) => Record<string, boolean | 'unknown'>
 	) => void
-	/** Loads the bell: the first notification page and the counts. Must not throw. */
-	loadNotifications: () => void
+	/** Write-through for the `idp.enabled` cache `setActiveContext` consults. */
+	setContextIdpEnabledCache?: (
+		updater: (
+			prev: Map<string, ContextIdpEnabledCacheEntry>
+		) => Map<string, ContextIdpEnabledCacheEntry>
+	) => void
+	/** The user's own `ui.single_key_shortcuts` (missing = on). */
+	setSingleKeyShortcuts?: (enabled: boolean) => void
 	toastWarning: (message: string) => void
 	t: TFunction
 	/**
@@ -91,18 +97,9 @@ let booted = false
 // through `resetBootSettingsApplied()`.
 let settingsAppliedFor: string | null = null
 
-// The idTag whose notifications have been loaded in this page life. Separate from
-// `settingsAppliedFor`: the cold path sets that one BEFORE `setAuth`, so the first warm run
-// already sees a match — this latch is still unset there.
-let notificationsLoadedFor: string | null = null
-
-/**
- * Clears both per-identity latches, so the next sign-in re-applies UI settings and re-loads
- * notifications. Called from the logout path.
- */
+/** Clears the per-identity latch, so the next sign-in re-applies UI settings. Called on logout. */
 export function resetBootSettingsApplied(): void {
 	settingsAppliedFor = null
-	notificationsLoadedFor = null
 }
 
 /**
@@ -146,7 +143,8 @@ export async function runBootSequence(deps: BootDeps): Promise<void> {
 		setFavorites,
 		setContextColors,
 		setContextIdpEnabled,
-		loadNotifications,
+		setContextIdpEnabledCache,
+		setSingleKeyShortcuts,
 		toastWarning,
 		t,
 		getPathname,
@@ -167,7 +165,8 @@ export async function runBootSequence(deps: BootDeps): Promise<void> {
 			(err) => ((err as { httpStatus?: number }).httpStatus === 404 ? [] : undefined)
 		)
 		try {
-			const uiSettings = await apiClient.settings.list({ prefix: 'ui' })
+			// One read for both prefixes: `idp.enabled` rides along instead of its own GET
+			const uiSettings = await apiClient.settings.list({ prefix: 'ui,idp' })
 			const theme = uiSettings.find((s) => s.key === 'ui.theme')?.value
 			const colors = uiSettings.find((s) => s.key === 'ui.colors')?.value
 			const onboardingVal = uiSettings.find((s) => s.key === 'ui.onboarding')?.value
@@ -207,13 +206,25 @@ export async function runBootSequence(deps: BootDeps): Promise<void> {
 
 			setTheme(theme as string | undefined, colors as string | undefined)
 
+			setSingleKeyShortcuts?.(
+				uiSettings.find((s) => s.key === 'ui.single_key_shortcuts')?.value !== false
+			)
+
 			// Lets the shell menu hide the IDP item when this tenant isn't a provider.
-			// Fire-and-forget so initial render is not blocked.
-			if (authState.idTag) {
-				void loadIdpEnabled(apiClient, authState.idTag, setContextIdpEnabled)
+			// A missing key means not a provider, as `loadIdpEnabled`'s 404 does.
+			const ownIdTag = authState.idTag
+			if (ownIdTag) {
+				const idpEnabled = uiSettings.find((s) => s.key === 'idp.enabled')?.value === true
+				setContextIdpEnabled((prev) => ({ ...prev, [ownIdTag]: idpEnabled }))
+				setContextIdpEnabledCache?.((prev) =>
+					new Map(prev).set(ownIdTag, { value: idpEnabled, fetchedAt: Date.now() })
+				)
 			}
 		} catch (err) {
 			console.error('Failed to load UI settings:', err)
+			// Nothing was learned about `idp.enabled`; `'unknown'` as `loadIdpEnabled` writes
+			const ownIdTag = authState.idTag
+			if (ownIdTag) setContextIdpEnabled((prev) => ({ ...prev, [ownIdTag]: 'unknown' }))
 			// The stored preference, without overwriting it — the next successful
 			// settings fetch will refresh it. Reading it back is what keeps this from
 			// repainting the page out of the scheme the pre-paint script chose.
@@ -461,12 +472,6 @@ export async function runBootSequence(deps: BootDeps): Promise<void> {
 		if (auth.idTag && settingsAppliedFor !== auth.idTag) {
 			settingsAppliedFor = auth.idTag
 			await applyUiSettings(api, auth)
-		}
-		// Once per identity, not once per token renewal — a renewal replaces the `auth`
-		// object and so re-runs Layout's boot effect.
-		if (auth.idTag && notificationsLoadedFor !== auth.idTag) {
-			notificationsLoadedFor = auth.idTag
-			loadNotifications()
 		}
 	}
 }

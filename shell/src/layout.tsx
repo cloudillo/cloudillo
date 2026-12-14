@@ -26,12 +26,16 @@ import {
 	useDialog,
 	useToast
 } from '@cloudillo/react'
-import { useAtomValue, useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 
 import { clearFeedSnapshot } from './apps/feed/snapshot.js'
+import {
+	conversationsAtom,
+	conversationsErrorAtom
+} from './apps/messages/hooks/useConversations.js'
 import { useGlobalMessageUnreadProbe } from './apps/messages/index.js'
 import { appRoutes, ContextRoot } from './apps/routes.js'
 import { SharedResourceView } from './apps/shared.js'
@@ -64,6 +68,11 @@ import {
 	useProfileTrustBootstrap,
 	useSidebar
 } from './context/index.js'
+import {
+	contextIdpEnabledCacheAtom,
+	singleKeyShortcutsAtom,
+	unreadConversationsAtom
+} from './context/atoms.js'
 import { PersonActionsProvider } from './context/person-actions.js'
 import { UnknownContextBanner } from './context/unknown-context-banner.js'
 import { CommunityVerifyIdpBanner } from './context/verify-idp-banner.js'
@@ -80,7 +89,7 @@ import { useNativeBridge } from './native-bridge.js'
 import { NotFound } from './NotFound.js'
 import { NotificationPopover } from './notifications/NotificationPopover.js'
 import { Notifications } from './notifications/notifications.js'
-import { useNotifications } from './notifications/state'
+import { resetNotifications, useNotifications } from './notifications/state'
 import { useActionNotifications } from './notifications/useActionNotifications.js'
 import { useDbMaintenanceNotifications } from './notifications/useDbMaintenanceNotifications.js'
 import { useGcNotifications } from './notifications/useGcNotifications.js'
@@ -113,7 +122,6 @@ import {
 import { SearchPage } from './SearchPage.js'
 import { openOmniboxAtom, toggleOmniboxAtom, useSearch } from './search.js'
 import { settingsRoutes } from './settings/index.js'
-import { useSettings } from './settings/settings.js'
 import { isSiteDocument } from './site/detect.js'
 import { SitePage } from './site/SitePage.js'
 import { siteAdminRoutes } from './site-admin/index.js'
@@ -125,7 +133,7 @@ import { AppShell } from './ui/AppShell.js'
 import { GuestOwnerBanner } from './ui/GuestOwnerBanner.js'
 import { HandChip } from './ui/HandChip.js'
 import { useAppConfig } from './utils.js'
-import { useWsBus, WsBusRoot } from './ws-bus.js'
+import { useWsBus, WsBusRoot, wsReconnectAtom } from './ws-bus.js'
 
 // Library CSS is imported first thing in `index.tsx` so shell CSS overrides it.
 import './style.css'
@@ -164,21 +172,24 @@ function Header({ inert }: { inert?: boolean }) {
 	const toggleOmnibox = useSetAtom(toggleOmniboxAtom)
 	const openOmnibox = useSetAtom(openOmniboxAtom)
 	const { api, setIdTag } = useApi()
-	// Loaded once per Header mount, so toggling it in Appearance applies after reload
-	// The user's own, not the active community's
-	const { settings: uiSettings } = useSettings('ui', { idTag: auth?.idTag ?? null })
-	const singleKeyShortcuts = uiSettings?.['ui.single_key_shortcuts'] !== false
+	// The user's own, not the active community's: seeded by boot, written by Appearance
+	const singleKeyShortcuts = useAtomValue(singleKeyShortcutsAtom)
 	const { t, i18n } = useTranslation()
 	const location = useLocation()
 	const navigate = useNavigate()
-	// The boot effect deliberately does not re-run on navigation (that would replay
-	// the warm branch and `loadNotifications()` on every route change), yet
-	// `runBootSequence` still makes routing decisions after several awaits. This ref
-	// is how it reads the path it is actually on rather than the one boot started on.
+	// The boot effect deliberately does not re-run on navigation (that would replay the warm
+	// branch on every route change), yet `runBootSequence` still makes routing decisions after
+	// several awaits. This ref is how it reads the path it is on, not the one boot started on.
 	const locationRef = React.useRef(location)
 	locationRef.current = location
 	//const [notifications, setNotifications] = React.useState<{ notifications?: number }>({})
-	const { reload: loadNotifications, applyFrame } = useNotifications()
+	// The list loads lazily (bell popover / notifications page); frames still carry counts.
+	const { applyFrame, reloadIfLoaded } = useNotifications()
+	// Frames missed while the bus was down: reload a loaded list (counts: the probe's reconnect)
+	const wsReconnect = useAtomValue(wsReconnectAtom)
+	React.useEffect(() => {
+		if (wsReconnect) reloadIfLoaded()
+	}, [wsReconnect])
 	const { warning: toastWarning } = useToast()
 	const setKeyLoss = useSetAtom(keyLossAtom)
 	const setUnreachable = useSetAtom(bootUnreachableAtom)
@@ -222,10 +233,16 @@ function Header({ inert }: { inert?: boolean }) {
 	}
 	const unreadCounts = useAtomValue(unreadCountAtom)
 	// Conversations with anything unread — consistent across DMs (per-message counts)
-	// and groups (0/1 dots). See read-position.ts.
-	const unreadConversations = Object.entries(unreadCounts).filter(
-		([k, v]) => k.startsWith('msg:') && v > 0
-	).length
+	// and groups (0/1 dots). See read-position.ts. Until Messages first loads the inbox
+	// (lazy), the own `/me/summary` count stands in.
+	// A failed load leaves the atom set but counts nothing: keep the summary count then
+	const conversations = useAtomValue(conversationsAtom)
+	const conversationsError = useAtomValue(conversationsErrorAtom)
+	const inboxLoaded = conversations !== undefined && conversationsError === undefined
+	const summaryUnreadConversations = useAtomValue(unreadConversationsAtom)
+	const unreadConversations = inboxLoaded
+		? Object.entries(unreadCounts).filter(([k, v]) => k.startsWith('msg:') && v > 0).length
+		: (summaryUnreadConversations ?? 0)
 
 	// Ctrl+K / Cmd+K toggles the omnibox; a bare `/` or `@` (GitHub-style) opens
 	// it pre-filled in command / profile-search mode.
@@ -321,6 +338,23 @@ function Header({ inert }: { inert?: boolean }) {
 	const setFavorites = useSetAtom(favoritesAtom)
 	const setContextColors = useSetAtom(contextColorsAtom)
 	const setContextIdpEnabled = useSetAtom(contextIdpEnabledAtom)
+	const setContextIdpEnabledCache = useSetAtom(contextIdpEnabledCacheAtom)
+	const setSingleKeyShortcuts = useSetAtom(singleKeyShortcutsAtom)
+	const setSummaryUnreadConversations = useSetAtom(unreadConversationsAtom)
+	const jotaiStore = useStore()
+
+	// Logout or identity change: drop the previous user's notification stores, conversation count
+	// and shortcut setting (boot re-seeds them). Not on a cold start: boot has seeded them already.
+	const idTagRef = React.useRef(auth?.idTag)
+	React.useEffect(() => {
+		if (idTagRef.current === auth?.idTag) return
+		const prev = idTagRef.current
+		idTagRef.current = auth?.idTag
+		if (prev === undefined) return
+		resetNotifications(jotaiStore)
+		setSummaryUnreadConversations(undefined)
+		setSingleKeyShortcuts(true)
+	}, [auth?.idTag, jotaiStore, setSummaryUnreadConversations, setSingleKeyShortcuts])
 
 	React.useEffect(
 		function onLoad() {
@@ -347,7 +381,8 @@ function Header({ inert }: { inert?: boolean }) {
 				setFavorites,
 				setContextColors,
 				setContextIdpEnabled,
-				loadNotifications,
+				setContextIdpEnabledCache,
+				setSingleKeyShortcuts,
 				toastWarning,
 				t,
 				getPathname: () => locationRef.current.pathname,

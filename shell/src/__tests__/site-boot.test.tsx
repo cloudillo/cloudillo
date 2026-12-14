@@ -114,7 +114,6 @@ async function bootAsSiteReader(siteSeed: SiteBootSeed | null) {
 		setFavorites: () => {},
 		setContextColors: () => {},
 		setContextIdpEnabled: () => {},
-		loadNotifications: () => {},
 		toastWarning: () => {},
 		t: ((key: string) => key) as never,
 		getPathname: () => '/blog/hello',

@@ -282,6 +282,7 @@ function NewComment({
 					onChange={setContent}
 					onSubmit={doSubmit}
 					autoFocus
+					aria-label={t('Comment')}
 					actions={
 						<Button
 							variant="link"

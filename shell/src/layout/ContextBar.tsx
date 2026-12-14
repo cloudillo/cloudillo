@@ -37,7 +37,6 @@ import {
 	useGuestDocument
 } from '../context/index.js'
 import { ProfileContextMenu, useProfileContextMenu } from '../context/profile-context-menu.js'
-import { useCommunityNotificationCounts } from '../context/useCommunityNotificationCounts.js'
 import { IcApps } from '../icons.js'
 import { unreadCountAtom } from '../read-position.js'
 import { appPath, ctxBase } from '../routes.js'
@@ -70,14 +69,12 @@ export function ContextBar() {
 	const partners = useAtomValue(partnerCommunitiesAtom)
 	const unreadCounts = useAtomValue(unreadCountAtom)
 	const colors = useAtomValue(contextColorsAtom)
-	const { communities, pinnedEntries, pinnedKeys, pinCommunityAt } = useCommunitiesList()
+	const { pinnedEntries, pinnedKeys, pinCommunityAt } = useCommunitiesList()
 	const handleSwitch = useContextSwitchNav()
 	const enterPin = useEnterPin()
 	const { menuState, closeMenu, getTriggerProps, wrapClick } = useProfileContextMenu()
 	const { changeHat } = useHatEntry()
 	const isWide = useIsDesktop('xl')
-
-	useCommunityNotificationCounts(communities, activeContext?.idTag)
 
 	const cap = isWide ? 6 : 4
 	const entries: StripEntry[] = pinnedEntries.map((community, index) => ({ community, index }))

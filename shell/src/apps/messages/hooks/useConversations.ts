@@ -21,12 +21,15 @@ export interface UseConversations {
 	reload: () => void
 }
 
-// Shared unfiltered conversations for the current identity. Populated once by the
-// loader mounted at Layout root (useGlobalMessageUnreadProbe); MessagesApp reads
-// the same atom and layers cosmetic member enrichment on top only when it is open.
-// Exported so useConvPrefs can write prefs optimistically.
+// Shared unfiltered conversations for the current identity. `undefined` until MessagesApp
+// first mounts the loader; then cached here (and kept live by useGlobalMessageUnreadProbe,
+// which also blanks it on an identity change). Exported so useConvPrefs can write prefs
+// optimistically.
 export const conversationsAtom = atom<Conversation[] | undefined>(undefined)
 const conversationsReloadAtom = atom(0)
+// The reload key of the last finished load: a remount with the same key and a loaded list
+// fetches nothing.
+let loadedReloadKey: number | undefined
 // Bumped after every successful load: each one rebuilds groups with `profiles: []`.
 const conversationsLoadGenAtom = atom(0)
 // The last load failed (the list is then `[]`); cleared by the next successful load.
@@ -61,7 +64,7 @@ export function sortByRecency(list: Conversation[]): Conversation[] {
 	)
 }
 
-function groupFromConv(conv: ActionView, unnamed: string, left: boolean): Conversation {
+export function groupFromConv(conv: ActionView, unnamed: string, left: boolean): Conversation {
 	const content = conv.content as ConvContent | undefined
 	return {
 		id: conv.id,
@@ -81,10 +84,9 @@ function groupFromConv(conv: ActionView, unnamed: string, left: boolean): Conver
 	}
 }
 
-// Load the inbox into the shared atom. Mounted ONCE at the Layout root via
-// useGlobalMessageUnreadProbe (always on). The cosmetic member enrichment (stacked
-// avatars + "N members") lives in useConversationMembersEnrichment(), mounted only when
-// MessagesApp is open. MessagesApp reads the base result via `useConversations`.
+// Load the inbox into the shared atom. Mounted by MessagesApp only (lazy inbox): loads when the
+// atom is `undefined` or `conversationsReloadAtom` moved, so reopening Messages reuses the list.
+// Member enrichment (stacked avatars, "N members") is useConversationMembersEnrichment().
 //
 // Sources, fired concurrently:
 //  - `GET /reader-state?kind=P:MSG,A:CONV&include=ref,last` — DMs and groups with prefs,
@@ -100,20 +102,14 @@ export function useConversationsLoader(): void {
 	const setError = useSetAtom(conversationsErrorAtom)
 	const setLoadGen = useSetAtom(conversationsLoadGenAtom)
 	const reloadKey = useAtomValue(conversationsReloadAtom)
-	const idTagRef = React.useRef(auth?.idTag)
+	// An identity change blanks the atom (useGlobalMessageUnreadProbe), which reloads here;
+	// a reload keeps showing the previous list until fresh data replaces it.
+	const loaded = useAtomValue(conversationsAtom) !== undefined
 
 	React.useEffect(
 		function loadConversations() {
-			// Only an identity change blanks the list; a reload keeps showing the
-			// previous one until fresh data replaces it.
-			if (idTagRef.current !== auth?.idTag) {
-				idTagRef.current = auth?.idTag
-				setConversations(undefined)
-			}
-			if (!auth?.idTag || !api) {
-				setConversations(undefined)
-				return
-			}
+			if (!auth?.idTag || !api) return
+			if (loaded && loadedReloadKey === reloadKey) return
 			const idTag = auth.idTag
 			const ac = new AbortController()
 			const unnamed = t('Unnamed Group')
@@ -201,12 +197,16 @@ export function useConversationsLoader(): void {
 					}
 
 					if (ac.signal.aborted) return
+					// Before the atom write: its `loaded` flip re-runs this effect.
+					loadedReloadKey = reloadKey
 					setConversations(sortByRecency([...byId.values()]))
 					setLoadGen((g) => g + 1)
 					setError(undefined)
 				} catch (err) {
 					if (ac.signal.aborted) return
 					console.error('Failed to load conversations', err)
+					// No retry loop: the next reload bump or identity change retries.
+					loadedReloadKey = reloadKey
 					setConversations([])
 					setError(err)
 				}
@@ -214,7 +214,7 @@ export function useConversationsLoader(): void {
 			return () => ac.abort()
 		},
 		// `auth?.idTag`, not `auth`: a token renewal replaces the auth object.
-		[auth?.idTag, api, reloadKey, t, setConversations, setError, setLoadGen]
+		[auth?.idTag, api, reloadKey, loaded, t, setConversations, setError, setLoadGen]
 	)
 }
 

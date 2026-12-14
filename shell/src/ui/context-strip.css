@@ -163,6 +163,15 @@
 	}
 }
 
+/* Opposite the count (top-end) and clear of the hat badge (bottom-end). */
+.c-ctx-chip-dot {
+	position: absolute;
+	inset-block-end: 0;
+	inset-inline-start: 0;
+	z-index: 1;
+	box-shadow: 0 0 0 calc(2rem / 16) var(--col-surface);
+}
+
 .c-ctx-chip-pending {
 	position: absolute;
 	inset-block-end: 0;

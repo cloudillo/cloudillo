@@ -19,13 +19,7 @@ import { CONTEXT_MENU } from '../manifest-registry.js'
 import { scopePath } from '../routes.js'
 import { activeContextAtom, contextIdpEnabledAtom, contextSwitchingAtom } from './atoms'
 import { useCtx } from './ctx'
-import {
-	contextToolAllowed,
-	fromCommunity,
-	isContextLeader,
-	usePendingConnRequests,
-	useSidebar
-} from './hooks'
+import { contextToolAllowed, isContextLeader, usePendingConnRequests, useSidebar } from './hooks'
 
 /**
  * The bottom block: what acts on the **active context** rather than being an app in it.
@@ -47,7 +41,7 @@ export function ContextTools({ onNavigate }: { onNavigate?: () => void }) {
 		activeContext?.type === 'community' && isContextLeader(activeContext, auth?.idTag)
 			? activeContext.idTag
 			: undefined,
-		fromCommunity
+		'partners'
 	)
 
 	const items = CONTEXT_MENU.filter((item) => {

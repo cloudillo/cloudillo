@@ -5,8 +5,10 @@ import {
 	Button,
 	EmptyState,
 	Fcd,
+	HBox,
 	Heading,
 	List,
+	LoadingSpinner,
 	Nav,
 	NavItem,
 	PageHeader,
@@ -14,18 +16,24 @@ import {
 	useAuth,
 	VBox
 } from '@cloudillo/react'
-import type { Notification } from '@cloudillo/types'
+import { type Notification, ROLE_LEVELS, roleLevel } from '@cloudillo/types'
 import type { TFunction } from 'i18next'
+import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import type { IconType } from 'react-icons'
 import { useLocation } from 'react-router-dom'
 
+import { activeContextAtom, communitiesAtom } from '../context/atoms.js'
+import { useApiContext, useCtx } from '../context/index.js'
+import { activeKeyFor } from '../context/trust-gate.js'
 import { IcAccept, IcNotifications, IcUnread } from '../icons.js'
+import { communityProbeRequestAtom } from '../read-position.js'
+import { contextPath, HOME_BASE } from '../routes.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
 import { CATEGORIES, getKind, type KindOps, type NotificationCategory } from './kinds.js'
 import { NotificationItem } from './NotificationItem.js'
-import { useNotifications } from './state.js'
+import { type NotificationTarget, useNotifications } from './state.js'
 import { useKindOps } from './useKindOps.js'
 
 type NotificationFilter = 'unread' | 'all' | 'archived' | NotificationCategory
@@ -95,15 +103,90 @@ interface Page {
 
 const EMPTY_PAGE: Page = { rows: [], loading: false }
 
+/**
+ * In a community the user moderates or leads, that community's inbox (read on its own node);
+ * null: the personal inbox (home, or below moderator); undefined: still resolving. `refreshChip`
+ * reloads the community's chip count, first marking the inbox seen if asked.
+ */
+export function useCommunityInbox(): {
+	target: NotificationTarget | null | undefined
+	refreshChip: (markSeen?: boolean) => Promise<void>
+} {
+	const { idTag, isHome } = useCtx()
+	const { getTokenFor, getClientFor } = useApiContext()
+	const store = useStore()
+	// A deep link resolves before the community is active; re-resolve once it is, so the
+	// passive trust gate passes
+	const activeIdTag = useAtomValue(activeContextAtom)?.idTag
+	const requestProbe = useSetAtom(communityProbeRequestAtom)
+	const [target, setTarget] = React.useState<NotificationTarget | null | undefined>(
+		isHome ? null : undefined
+	)
+	React.useEffect(() => {
+		if (isHome || !idTag) {
+			setTarget(null)
+			return
+		}
+		let live = true
+		// The inbox endpoints (`/notifications*`) need moderator or higher
+		getTokenFor(idTag)
+			.then((tok) => {
+				if (!tok || roleLevel(tok.roles) < ROLE_LEVELS.moderator) return null
+				// The registry client is the one `useContextTokenRenewal` renews; a worn hat
+				// would resolve it to the hatted client, so use the bare token instead.
+				// Uncached client while a hat is worn; its token is not renewed
+				return activeKeyFor(store, idTag) === idTag
+					? (getClientFor(idTag) ?? getClientFor(idTag, { token: tok.token }))
+					: getClientFor(idTag, { token: tok.token })
+			})
+			.catch(() => null)
+			.then((api) => {
+				if (!live) return
+				// A refusal (passive gate, before the community is active) shows the personal
+				// inbox; the re-run on `activeIdTag` swaps the community's in once it passes.
+				// Keep identity on an equal resolution, so the inbox doesn't reload twice
+				setTarget((prev) =>
+					prev && api && prev.idTag === idTag ? prev : api ? { idTag, api } : null
+				)
+			})
+		return () => {
+			live = false
+		}
+	}, [idTag, isHome, activeIdTag, store, getTokenFor, getClientFor])
+	// The chip count comes from the community's `/me/summary` (`useGlobalUnreadProbe`)
+	const refreshChip = React.useCallback(
+		async (markSeen = false) => {
+			if (!target) return
+			if (markSeen && target.api) {
+				await target.api.notifications
+					.seen()
+					.catch((err) => console.warn('[notifications] seen failed', target.idTag, err))
+			}
+			requestProbe({ idTag: target.idTag })
+		},
+		[target, requestProbe]
+	)
+	return { target, refreshChip }
+}
+
+/** Remounted per context, so no tenant's rows or filter carry over to another. */
 export function Notifications() {
+	return <Inbox key={useCtx().base} />
+}
+
+function Inbox() {
 	const { t } = useTranslation()
 	const location = useLocation()
-	const { api } = useApi()
+	const home = useApi().api
 	const [auth] = useAuth()
+	const { target, refreshChip } = useCommunityInbox()
+	const api = target ? target.api : home
+	const community = useAtomValue(communitiesAtom).find((c) => c.idTag === target?.idTag)
 	const [showFilter, setShowFilter] = React.useState<boolean>(false)
 	const [filter, setFilter] = React.useState<NotificationFilter>('unread')
-	const { notifications, items, counts, actionStates, markRead, readAll } = useNotifications()
-	const kindOps = useKindOps()
+	const { notifications, items, counts, actionStates, markRead, readAll, reload, loadOnce } =
+		useNotifications(target ?? undefined)
+	const kindOps = useKindOps(target ?? undefined)
 	// Unarchived rows paged in beyond the store (which holds the live first page), and the
 	// archived tab, which the store never holds.
 	const [active, setActive] = React.useState<Page>(EMPTY_PAGE)
@@ -111,17 +194,33 @@ export function Notifications() {
 	// Rows archived from this page, hidden from the paged-in list too
 	const [gone, setGone] = React.useState<Set<string>>(() => new Set())
 
+	// The community store has no live push: load it here. Opening the inbox is what marks it
+	// seen, so the chip drops to `pending`; the store loads after, so its counts aren't stale.
+	// Home (`target === null`) loads its list lazily on first view; `undefined` is still resolving.
+	React.useEffect(() => {
+		if (target === null) {
+			loadOnce()
+			return
+		}
+		if (!target) return
+		refreshChip(true).finally(reload)
+	}, [target, refreshChip, reload, loadOnce])
+
 	// A row on page 2+ archived from another tab/device stays listed until the page
 	// remounts; drop it on the archived WS frame if that ever matters.
+	// A decision in the community inbox changes its chip count.
 	const ops = React.useMemo<KindOps>(
 		() => ({
 			...kindOps,
-			archive: (n) => {
+			accept: (id, opts) => kindOps.accept(id, opts).finally(() => refreshChip()),
+			reject: (id) => kindOps.reject(id).finally(() => refreshChip()),
+			archive: async (n) => {
 				setGone((g) => new Set(g).add(n.id))
-				return kindOps.archive(n)
+				await kindOps.archive(n)
+				refreshChip()
 			}
 		}),
-		[kindOps]
+		[kindOps, refreshChip]
 	)
 
 	React.useEffect(
@@ -262,10 +361,20 @@ export function Notifications() {
 	}
 
 	const label = filterLabel(filter, t)
+	// Seen, read and archive are tenant-wide on the community node
+	const shared = target
+		? t('Shared with the community’s other moderators and leaders')
+		: undefined
+	const subtitle = filter === 'all' ? shared : shared ? `${label} · ${shared}` : label
 
 	return (
 		<Fcd.Container className="g-1">
-			{!!auth && (
+			{!!auth && target === undefined && (
+				<HBox justify="center" className="p-4 flex-fill">
+					<LoadingSpinner />
+				</HBox>
+			)}
+			{!!auth && target !== undefined && (
 				<>
 					<Fcd.Filter isVisible={showFilter} hide={() => setShowFilter(false)}>
 						<VBox gap={2} padding={2}>
@@ -280,11 +389,25 @@ export function Notifications() {
 						width="reading"
 						header={
 							<PageHeader
-								title={t('Notifications')}
-								subtitle={filter === 'all' ? undefined : label}
+								title={
+									target
+										? t('{{name}} notifications', {
+												name: community?.name ?? target.idTag
+											})
+										: t('Notifications')
+								}
+								subtitle={subtitle}
 								actions={
 									<>
 										<DrawerToggle onClick={() => setShowFilter(true)} />
+										{target && (
+											<Button
+												variant="link"
+												href={contextPath(HOME_BASE, 'notifications')}
+											>
+												{t('My notifications')}
+											</Button>
+										)}
 										{canMarkAll && (
 											<Button variant="ghost" onClick={markAllRead}>
 												{t('Mark all as read')}

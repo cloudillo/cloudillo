@@ -145,6 +145,18 @@ export const tNotificationCounts = T.struct({
 })
 export type NotificationCounts = T.TypeOf<typeof tNotificationCounts>
 
+/** `GET /me/summary`: absent fields are not applicable to the caller on that node. */
+export const tMeSummary = T.struct({
+	activity: T.optional(T.record(T.struct({ count: T.number, latestAt: T.optional(T.string) }))),
+	knocks: T.optional(T.number),
+	notifications: T.optional(tNotificationCounts),
+	connRequests: T.optional(
+		T.struct({ members: T.optional(T.number), partners: T.optional(T.number) })
+	),
+	unreadConversations: T.optional(T.number)
+})
+export type MeSummary = T.TypeOf<typeof tMeSummary>
+
 /** Default upload profile; mirrors the backend's `DEFAULT_PROFILE` (cloudillo-file preset.rs). */
 export const DEFAULT_UPLOAD_PROFILE = 'standard'
 
@@ -792,6 +804,16 @@ export class ApiClient {
 
 		/** GET /me/idp-status - Live IDP identity status for the active tenant. */
 		idpStatus: () => this.request('GET', '/me/idp-status', Types.tIdpStatusResponse),
+
+		/** GET /me/summary - Per-caller counts; `since` keys (e.g. `feed`) are ISO watermarks. */
+		summary: (opts?: { since?: Record<string, string> }) =>
+			this.request('GET', '/me/summary', tMeSummary, {
+				query: opts?.since
+					? {
+							since: Object.entries(opts.since).map(([k, v]) => `${k}:${v}`)
+						}
+					: undefined
+			}),
 
 		/** POST /me/idp/resend - Re-send the IDP activation email. */
 		resendActivation: () =>

@@ -11,7 +11,7 @@
 import { jest } from '@jest/globals'
 import type { ActionView } from '@cloudillo/types'
 import { act, renderHook } from '@testing-library/react'
-import { createStore, Provider } from 'jotai'
+import { atom, createStore, Provider } from 'jotai'
 import * as React from 'react'
 
 import { mockCloudilloReact } from './helpers/mocks.js'
@@ -23,6 +23,7 @@ const GROUP = 'a1~conv'
 type Handler = (m: { type: string; data: unknown }) => void
 let wsHandler: Handler = () => {}
 jest.unstable_mockModule('../ws-bus.js', () => ({
+	wsReconnectAtom: atom(0),
 	useWsBus: (_opts: unknown, h: Handler) => {
 		wsHandler = h
 	}

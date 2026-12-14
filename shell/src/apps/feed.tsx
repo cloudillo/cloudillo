@@ -2003,12 +2003,11 @@ export function FeedApp() {
 		if (newestLoadedTs <= 0) return
 		// Explicit user action: persist the watermark immediately (forced write,
 		// not subject to the throttle or the forward-only write-skip) and clear
-		// the dot. Re-snapshot the Unread boundary so the now-read posts clear to
-		// the "all caught up" empty state instead of lingering on the pinned list.
+		// the dot. The Unread boundary is NOT re-snapshotted: the read posts stay
+		// visible until the user leaves the tab (re-entry re-snapshots).
 		markReadNow(newestLoadedTs)
 		setUnreadCounts((prev) => (prev[ctxKey] ? { ...prev, [ctxKey]: 0 } : prev))
-		if (viewMode === 'unread') setUnreadSince(newestLoadedTs)
-	}, [newestLoadedTs, markReadNow, setUnreadCounts, ctxKey, viewMode])
+	}, [newestLoadedTs, markReadNow, setUnreadCounts, ctxKey])
 
 	// Auto "caught up": dwelling 3s at the bottom of the Unread list marks everything
 	// loaded as read — same effect as the bottom button, consistent with messages.

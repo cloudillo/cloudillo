@@ -11,8 +11,10 @@
  *   node download-fonts.js --force  # Re-download all fonts
  */
 
-import { execFileSync } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import { createHash } from 'node:crypto'
+import { availableParallelism } from 'node:os'
+import { promisify } from 'node:util'
 import {
 	existsSync,
 	mkdirSync,
@@ -29,6 +31,37 @@ import { fileURLToPath } from 'url'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const FONTS_DIR = join(__dirname, '..', 'fonts')
 const CONVERT_SCRIPT = join(__dirname, 'convert-to-static.py')
+
+const execFileAsync = promisify(execFile)
+
+/**
+ * Concurrency limiter: `run(fn)` waits for one of `n` slots, then runs `fn`
+ */
+function limit(n) {
+	let active = 0
+	const queue = []
+	const next = () => {
+		if (active >= n || !queue.length) return
+		active++
+		const { fn, resolve, reject } = queue.shift()
+		fn()
+			.then(resolve, reject)
+			.finally(() => {
+				active--
+				next()
+			})
+	}
+	return (fn) =>
+		new Promise((resolve, reject) => {
+			queue.push({ fn, resolve, reject })
+			next()
+		})
+}
+
+// Each slot covers a download + a python3 conversion
+// Fixed cap; add per-host backoff if Google rate-limits
+const run = limit(Math.min(availableParallelism(), 4))
+const PY_OPTS = { timeout: 5 * 60_000 }
 
 // Font definitions
 const FONT_SPECS = [
@@ -178,15 +211,12 @@ function checkPython(code = 'from fontTools.varLib import instancer') {
 /**
  * Convert variable TTF to static TTF using Python fonttools
  */
-function convertVariableToStatic(inputTTF, outputTTF, weight, isItalic) {
+async function convertVariableToStatic(inputTTF, outputTTF, weight, isItalic) {
 	try {
 		const args = [CONVERT_SCRIPT, inputTTF, outputTTF, String(weight)]
 		if (isItalic) args.push('italic')
 
-		execFileSync('python3', args, {
-			encoding: 'utf-8',
-			stdio: ['pipe', 'pipe', 'pipe']
-		})
+		await execFileAsync('python3', args, PY_OPTS)
 		return true
 	} catch (error) {
 		console.log(`  Python conversion failed: ${error.message}`)
@@ -226,27 +256,36 @@ async function ensureUiFont(force) {
 	const tempDir = join(fontDir, '.temp')
 	try {
 		mkdirSync(tempDir, { recursive: true })
-		const upstream = await fetchUpstreamFonts(UI_FONT.family)
-		for (const [style, file] of todo) {
-			const src = upstream.find((u) => u.style === style && u.variable)
-			if (!src) throw new Error(`no upstream variable TTF for ${style}`)
+		// Metadata fetch in its own slot, never nested inside a variant's (deadlock)
+		const upstream = await run(() => fetchUpstreamFonts(UI_FONT.family))
+		// allSettled: the `finally` below must not remove tempDir under running tasks
+		const res = await Promise.allSettled(
+			todo.map(([style, file]) =>
+				run(async () => {
+					const src = upstream.find((u) => u.style === style && u.variable)
+					if (!src) throw new Error(`no upstream variable TTF for ${style}`)
 
-			const tempTTFPath = join(tempDir, `upstream-${file}.ttf`)
-			await downloadFile(src.url, tempTTFPath)
-			const sha256 = createHash('sha256').update(readFileSync(tempTTFPath)).digest('hex')
-			if (sha256 !== UI_FONT.sha256[style]) {
-				throw new Error(`checksum mismatch for the ${style} upstream TTF: ${sha256}`)
-			}
-			execFileSync(
-				'python3',
-				[CONVERT_SCRIPT, tempTTFPath, join(fontDir, file), 'variable'],
-				{
-					encoding: 'utf-8',
-					stdio: ['pipe', 'pipe', 'pipe']
-				}
+					const tempTTFPath = join(tempDir, `upstream-${file}.ttf`)
+					await downloadFile(src.url, tempTTFPath)
+					const sha256 = createHash('sha256')
+						.update(readFileSync(tempTTFPath))
+						.digest('hex')
+					if (sha256 !== UI_FONT.sha256[style]) {
+						throw new Error(
+							`checksum mismatch for the ${style} upstream TTF: ${sha256}`
+						)
+					}
+					await execFileAsync(
+						'python3',
+						[CONVERT_SCRIPT, tempTTFPath, join(fontDir, file), 'variable'],
+						PY_OPTS
+					)
+					console.log(`  Created UI woff2: ${file}`)
+				})
 			)
-			console.log(`  Created UI woff2: ${file}`)
-		}
+		)
+		const fail = res.find((r) => r.status === 'rejected')
+		if (fail) throw fail.reason
 	} catch (error) {
 		console.warn(`${UI_FONT.family} UI woff2 failed: ${error.message}`)
 	} finally {
@@ -270,36 +309,47 @@ async function downloadAndConvertFonts(spec) {
 		mkdirSync(tempDir, { recursive: true })
 	}
 
-	let upstream = null
-
 	const baseName = dir
 		.split('-')
 		.map((s) => s.charAt(0).toUpperCase() + s.slice(1))
 		.join('')
 
-	for (const weight of weights) {
-		for (const isItalic of italic ? [false, true] : [false]) {
-			const ttfFilename = getLocalFilename(baseName, weight, isItalic, 'ttf')
-			const ttfPath = join(fontDir, ttfFilename)
-			if (existsSync(ttfPath)) continue
+	const variants = weights
+		.flatMap((weight) =>
+			(italic ? [false, true] : [false]).map((isItalic) => ({ weight, isItalic }))
+		)
+		.map((v) => ({
+			...v,
+			ttfFilename: getLocalFilename(baseName, v.weight, v.isItalic, 'ttf')
+		}))
+		.filter((v) => !existsSync(join(fontDir, v.ttfFilename)))
 
-			// Static TTF from the full upstream file (variable → instanced, static → re-saved)
-			upstream ??= await fetchUpstreamFonts(family)
-			const style = isItalic ? 'italic' : 'normal'
-			const src =
-				upstream.find((u) => u.style === style && !u.variable && u.weight === weight) ??
-				upstream.find((u) => u.style === style && u.variable)
-			if (!src) throw new Error(`no upstream TTF for ${family} ${weight} ${style}`)
+	// One metadata fetch, in its own slot (nesting it inside a variant's could deadlock)
+	const upstream = variants.length ? await run(() => fetchUpstreamFonts(family)) : []
+	// allSettled: a failure must not return while sibling variants still write tempDir
+	const res = await Promise.allSettled(
+		variants.map(({ weight, isItalic, ttfFilename }) =>
+			run(async () => {
+				// Static TTF from the full upstream file (variable → instanced, static → re-saved)
+				const style = isItalic ? 'italic' : 'normal'
+				const src =
+					upstream.find((u) => u.style === style && !u.variable && u.weight === weight) ??
+					upstream.find((u) => u.style === style && u.variable)
+				if (!src) throw new Error(`no upstream TTF for ${family} ${weight} ${style}`)
 
-			const tempTTFPath = join(tempDir, `upstream-${ttfFilename}`)
-			await downloadFile(src.url, tempTTFPath)
-			if (!convertVariableToStatic(tempTTFPath, ttfPath, weight, isItalic)) {
-				throw new Error(`static conversion failed for ${ttfFilename}`)
-			}
-			unlinkSync(tempTTFPath)
-			console.log(`  Created static TTF: ${ttfFilename}`)
-		}
-	}
+				const ttfPath = join(fontDir, ttfFilename)
+				const tempTTFPath = join(tempDir, `upstream-${ttfFilename}`)
+				await downloadFile(src.url, tempTTFPath)
+				if (!(await convertVariableToStatic(tempTTFPath, ttfPath, weight, isItalic))) {
+					throw new Error(`static conversion failed for ${ttfFilename}`)
+				}
+				unlinkSync(tempTTFPath)
+				console.log(`  Created static TTF: ${ttfFilename}`)
+			})
+		)
+	)
+	const fail = res.find((r) => r.status === 'rejected')
+	if (fail) throw fail.reason
 
 	// Clean up temp directory if empty
 	try {
@@ -443,27 +493,15 @@ async function main() {
 		console.log('')
 	}
 
-	let processed = 0
-	let skipped = 0
-	let failed = 0
-
 	for (const spec of FONT_SPECS) {
-		if (!todo.includes(spec)) {
-			console.log(`Skipping ${spec.family} (complete)`)
-			skipped++
-			continue
-		}
-
-		const success = await processFont(spec)
-		if (success) {
-			processed++
-		} else {
-			failed++
-		}
-
-		// Small delay between fonts to avoid rate limiting
-		await new Promise((r) => setTimeout(r, 100))
+		if (!todo.includes(spec)) console.log(`Skipping ${spec.family} (complete)`)
 	}
+
+	// Variants of all families share the `run` slots; output lines interleave
+	const results = await Promise.all(todo.map(processFont))
+	const processed = results.filter(Boolean).length
+	const failed = results.length - processed
+	const skipped = FONT_SPECS.length - todo.length
 
 	console.log('')
 	console.log('Summary:')

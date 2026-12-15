@@ -53,6 +53,7 @@ export {
 	useApiContext,
 	useCommunitiesList,
 	useContextName,
+	useCanModerate,
 	useContextRolesFor,
 	useContextSwitch,
 	useContextSwitchNav,

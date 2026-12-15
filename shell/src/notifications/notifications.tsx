@@ -31,7 +31,13 @@ import { IcAccept, IcNotifications, IcUnread } from '../icons.js'
 import { communityProbeRequestAtom } from '../read-position.js'
 import { contextPath, HOME_BASE } from '../routes.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
-import { CATEGORIES, getKind, type KindOps, type NotificationCategory } from './kinds.js'
+import {
+	CATEGORIES,
+	getKind,
+	type KindOps,
+	keepInUnread,
+	type NotificationCategory
+} from './kinds.js'
 import { NotificationItem } from './NotificationItem.js'
 import { type NotificationTarget, useNotifications } from './state.js'
 import { useKindOps } from './useKindOps.js'
@@ -184,8 +190,17 @@ function Inbox() {
 	const community = useAtomValue(communitiesAtom).find((c) => c.idTag === target?.idTag)
 	const [showFilter, setShowFilter] = React.useState<boolean>(false)
 	const [filter, setFilter] = React.useState<NotificationFilter>('unread')
-	const { notifications, items, counts, actionStates, markRead, readAll, reload, loadOnce } =
-		useNotifications(target ?? undefined)
+	const {
+		notifications,
+		items,
+		counts,
+		actionStates,
+		markRead,
+		readAll,
+		reload,
+		loadOnce,
+		fetchActionStates
+	} = useNotifications(target ?? undefined)
 	const kindOps = useKindOps(target ?? undefined)
 	// Unarchived rows paged in beyond the store (which holds the live first page), and the
 	// archived tab, which the store never holds.
@@ -292,6 +307,21 @@ function Inbox() {
 		return [...byId.values()].sort((a, b) => b.seq - a.seq)
 	}, [active.rows, notifications, gone])
 
+	// Paged-in decision rows: fetch their action state once, so they get buttons too
+	React.useEffect(
+		function fetchPagedStates() {
+			const rows = unarchived.filter(
+				(n) =>
+					n.ref &&
+					getKind(n.kind).decision &&
+					!items.has(n.id) &&
+					!actionStates.has(n.ref)
+			)
+			if (rows.length) fetchActionStates(rows)
+		},
+		[unarchived, items, actionStates, fetchActionStates]
+	)
+
 	const categories = React.useMemo(() => {
 		const set = new Set(unarchived.map((n) => getKind(n.kind).category))
 		// Keep the open tab listed after its last row goes
@@ -302,9 +332,9 @@ function Inbox() {
 	const rows = React.useMemo(() => {
 		if (filter === 'archived') return archived.rows
 		if (filter === 'all') return unarchived
-		if (filter === 'unread') return unarchived.filter((n) => !n.readAt)
+		if (filter === 'unread') return unarchived.filter((n) => keepInUnread(n, actionStates))
 		return unarchived.filter((n) => getKind(n.kind).category === filter)
-	}, [filter, archived.rows, unarchived])
+	}, [filter, archived.rows, unarchived, actionStates])
 
 	const page = isArchivedTab ? archived : active
 
@@ -454,8 +484,8 @@ function Inbox() {
 								</Heading>
 								<List variant="divided" aria-label={bucket.group}>
 									{bucket.items.map((n) => (
-										// Rows paged in beyond the store's first page get no
-										// action state (null), so decision kinds fall back to Dismiss there
+										// Paged-in decision rows get their state fetched (above);
+										// until it lands they show Dismiss only (null)
 										<NotificationItem
 											key={n.id}
 											n={n}

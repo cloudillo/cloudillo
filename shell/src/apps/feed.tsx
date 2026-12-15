@@ -78,6 +78,7 @@ import {
 	useApiContext,
 	useCommunitiesList,
 	useContextAwareApi,
+	useCanModerate,
 	useCtx,
 	useCurrentContextIdTag,
 	useProfileTrust
@@ -109,15 +110,19 @@ import { FeedFilterBar } from './feed/FeedFilterBar.js'
 import {
 	accessToQuery,
 	applyStarOverlay,
+	canDecidePost,
 	FEED_ACCESS,
 	FEED_TYPES,
 	type FeedAccess,
 	type FeedType,
 	feedTypeQuery,
 	filterByAccess,
+	isGoneStatus,
+	isUnpublishedStatus,
 	mergeHomeUserData,
 	sourceToQuery
 } from './feed/feed-query.js'
+import { useDecideHeld } from './feed/useDecideHeld.js'
 import { useHomeApi } from './feed/useHomeApi.js'
 import { FeedInfoPanel } from './feed/FeedInfoPanel.js'
 import { FeedSidebar, SOURCE_FILTERS } from './feed/FeedSidebar.js'
@@ -620,6 +625,10 @@ interface PostProps {
 	compact?: boolean
 	/** Start with the comment thread open (the post detail view). */
 	defaultCommentsOpen?: boolean
+	/** Accept / reject a held ('confirmation') post: shown to the moderating viewer only. */
+	onDecide?: (actionId: string, accept: boolean) => Promise<void>
+	/** The idTag whose held posts `onDecide` moderates; others' held posts get no buttons. */
+	moderatedIdTag?: string
 }
 function Post({
 	className,
@@ -634,7 +643,9 @@ function Post({
 	onPatchUserData,
 	onStarSaved,
 	compact,
-	defaultCommentsOpen
+	defaultCommentsOpen,
+	onDecide,
+	moderatedIdTag
 }: PostProps) {
 	const { t } = useTranslation()
 	const toast = useToast()
@@ -644,6 +655,7 @@ function Post({
 	const { api: homeApi } = useApi(auth?.idTag ?? null)
 	const [localStarred, setLocalStarred] = React.useState<boolean | undefined>()
 	const [starBusy, setStarBusy] = React.useState(false)
+	const [deciding, setDeciding] = React.useState(false)
 	const contextIdTag = useCurrentContextIdTag()
 	const urlContext = useCtx().base
 	const location = useLocation()
@@ -711,8 +723,12 @@ function Post({
 	const isProcessingMedia =
 		action.subType === 'VIDEO' &&
 		!!action.attachments?.some((att) => !hasPlayableVariant(att.localVariants))
-	const isInFlight =
-		action.status === 'pending' || action.status === 'scheduled' || isProcessingMedia
+	const isUnpublished = isUnpublishedStatus(action.status)
+	const isInFlight = isUnpublished || isProcessingMedia
+	let badgeLabel = t('Pending')
+	if (action.status === 'scheduled') badgeLabel = t('Scheduled')
+	else if (action.status === 'confirmation') badgeLabel = t('Awaiting approval')
+	else if (isProcessingMedia) badgeLabel = t('Processing')
 
 	// A pure boost opens its original
 	const detailTo = {
@@ -744,7 +760,18 @@ function Post({
 	const starred = onPatchUserData
 		? !!engageAction.userData?.starred
 		: (localStarred ?? !!engageAction.userData?.starred)
-	const canStar = !!auth?.idTag && action.status !== 'pending' && action.status !== 'scheduled'
+	const canStar = !!auth?.idTag && !isUnpublished
+	// The role check lives at the call sites (`onDecide` only for a moderator); the
+	// server's `hide_pending` is the second line of defence.
+	const canDecide = !!onDecide && canDecidePost(action, auth?.idTag, moderatedIdTag)
+
+	function decide(accept: boolean) {
+		if (!onDecide) return
+		setDeciding(true)
+		onDecide(action.id, accept)
+			.catch((e) => toast.error(friendlyError(t, e)))
+			.finally(() => setDeciding(false))
+	}
 
 	function setStarred(value: boolean) {
 		if (onPatchUserData) onPatchUserData(engageAction.id, value)
@@ -956,15 +983,7 @@ function Post({
 								</Meta>
 							)}
 						</VBox>
-						{isInFlight && (
-							<Badge color="primary">
-								{action.status === 'scheduled'
-									? t('Scheduled')
-									: isProcessingMedia
-										? t('Processing')
-										: t('Pending')}
-							</Badge>
-						)}
+						{isInFlight && <Badge color="primary">{badgeLabel}</Badge>}
 						{canStar && (
 							<Button
 								variant="ghost"
@@ -979,6 +998,20 @@ function Post({
 						)}
 						<PostMenu action={action} onDelete={onDelete} />
 					</HBox>
+					{canDecide && (
+						<HBox gap={2} className="justify-content-end">
+							<Button color="error" disabled={deciding} onClick={() => decide(false)}>
+								{t('Reject')}
+							</Button>
+							<Button
+								color="primary"
+								disabled={deciding}
+								onClick={() => decide(true)}
+							>
+								{t('Accept')}
+							</Button>
+						</HBox>
+					)}
 					<VBox gap={2}>
 						{!!action.deliveryError && (
 							<Text size="sm" emphasis="muted">
@@ -1105,6 +1138,8 @@ interface ActionCompProps {
 	onStarSaved?: () => void
 	compact?: boolean
 	defaultCommentsOpen?: boolean
+	onDecide?: (actionId: string, accept: boolean) => Promise<void>
+	moderatedIdTag?: string
 }
 export const ActionComp = React.memo(function ActionComp({
 	className,
@@ -1119,7 +1154,9 @@ export const ActionComp = React.memo(function ActionComp({
 	onPatchUserData,
 	onStarSaved,
 	compact,
-	defaultCommentsOpen
+	defaultCommentsOpen,
+	onDecide,
+	moderatedIdTag
 }: ActionCompProps) {
 	switch (action.type) {
 		case 'POST':
@@ -1139,6 +1176,8 @@ export const ActionComp = React.memo(function ActionComp({
 					onStarSaved={onStarSaved}
 					compact={compact}
 					defaultCommentsOpen={defaultCommentsOpen}
+					onDecide={onDecide}
+					moderatedIdTag={moderatedIdTag}
 				/>
 			)
 		case 'PTNR':
@@ -1722,6 +1761,11 @@ export function FeedApp() {
 		}
 
 		if (action.type === 'POST') {
+			// Rejected / deleted: hide in every view, whatever overlay (e.g. Accept) it has
+			if (isGoneStatus(action.status)) {
+				setDeletedIds((prev) => new Set(prev).add(action.id))
+				return
+			}
 			const inFeed = feedRef.current.some((p) => p.id === action.id)
 			if (!inFeed) return
 			setFeedUpdates((prev) => ({
@@ -2052,6 +2096,31 @@ export function FeedApp() {
 	const onDelete = React.useCallback(function onDelete(actionId: string) {
 		setDeletedIds((prev) => new Set(prev).add(actionId))
 	}, [])
+
+	// Held post decided on its card; the inbox gets no frame for it, so this context's
+	// store (bell at home, the community's inbox elsewhere) refreshes its row's buttons.
+	// Same outcome as feed-query's applyDecision (accept → active, reject → gone), on the overlay
+	const onDecided = React.useCallback(
+		function onDecided(actionId: string, accept: boolean) {
+			if (accept) {
+				setFeedUpdates((prev) => ({
+					...prev,
+					[actionId]: { ...(prev[actionId] ?? {}), status: 'active' }
+				}))
+				setFocusedPost((p) => (p?.id === actionId ? { ...p, status: 'active' } : p))
+			} else {
+				setDeletedIds((prev) => new Set(prev).add(actionId))
+				if (focusedId === actionId) {
+					setFocusedPost(undefined)
+					setFocusedMissing(true)
+				}
+			}
+		},
+		[focusedId]
+	)
+	const decideHeld = useDecideHeld(ctxApi, isOwnContext ? undefined : contextIdTag, onDecided)
+	const canModerateHere = useCanModerate(contextIdTag)
+	const onDecide = canModerateHere ? decideHeld : undefined
 
 	function handleComposeOpen(media?: 'image' | 'camera' | 'video') {
 		setComposeMedia(media)
@@ -2452,6 +2521,8 @@ export function FeedApp() {
 												onStarSaved={bumpStarSaved}
 												onPatchStat={patchStat}
 												onDelete={onDelete}
+												onDecide={onDecide}
+												moderatedIdTag={contextIdTag}
 												hideAudience={
 													!isOwnContext ? contextIdTag : narrowToCommunity
 												}
@@ -2513,6 +2584,8 @@ export function FeedApp() {
 									onStarSaved={bumpStarSaved}
 									onPatchStat={patchStat}
 									onDelete={onDelete}
+									onDecide={onDecide}
+									moderatedIdTag={contextIdTag}
 									hideAudience={!isOwnContext ? contextIdTag : narrowToCommunity}
 									width={width}
 									onQuote={handleQuote}
@@ -2592,6 +2665,8 @@ export function FeedApp() {
 													compact={feedViewMode === 'compact'}
 													onPatchStat={patchStat}
 													onDelete={onDelete}
+													onDecide={onDecide}
+													moderatedIdTag={contextIdTag}
 													hideAudience={
 														!isOwnContext
 															? contextIdTag

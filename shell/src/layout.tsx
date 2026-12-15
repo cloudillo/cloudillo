@@ -89,7 +89,7 @@ import { useNativeBridge } from './native-bridge.js'
 import { NotFound } from './NotFound.js'
 import { NotificationPopover } from './notifications/NotificationPopover.js'
 import { Notifications } from './notifications/notifications.js'
-import { resetNotifications, useNotifications } from './notifications/state'
+import { resetNotifications, useNotificationOps } from './notifications/state'
 import { useActionNotifications } from './notifications/useActionNotifications.js'
 import { useDbMaintenanceNotifications } from './notifications/useDbMaintenanceNotifications.js'
 import { useGcNotifications } from './notifications/useGcNotifications.js'
@@ -184,7 +184,7 @@ function Header({ inert }: { inert?: boolean }) {
 	locationRef.current = location
 	//const [notifications, setNotifications] = React.useState<{ notifications?: number }>({})
 	// The list loads lazily (bell popover / notifications page); frames still carry counts.
-	const { applyFrame, reloadIfLoaded } = useNotifications()
+	const { applyFrame, reloadIfLoaded } = useNotificationOps()
 	// Frames missed while the bus was down: reload a loaded list (counts: the probe's reconnect)
 	const wsReconnect = useAtomValue(wsReconnectAtom)
 	React.useEffect(() => {

@@ -9,8 +9,13 @@ import { createCachedActionFetchPage } from '../../cache/index.js'
 import { useContextAwareApi, useCurrentContextIdTag } from '../../context/index.js'
 import { useWsBus } from '../../ws-bus.js'
 import {
+	applyBufferedPush,
+	FEED_STATUSES,
 	type FeedAccess,
+	isFeedStatus,
+	isGoneStatus,
 	type LiveFilters,
+	liveStatusUpdate,
 	mergeHomeUserData,
 	passesLiveFilters
 } from './feed-query.js'
@@ -95,8 +100,8 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 
 			const result = await listApi.actions.listPaginated({
 				type: types ?? DEFAULT_TYPES,
-				// Active only — exclude soft-deleted/draft
-				status: ['active'],
+				// Live + held (moderators only) — exclude soft-deleted/draft
+				status: [...FEED_STATUSES],
 				audienceIdTag: listApi === homeApi ? (audience ?? contextIdTag) : audience,
 				audienceType,
 				tag,
@@ -188,6 +193,7 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		loadMore,
 		reset,
 		prepend,
+		updateItem,
 		sentinelRef
 	} = useInfiniteScroll<ActionView>({
 		fetchPage,
@@ -236,28 +242,37 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		// A disabled feed (e.g. an empty Access intersection) buffers nothing
 		if (!live.enabled || !passesLiveFilters(action, live)) return
 
+		// A listed post changed status (e.g. a held one decided by another moderator)
+		const listed = postsRef.current.find((p) => p.id === action.id)
+		if (listed) {
+			const next = liveStatusUpdate(listed.status, action.status)
+			if (next) {
+				updateItem(
+					(p) => p.id === action.id,
+					(p) => ({ ...p, status: next })
+				)
+			}
+			return
+		}
+		// A buffered (banner) post changed status: update or drop it there
+		const buffered = applyBufferedPush(newPostsRef.current, action)
+		if (buffered) {
+			if (buffered !== newPostsRef.current) setNewPosts(buffered)
+			return
+		}
+
 		switch (action.type) {
 			case 'POST':
 			case 'PTNR': {
-				// Check if post already exists in the feed (read from refs to avoid stale closure)
-				const existsInFeed = postsRef.current.some((p) => p.id === action.id)
-				const existsInNewPosts = newPostsRef.current.some((p) => p.id === action.id)
-
-				if (
-					!existsInFeed &&
-					!existsInNewPosts &&
-					(!action.status || action.status === 'active')
-				) {
+				// Listed and buffered posts returned above
+				if (isFeedStatus(action.status)) {
 					// Buffer new posts for "X new posts" banner
 					setNewPosts((prev) => pushNew(prev, action))
 				}
 				break
 			}
 			case 'REPOST': {
-				const existsInFeed = postsRef.current.some((p) => p.id === action.id)
-				const existsInNewPosts = newPostsRef.current.some((p) => p.id === action.id)
-				if (existsInFeed || existsInNewPosts) break
-				if (action.status && action.status !== 'active') break
+				if (!isFeedStatus(action.status)) break
 				// The WS push omits the embedded original (subjectAction is hydrated
 				// only in the list path), so fetch it before buffering — otherwise the
 				// banner reveal would render a hollow repost wrapper.
@@ -303,6 +318,16 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 		}
 	}, [newPosts, prepend])
 
+	// Rejected / deleted in place (see the WS handler): `useInfiniteScroll` has no remove.
+	// Only those hide: own pending/scheduled posts (via `addPost`) stay visible.
+	const visiblePosts = React.useMemo(
+		() =>
+			posts.some((p) => isGoneStatus(p.status))
+				? posts.filter((p) => !isGoneStatus(p.status))
+				: posts,
+		[posts]
+	)
+
 	// Function to add a new post at the top (after user creates a post)
 	const addPost = React.useCallback(
 		(post: ActionView) => {
@@ -312,7 +337,7 @@ export function useFeedPosts(options: UseFeedPostsOptions = {}) {
 	)
 
 	return {
-		posts,
+		posts: visiblePosts,
 		isLoading,
 		isLoadingMore,
 		error,

@@ -3312,5 +3312,7 @@
 	"{{name}} notifications": "{{name}} – értesítések",
 	"My notifications": "Saját értesítéseim",
 	"Shared with the community’s other moderators and leaders": "Közös a közösség többi moderátorával és vezetőjével",
-	"{{name}} notifications ({{count}})": "{{name}} – értesítések ({{count}})"
+	"{{name}} notifications ({{count}})": "{{name}} – értesítések ({{count}})",
+	"Awaiting approval": "Jóváhagyásra vár",
+	"New post awaiting your approval": "Új bejegyzés vár a jóváhagyásodra"
 }

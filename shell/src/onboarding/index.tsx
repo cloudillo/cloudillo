@@ -27,7 +27,7 @@ import { Navigate, Outlet, Route, useLocation, useNavigate, useParams } from 're
 
 import { AuthLayout } from '../auth/AuthLayout.js'
 import { useCommunitiesList } from '../context/index.js'
-import { useNotifications } from '../notifications/state.js'
+import { useNotificationOps } from '../notifications/state.js'
 import type { UsePWA } from '../pwa.js'
 import { feedPath, HOME_BASE } from '../routes.js'
 import { subscribeNotifications } from '../settings/notifications.js'
@@ -347,7 +347,7 @@ function Extras({ pwa }: { pwa: UsePWA }) {
 	const { api } = useApi()
 	const [auth] = useAuth()
 	const { error: toastError } = useToast()
-	const { load: loadNotifications } = useNotifications()
+	const { load: loadNotifications } = useNotificationOps()
 	const { loadCommunities, pinCommunities } = useCommunitiesList()
 	const setTour = useSetAtom(tourAtom)
 	const { refId } = useParams<{ refId?: string }>()

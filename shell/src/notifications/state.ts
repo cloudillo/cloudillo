@@ -5,7 +5,7 @@ import { type ApiClient, type NotificationCounts, tNotificationCounts } from '@c
 import { useApi, useAuth } from '@cloudillo/react'
 import { type ActionView, type Notification, tNotification } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
-import { atom, type PrimitiveAtom, useAtom, useStore } from 'jotai'
+import { atom, type PrimitiveAtom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import * as React from 'react'
 
 import type { WsBusMsg } from '../ws-bus.js'
@@ -103,20 +103,33 @@ function matchesKind(n: Notification, kindPrefix?: string) {
 
 /** The bell (home) store, or with `target` that node's own store and client. */
 export function useNotifications(target?: NotificationTarget) {
-	const home = useApi().api
-	const api = target ? target.api : home
-	const key = target?.idTag ?? HOME_KEY
-	const storeAtom = storeAtomFor(key)
-	const [store, setStore] = useAtom(storeAtom)
-	const jotaiStore = useStore()
-	const isHome = key === HOME_KEY
-	const ownIdTag = useAuth()[0]?.idTag
+	const store = useAtomValue(storeAtomFor(target?.idTag ?? HOME_KEY))
 
 	/** Newest activity first (`seq` is bumped on a group upsert). */
 	const notifications = React.useMemo(
 		() => [...store.items.values()].sort((a, b) => b.seq - a.seq),
 		[store.items]
 	)
+
+	return {
+		notifications,
+		items: store.items,
+		counts: store.counts,
+		actionStates: store.actionStates,
+		...useNotificationOps(target)
+	}
+}
+
+/** `useNotifications`' operations without subscribing to the store (no re-render on changes). */
+export function useNotificationOps(target?: NotificationTarget) {
+	const home = useApi().api
+	const api = target ? target.api : home
+	const key = target?.idTag ?? HOME_KEY
+	const storeAtom = storeAtomFor(key)
+	const setStore = useSetAtom(storeAtom)
+	const jotaiStore = useStore()
+	const isHome = key === HOME_KEY
+	const ownIdTag = useAuth()[0]?.idTag
 
 	const fetchAction = React.useCallback(
 		function fetchAction(actionId: string, force: boolean) {
@@ -394,28 +407,42 @@ export function useNotifications(target?: NotificationTarget) {
 		]
 	)
 
-	/** Re-read one action's status after a decision, and the counts (`pending`). */
+	/**
+	 * Re-read one action's status after a decision, and the counts (`pending`). `decided`
+	 * patches the cached state first, so a failed refetch cannot leave it 'confirmation'.
+	 */
+	// Backend accept → 'A' and reject → 'X' for every kind (cloudillo-action handler.rs)
 	const refreshAction = React.useCallback(
-		function refreshAction(actionId: string) {
+		function refreshAction(actionId: string, decided?: ActionView['status']) {
+			if (decided) {
+				setStore((s) => {
+					const cur = s.actionStates.get(actionId)
+					if (!cur) return s
+					const actionStates = new Map(s.actionStates)
+					actionStates.set(actionId, { ...cur, status: decided })
+					return { ...s, actionStates }
+				})
+			}
 			fetchAction(actionId, true)
 			loadCounts().catch(() => {})
 		},
-		[fetchAction, loadCounts]
+		[fetchAction, loadCounts, setStore]
 	)
 
 	/** Accept the referenced action (`parentId`: file-share target folder). */
 	const accept = React.useCallback(
 		async function accept(actionId: string, opts?: { parentId?: string }) {
 			if (!api) return false
+			let ok = false
 			try {
 				await api.actions.accept(actionId, opts)
-				return true
+				ok = true
 			} catch (err) {
 				console.warn('[notifications] accept failed', actionId, err)
-				return false
 			} finally {
-				refreshAction(actionId)
+				refreshAction(actionId, ok ? 'active' : undefined)
 			}
+			return ok
 		},
 		[api, refreshAction]
 	)
@@ -423,24 +450,21 @@ export function useNotifications(target?: NotificationTarget) {
 	const reject = React.useCallback(
 		async function reject(actionId: string) {
 			if (!api) return false
+			let ok = false
 			try {
 				await api.actions.reject(actionId)
-				return true
+				ok = true
 			} catch (err) {
 				console.warn('[notifications] reject failed', actionId, err)
-				return false
 			} finally {
-				refreshAction(actionId)
+				refreshAction(actionId, ok ? 'rejected' : undefined)
 			}
+			return ok
 		},
 		[api, refreshAction]
 	)
 
 	return {
-		notifications,
-		items: store.items,
-		counts: store.counts,
-		actionStates: store.actionStates,
 		load,
 		loadOnce,
 		reloadIfLoaded,
@@ -451,6 +475,8 @@ export function useNotifications(target?: NotificationTarget) {
 		readAll,
 		markSeen,
 		applyFrame,
+		fetchActionStates,
+		refreshAction,
 		accept,
 		reject
 	}

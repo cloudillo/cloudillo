@@ -156,6 +156,13 @@ export function useContextRolesFor(idTag: string | undefined): string[] | undefi
 	return roles.get(contextKey(idTag, active?.idTag === idTag ? active.hat?.idTag : undefined))
 }
 
+/** Whether we moderate `idTag`'s posts: it is us, or we are a moderator+ there. */
+export function useCanModerate(idTag: string | undefined): boolean {
+	const roles = useContextRolesFor(idTag)
+	const [auth] = useAuth()
+	return !!idTag && (idTag === auth?.idTag || roleLevel(roles) >= ROLE_LEVELS.moderator)
+}
+
 /** Context-dependent visibility shared by the sidebar tools and the omnibox. */
 export function contextToolAllowed(
 	id: string,

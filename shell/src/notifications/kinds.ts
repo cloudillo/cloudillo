@@ -350,6 +350,19 @@ const KINDS: Record<string, NotificationKind> = {
 		render: (n, t, a) => ({ title: roomText(n, t, a) ?? t('Wants to join') }),
 		actions: (n, a, ops) => decisionActions(n, a, ops)
 	},
+	// A post on a wall we moderate (own or a community's) from someone not auto-approved, held at 'C'.
+	// Links the post detail, where the card has Accept / Reject.
+	'action.held': {
+		decision: true,
+		icon: IcPost,
+		category: 'social',
+		render: (n, t) => ({
+			title: t('New post awaiting your approval'),
+			body: str(n.data.snippet)
+		}),
+		href: (n, { base }) => (isFileId(n.ref) ? feedPath(base, n.ref) : undefined),
+		actions: (n, a, ops) => decisionActions(n, a, ops)
+	},
 	'action.BDG': {
 		icon: IcCertificate,
 		category: 'social',
@@ -470,6 +483,21 @@ const FALLBACK: NotificationKind = {
 
 export function getKind(kind: string): NotificationKind {
 	return KINDS[kind] ?? FALLBACK
+}
+
+/**
+ * Whether a row stays on the Unread tab. A read decision row stays while its state is
+ * unknown (not fetched yet, or a failed fetch: null) or still waiting; only a fetched
+ * decided state drops it.
+ */
+export function keepInUnread(
+	n: Notification,
+	actionStates: Map<string, ActionView | null>
+): boolean {
+	if (!n.readAt) return true
+	if (!n.ref || !getKind(n.kind).decision) return false
+	const st = actionStates.get(n.ref)
+	return st == null || st.status === 'confirmation'
 }
 
 // vim: ts=4

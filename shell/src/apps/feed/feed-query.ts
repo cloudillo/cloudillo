@@ -19,6 +19,74 @@ export function postText(action: ActionView): string | undefined {
 	return typeof action.content === 'string' ? action.content : undefined
 }
 
+// Status table: active/confirmation → listed; rejected/deleted → gone;
+// pending/scheduled/confirmation → unpublished
+
+/** Statuses the feed lists: live posts plus held ones (served to moderators only). */
+export const FEED_STATUSES = ['active', 'confirmation'] as const
+export function isFeedStatus(status?: ActionView['status']) {
+	return !status || (FEED_STATUSES as readonly string[]).includes(status)
+}
+/** Decided away: a listed row with these is hidden (`useInfiniteScroll` has no remove). */
+export function isGoneStatus(status?: ActionView['status']) {
+	return status === 'rejected' || status === 'deleted'
+}
+/** Not (yet) published: own pending/scheduled posts, or held ones awaiting a moderator. */
+export function isUnpublishedStatus(s?: ActionView['status']) {
+	return s === 'pending' || s === 'scheduled' || s === 'confirmation'
+}
+/**
+ * The status a WS push may set on an already-listed post, else undefined. Only a held
+ * row is updated in place (decided by another moderator). A pending/scheduled post is
+ * left alone: see the "intentionally NOT merging status" note in feed.tsx's WS handler.
+ */
+export function liveStatusUpdate(
+	listed?: ActionView['status'],
+	pushed?: ActionView['status']
+): ActionView['status'] {
+	return listed === 'confirmation' && (pushed === 'active' || isGoneStatus(pushed))
+		? pushed
+		: undefined
+}
+
+/** Patch a list after a held-post decision: accepted goes live, rejected is dropped. */
+export function applyDecision<T extends { id: string; status?: ActionView['status'] }>(
+	list: T[],
+	id: string,
+	accept: boolean
+): T[] {
+	return accept
+		? list.map((p) => (p.id === id ? { ...p, status: 'active' } : p))
+		: list.filter((p) => p.id !== id)
+}
+
+/**
+ * Apply a WS push to the "N new posts" banner buffer. Undefined = not buffered; else the
+ * new buffer (the same array when nothing changed). A gone push drops the entry.
+ */
+export function applyBufferedPush(
+	buffer: ActionView[],
+	pushed: ActionView
+): ActionView[] | undefined {
+	const entry = buffer.find((p) => p.id === pushed.id)
+	if (!entry) return undefined
+	if (isGoneStatus(pushed.status)) return buffer.filter((p) => p !== entry)
+	const next = liveStatusUpdate(entry.status, pushed.status)
+	return next ? buffer.map((p) => (p === entry ? { ...p, status: next } : p)) : buffer
+}
+
+/**
+ * A held post the viewer may decide. The role check lives at the call sites. With
+ * `moderatedIdTag`, only a post addressed there (or with no audience) qualifies.
+ */
+export function canDecidePost(action: ActionView, viewerIdTag?: string, moderatedIdTag?: string) {
+	return (
+		action.status === 'confirmation' &&
+		action.issuer?.idTag !== viewerIdTag &&
+		(!moderatedIdTag || (action.audience?.idTag ?? moderatedIdTag) === moderatedIdTag)
+	)
+}
+
 /** URL `type` values */
 export type FeedType = 'posts' | 'images' | 'videos' | 'docs' | 'reposts'
 export const FEED_TYPES: FeedType[] = ['posts', 'images', 'videos', 'docs', 'reposts']

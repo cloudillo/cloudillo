@@ -7,8 +7,8 @@ import type { ActionView, Notification } from '@cloudillo/types'
 import { jest } from '@jest/globals'
 import type { TFunction } from 'i18next'
 
-import { getKind, type KindOps } from '../notifications/kinds.js'
-import { filesPath, HOME_BASE, settingsPath } from '../routes.js'
+import { getKind, type KindOps, keepInUnread } from '../notifications/kinds.js'
+import { feedPath, filesPath, HOME_BASE, settingsPath } from '../routes.js'
 
 const t = ((key: string) => key) as unknown as TFunction
 
@@ -57,6 +57,7 @@ describe('getKind', () => {
 			'action.INVT',
 			'action.PRINVT',
 			'action.SUBS',
+			'action.held',
 			'action.BDG',
 			'action.CMNT',
 			'action.REACT',
@@ -70,7 +71,8 @@ describe('getKind', () => {
 			'action.FSHR',
 			'action.INVT',
 			'action.PRINVT',
-			'action.SUBS'
+			'action.SUBS',
+			'action.held'
 		])
 	})
 })
@@ -95,6 +97,7 @@ describe('action.CONN', () => {
 describe('decision kinds by action state', () => {
 	const cases: [string, ActionView][] = [
 		['action.CONN', action('confirmation')],
+		['action.held', action('confirmation', { type: 'POST' })],
 		['action.FSHR', action('confirmation', { type: 'FSHR' })]
 	]
 	it.each(cases)('%s: no buttons while loading, Dismiss on failure', (kind, a) => {
@@ -163,6 +166,17 @@ describe('post links', () => {
 		expect(kind.href?.(notif('action.CMNT', { data: { root: 'a1~x' } }), { base })).toBeTruthy()
 	})
 
+	it('action.held renders the snippet and links the post detail', () => {
+		const kind = getKind('action.held')
+		const r = kind.render(notif('action.held', { data: { snippet: 'Hello' } }), t)
+		expect(r.title).toBe('New post awaiting your approval')
+		expect(r.body).toBe('Hello')
+		expect(kind.href?.(notif('action.held', { ref: 'a1~x' }), { base })).toBe(
+			feedPath(base, 'a1~x')
+		)
+		expect(kind.href?.(notif('action.held', { ref: '../x' }), { base })).toBeUndefined()
+	})
+
 	it('msg.mention links to a safe conv and rejects a traversal conv', () => {
 		const kind = getKind('msg.mention')
 		expect(
@@ -205,6 +219,22 @@ describe('action.INVT', () => {
 		const ops = await accept('@comm.tld~room')
 		expect(ops.switchTo).not.toHaveBeenCalled()
 		expect(ops.navigate).not.toHaveBeenCalled()
+	})
+})
+
+describe('keepInUnread', () => {
+	const read = notif('action.held', { readAt: '2026-01-02T00:00:00Z' })
+	const states = (st: ActionView | null) => new Map([['a1', st]])
+
+	it('keeps unread rows, waiting or unknown (failed fetch) decision rows, drops decided ones', () => {
+		expect(keepInUnread(notif('action.FLLW'), new Map())).toBe(true)
+		expect(keepInUnread(read, states(action('confirmation')))).toBe(true)
+		expect(keepInUnread(read, states(null))).toBe(true)
+		expect(keepInUnread(read, states(action('active')))).toBe(false)
+	})
+
+	it('keeps a read decision row with no state yet (paged in, not in the store)', () => {
+		expect(keepInUnread(read, new Map())).toBe(true)
 	})
 })
 

@@ -5,9 +5,16 @@ import type { ActionView } from '@cloudillo/types'
 
 import {
 	accessToQuery,
+	applyBufferedPush,
+	applyDecision,
 	applyStarOverlay,
+	canDecidePost,
 	feedTypeQuery,
 	filterByAccess,
+	isFeedStatus,
+	isGoneStatus,
+	isUnpublishedStatus,
+	liveStatusUpdate,
 	passesLiveFilters,
 	sourceToQuery
 } from '../apps/feed/feed-query.js'
@@ -162,6 +169,98 @@ describe('sourceToQuery', () => {
 	})
 	it('following: subscribed', () => {
 		expect(sourceToQuery('following', 'me.test', undefined)).toEqual({ subscribed: true })
+	})
+})
+
+type St = ActionView['status']
+
+describe('isFeedStatus', () => {
+	it('lists live and held posts only', () => {
+		for (const s of [undefined, 'active', 'confirmation'] as St[])
+			expect(isFeedStatus(s)).toBe(true)
+		for (const s of ['pending', 'rejected', 'deleted'] as St[])
+			expect(isFeedStatus(s)).toBe(false)
+	})
+})
+
+describe('isGoneStatus', () => {
+	it('hides only decided-away rows, so own pending/scheduled posts stay', () => {
+		for (const s of ['rejected', 'deleted'] as St[]) expect(isGoneStatus(s)).toBe(true)
+		for (const s of [undefined, 'pending', 'scheduled', 'active', 'confirmation'] as St[])
+			expect(isGoneStatus(s)).toBe(false)
+	})
+})
+
+describe('liveStatusUpdate', () => {
+	it('updates a held row only', () => {
+		expect(liveStatusUpdate('confirmation', 'active')).toBe('active')
+		expect(liveStatusUpdate('confirmation', 'rejected')).toBe('rejected')
+		expect(liveStatusUpdate('pending', 'active')).toBeUndefined()
+		expect(liveStatusUpdate('confirmation', 'confirmation')).toBeUndefined()
+		expect(liveStatusUpdate('confirmation', undefined)).toBeUndefined()
+		expect(liveStatusUpdate('confirmation', 'pending')).toBeUndefined()
+	})
+})
+
+describe('applyDecision', () => {
+	const list = [
+		{ id: 'a', status: 'confirmation' as const },
+		{ id: 'b', status: 'active' as const }
+	]
+	it('accept makes the row active, reject drops it', () => {
+		expect(applyDecision(list, 'a', true)).toEqual([
+			{ id: 'a', status: 'active' },
+			{ id: 'b', status: 'active' }
+		])
+		expect(applyDecision(list, 'a', false)).toEqual([{ id: 'b', status: 'active' }])
+	})
+})
+
+describe('isUnpublishedStatus', () => {
+	it('covers pending, scheduled and held', () => {
+		for (const s of ['pending', 'scheduled', 'confirmation'] as St[])
+			expect(isUnpublishedStatus(s)).toBe(true)
+		for (const s of [undefined, 'active', 'rejected'] as St[])
+			expect(isUnpublishedStatus(s)).toBe(false)
+	})
+})
+
+describe('canDecidePost', () => {
+	it('is a held post by someone else only', () => {
+		expect(canDecidePost(action({ status: 'confirmation' }), 'mod.test')).toBe(true)
+		expect(canDecidePost(action({ status: 'confirmation' }), 'alice.test')).toBe(false)
+		expect(canDecidePost(action({ status: 'active' }), 'mod.test')).toBe(false)
+	})
+
+	it('with moderatedIdTag, only posts addressed there (or nowhere)', () => {
+		const held = (audience?: string) =>
+			action({
+				status: 'confirmation',
+				audience: audience ? { idTag: audience, name: '', type: 'community' } : undefined
+			})
+		expect(canDecidePost(held('club.test'), 'mod.test', 'club.test')).toBe(true)
+		expect(canDecidePost(held(), 'mod.test', 'club.test')).toBe(true)
+		expect(canDecidePost(held('other.test'), 'mod.test', 'club.test')).toBe(false)
+	})
+})
+
+describe('applyBufferedPush', () => {
+	const held = action({ id: 'h1', status: 'confirmation' })
+	const other = action({ id: 'o1', status: 'active' })
+	const buffer = [held, other]
+
+	it('ignores a push for an unbuffered post', () => {
+		expect(applyBufferedPush(buffer, action({ id: 'x' }))).toBeUndefined()
+	})
+	it('drops a rejected entry', () => {
+		expect(applyBufferedPush(buffer, action({ id: 'h1', status: 'rejected' }))).toEqual([other])
+	})
+	it('updates a held entry in place', () => {
+		const next = applyBufferedPush(buffer, action({ id: 'h1', status: 'active' }))
+		expect(next?.map((p) => p.status)).toEqual(['active', 'active'])
+	})
+	it('returns the same array when nothing changes', () => {
+		expect(applyBufferedPush(buffer, action({ id: 'h1', status: 'confirmation' }))).toBe(buffer)
 	})
 })
 

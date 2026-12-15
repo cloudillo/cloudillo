@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import {
+	type ApiClient,
 	decodeBadgeTokens,
 	FetchError,
 	getFileUrl,
@@ -78,6 +79,8 @@ import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 
 import { ComposePanel } from '../apps/feed/index.js'
 import { pendingQuoteAtom } from '../apps/feed/quote-intent.js'
+import { applyDecision } from '../apps/feed/feed-query.js'
+import { useDecideHeld } from '../apps/feed/useDecideHeld.js'
 import { ActionComp, type ActionEvt, type ActionStat, ComposeTrigger } from '../apps/feed.js'
 import { CommunityMap } from '../communities/CommunityMap.js'
 import {
@@ -86,6 +89,7 @@ import {
 	fromPerson,
 	partnerRequestsVersionAtom,
 	useApiContext,
+	useCanModerate,
 	useContextSwitch,
 	useCtx,
 	useCurrentContextIdTag,
@@ -121,6 +125,7 @@ import {
 	ProfileStatusBadge
 } from './identities.js'
 import { InviteMembersDialog } from './invite-members-dialog.js'
+import { loadWall, reloadOn401 } from './load-wall.js'
 import { ProfileHero } from './ProfileHero.js'
 import { countPartnerCommunities, PartnersTab } from './partner-communities.js'
 import { PeopleHeader } from './people-header.js'
@@ -1027,30 +1032,57 @@ interface ProfileTabProps {
 export function ProfileFeed({ profile }: ProfileTabProps) {
 	const { api } = useApi()
 	const [auth] = useAuth()
+	const { getTokenFor, getClientFor } = useApiContext()
 	const setPendingQuote = useSetAtom(pendingQuoteAtom)
 	const { switchTo } = useContextSwitch()
 	const contextIdTag = useCurrentContextIdTag()
 	const [feed, setFeed] = React.useState<ActionEvt[] | undefined>()
+	// The client the wall was listed through (the profile's node), for deciding held posts
+	const [wallApi, setWallApi] = React.useState<ApiClient | null>(null)
 	const [composeOpen, setComposeOpen] = React.useState(false)
 	const [composeMedia, setComposeMedia] = React.useState<
 		'image' | 'camera' | 'video' | undefined
 	>()
 	const ref = React.useRef<HTMLDivElement>(null)
 	const [width, setWidth] = React.useState(0)
+	// Bumped to reload the wall (and mint a fresh token) after a 401 on a decision
+	const [reloadKey, setReloadKey] = React.useState(0)
+
+	// A new profile resets (before `onLoadFeed`); an api/auth refresh refetches in place.
+	// Never pair a new profile with the previous node's client.
+	React.useEffect(
+		function onProfileChange() {
+			setFeed(undefined)
+			setWallApi(null)
+		},
+		[profile.idTag]
+	)
 
 	React.useEffect(
 		function onLoadFeed() {
 			if (!api) return
+			let cancelled = false
 			;(async function () {
-				const actions = await api.actions.list({
-					type: 'POST',
-					audienceIdTag: profile.idTag
-				})
-				console.log('Profile Feed res', actions)
+				// The wall lives on the profile's node: the viewer's own node only holds
+				// their own copies. Trust-gated token, anonymous (public posts) without one.
+				let remote: ApiClient | null = null
+				let token: string | undefined
+				if (profile.idTag !== auth?.idTag) {
+					token = (await getTokenFor(profile.idTag).catch(() => undefined))?.token
+					if (cancelled) return
+					remote = getClientFor(profile.idTag, { token, auth: 'preferred' })
+				}
+				// The own node's copies are the fallback (no remote client, or its list failed)
+				const { actions, decideApi } = await loadWall(remote, api, profile.idTag, !!token)
+				if (cancelled) return
+				setWallApi(decideApi)
 				setFeed(actions)
 			})()
+			return () => {
+				cancelled = true
+			}
 		},
-		[api]
+		[api, auth?.idTag, profile.idTag, getTokenFor, getClientFor, reloadKey]
 	)
 
 	React.useLayoutEffect(
@@ -1104,8 +1136,26 @@ export function ProfileFeed({ profile }: ProfileTabProps) {
 		})
 	}, [])
 
+	// Held posts on the wall: only its owner / a community moderator decides them, through
+	// the wall's own node (`wallApi`); that node's inbox store refreshes the row
+	const isOwnWall = profile.idTag === auth?.idTag
+	const canModerate = useCanModerate(profile.idTag)
+	const onDecided = React.useCallback(function onDecided(actionId: string, accept: boolean) {
+		setFeed((f) => f && applyDecision(f, actionId, accept))
+	}, [])
+	const decideHeld = useDecideHeld(wallApi, isOwnWall ? undefined : profile.idTag, onDecided)
+	// Stale wall token (401): reload with a fresh one, the user can retry
+	const onDecide = React.useMemo(
+		() =>
+			wallApi && canModerate
+				? (id: string, accept: boolean) =>
+						decideHeld(id, accept).catch(reloadOn401(() => setReloadKey((k) => k + 1)))
+				: undefined,
+		[wallApi, canModerate, decideHeld]
+	)
+
 	function onSubmit(action: ActionEvt) {
-		setFeed([action, ...(feed || [])])
+		setFeed((f) => [action, ...(f ?? [])])
 	}
 
 	return (
@@ -1146,6 +1196,8 @@ export function ProfileFeed({ profile }: ProfileTabProps) {
 								setPendingQuote({ original, target })
 								switchTo(contextIdTag ?? auth?.idTag ?? '')
 							}}
+							onDecide={onDecide}
+							moderatedIdTag={profile.idTag}
 						/>
 					))}
 				</VBox>

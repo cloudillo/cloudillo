@@ -9,9 +9,22 @@ has the same version number `X.Y.Z`. The format follows
 Every release has a **Security** section: security fixes and hardening in the web client.
 `release.sh` in cloudillo-rs refuses a tag whose version has no section here.
 
-## [Unreleased]
+## [0.8.23] - 2026-12-15
+
+### Security
+- Overrides for vulnerable transitive dependencies; `yjs`, `y-protocols` and `lib0` pinned to
+  exact versions.
+- Push notification clicks open same-origin paths only.
+- Documents open in the sandboxed `viewillo` viewer; Markdown import in notillo is safer.
+- Adapted to hashed share-link ref ids and to session revocation.
+- The test suite checks that the untrusted sandbox matches the server's CSP tokens.
 
 ### Added
+- Shell: moderate held posts from the feed, wall and inbox.
+- Shell: redesigned feed with sidebar, filters and starred posts; room overview tab.
+- Shell: unread and notification counts come from `/me/summary`.
+- Shell: device pairing, file versions (named, replace, download) and upload profiles; access
+  keys settings; Android native bridge with device settings and push.
 - `@cloudillo/core`: `tProfileKeys.settings.defaultRelation` (`'connect' | 'follow'`,
   unrecognised values decode as `'unknown'`).
 - `@cloudillo/core`: CRDT close-code constants (`CLOSE_UPDATE_REFUSED`, `CLOSE_UNAUTHORIZED`,

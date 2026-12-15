@@ -148,16 +148,16 @@ function CommentBlockMenuItem({
 	onCommentBlock: (blockId: string) => void
 }) {
 	const components = useComponentsContext()
-	const block = useExtensionState(SideMenuExtension, {
-		selector: (s) => s?.block
+	const blockId = useExtensionState(SideMenuExtension, {
+		selector: (s) => s?.blockId
 	})
 
-	if (!block || !components) return null
+	if (!blockId || !components) return null
 
 	return (
 		<components.Generic.Menu.Item
 			className="bn-menu-item"
-			onClick={() => onCommentBlock(block.id)}
+			onClick={() => onCommentBlock(blockId)}
 		>
 			{children}
 		</components.Generic.Menu.Item>
@@ -171,11 +171,11 @@ function NotilloAddBlockButton() {
 	const dict = useDictionary()
 	const editor = useBlockNoteEditor()
 	const suggestionMenu = useExtension(SuggestionMenu)
-	const block = useExtensionState(SideMenuExtension, {
-		selector: (s) => s?.block
+	const blockId = useExtensionState(SideMenuExtension, {
+		selector: (s) => s?.blockId
 	})
 
-	if (!block || !components) return null
+	if (!blockId || !components) return null
 
 	return (
 		<components.SideMenu.Button
@@ -183,6 +183,8 @@ function NotilloAddBlockButton() {
 			label={dict.side_menu.add_block_label}
 			icon={<IcAdd size={24} />}
 			onClick={() => {
+				const block = editor.getBlock(blockId)
+				if (!block) return
 				const isEmpty = Array.isArray(block.content) && block.content.length === 0
 				const target = isEmpty
 					? block
@@ -244,11 +246,11 @@ function NotilloDragHandleButton({ dragHandleMenu: BlockMenu = DragHandleMenu }:
 	const dict = useDictionary()
 	const portalElement = usePortalElement()
 	const sideMenu = useExtension(SideMenuExtension)
-	const block = useExtensionState(SideMenuExtension, {
-		selector: (s) => s?.block
+	const blockId = useExtensionState(SideMenuExtension, {
+		selector: (s) => s?.blockId
 	})
 
-	if (!block || !components) return null
+	if (!blockId || !components) return null
 
 	return (
 		<components.Generic.Menu.Root
@@ -264,7 +266,7 @@ function NotilloDragHandleButton({ dragHandleMenu: BlockMenu = DragHandleMenu }:
 					className="bn-button"
 					label={dict.side_menu.drag_handle_label}
 					draggable
-					onDragStart={(e) => sideMenu.blockDragStart(e, block)}
+					onDragStart={(e) => sideMenu.blockDragStart(e, blockId)}
 					onDragEnd={sideMenu.blockDragEnd}
 					icon={<IcDragHandle size={24} />}
 				/>

@@ -219,6 +219,10 @@ export const hu: Dictionary = {
 		add_block_button: 'Üres összecsukható blokk. Kattints egy blokk hozzáadásához.',
 		toggle_button: 'Kibontás vagy összecsukás'
 	},
+	block_nesting: {
+		indented: (level: number) => `Behúzva, ${level}. szint`,
+		outdented: (level: number) => `Behúzás csökkentve, ${level}. szint`
+	},
 	code_block: {
 		add_source_button_text: 'Forráskód hozzáadása',
 		ok_button_text: 'OK'
@@ -332,9 +336,6 @@ export const hu: Dictionary = {
 				audio: 'Hang törlése',
 				file: 'Fájl törlése'
 			}
-		},
-		file_preview_toggle: {
-			tooltip: 'Előnézet be- és kikapcsolása'
 		},
 		nest: {
 			tooltip: 'Blokk behúzása',

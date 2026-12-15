@@ -76,7 +76,7 @@
 		"jest": "^30.5.2",
 		"pdfjs-dist": "^6.5.438",
 		"pdfkit": "^0.21.0",
-		"rimraf": "^6.1.4",
+		"rimraf": "^6.1.5",
 		"ts-jest": "^29.4.15",
 		"tslib": "^2.9.1",
 		"typescript": "npm:@typescript/typescript6@^6.0.2"

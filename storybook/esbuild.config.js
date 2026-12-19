@@ -17,6 +17,8 @@ const config = createConfig({
 buildApp(esbuild, {
 	config,
 	projectDir: __dirname,
+	// Storybook's dist isn't served by cloudillo-rs, so it keeps plain files
+	brotliOnly: false,
 	onBuild: () =>
 		buildHTML(
 			join(__dirname, 'src/index.html'),

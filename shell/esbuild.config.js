@@ -7,9 +7,9 @@ import { fileURLToPath } from 'url'
 
 import {
 	buildHTML,
+	cleanCompressedPlugin,
 	compressAll,
 	createConfig,
-	deleteCompressedFiles,
 	emitCloudilloManifest,
 	isProd,
 	isWatch,
@@ -106,7 +106,8 @@ const appConfig = createConfig({
 	},
 	extra: {
 		// Mark font paths as external - they're served at runtime from /fonts/
-		external: ['/fonts/*']
+		external: ['/fonts/*'],
+		plugins: [cleanCompressedPlugin(join(__dirname, 'dist'))]
 	}
 })
 
@@ -128,7 +129,8 @@ const swConfig = {
 	},
 	logLevel: 'info',
 	treeShaking: true,
-	metafile: isProd
+	metafile: isProd,
+	plugins: [cleanCompressedPlugin(join(__dirname, 'dist'))]
 }
 
 async function build() {
@@ -181,10 +183,6 @@ async function build() {
 		})
 
 		if (isWatch) {
-			// Delete stale compressed files
-			const deleted = deleteCompressedFiles(distDir)
-			if (deleted > 0) console.log(`Deleted ${deleted} stale compressed files`)
-
 			// Watch mode: create contexts for both builds
 			const appContext = await esbuild.context(appConfig)
 			const swContext = await esbuild.context(swConfig)

@@ -3,10 +3,10 @@
 
 import {
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
-	statSync,
 	unlinkSync,
 	writeFileSync
 } from 'fs'
@@ -19,21 +19,23 @@ export const isWatch = process.argv.includes('--watch') || process.argv.includes
 export const shouldCompress = process.env.COMPRESS === 'true' && !isWatch
 
 // Compression settings
-const COMPRESSIBLE_EXTENSIONS = ['.js', '.css', '.html', '.json', '.svg', '.xml', '.ttf']
-// Fonts are large and every client fetching them speaks brotli; tower-http `ServeDir`
-// (cloudillo-rs static_files.rs) falls back to the plain .ttf
-const BROTLI_ONLY_EXTENSIONS = ['.ttf']
+const COMPRESSIBLE_EXTENSIONS = ['.js', '.css', '.html', '.json', '.svg', '.xml', '.ttf'] // `.ttf` yields `fonts/*.ttf.br`: keep it
 const MIN_SIZE = 1024
 
 function shouldCompressFile(filename) {
 	return COMPRESSIBLE_EXTENSIONS.includes(extname(filename))
 }
 
-function compressFile(filePath) {
+// Hashed `assets-*` dirs and `fonts/` ship `.br`-only; see compressFile
+function isBrotliOnlyDir(name) {
+	return name === 'fonts' || name.startsWith('assets-')
+}
+
+function compressFile(filePath, brotliOnly) {
 	const content = readFileSync(filePath)
 	if (content.length < MIN_SIZE) return
 
-	if (!BROTLI_ONLY_EXTENSIONS.includes(extname(filePath))) {
+	if (!brotliOnly) {
 		const gzipped = gzipSync(content, { level: 9 })
 		writeFileSync(`${filePath}.gz`, gzipped)
 	}
@@ -45,21 +47,29 @@ function compressFile(filePath) {
 		}
 	})
 	writeFileSync(`${filePath}.br`, brotlied)
+	// Plain file and `.gz` are dropped (files under MIN_SIZE stay plain): cloudillo-rs
+	// `serve_dist` decodes `.br` for clients without brotli
+	if (brotliOnly) unlinkSync(filePath)
 }
 
-function compressDirectory(dirPath) {
+function compressDirectory(dirPath, allowBrotliOnly, brotliOnly = false) {
 	if (!existsSync(dirPath)) return 0
 	const entries = readdirSync(dirPath)
 	let count = 0
 
 	for (const entry of entries) {
 		const fullPath = join(dirPath, entry)
-		const stat = statSync(fullPath)
+		// lstat: `shell/dist/apps/<app>` links to each app's dist, which its own build compresses
+		const stat = lstatSync(fullPath)
 
 		if (stat.isDirectory()) {
-			count += compressDirectory(fullPath)
+			count += compressDirectory(
+				fullPath,
+				allowBrotliOnly,
+				brotliOnly || (allowBrotliOnly && isBrotliOnlyDir(entry))
+			)
 		} else if (stat.isFile() && shouldCompressFile(entry)) {
-			compressFile(fullPath)
+			compressFile(fullPath, brotliOnly)
 			count++
 		}
 	}
@@ -67,13 +77,15 @@ function compressDirectory(dirPath) {
 	return count
 }
 
-export function compressAll(distDir) {
+// `brotliOnly: false` keeps plain files everywhere, for a dist not served by cloudillo-rs
+export function compressAll(distDir, { brotliOnly = true } = {}) {
 	console.log('Compressing files...')
-	const count = compressDirectory(distDir)
+	const count = compressDirectory(distDir, brotliOnly)
 	console.log(`Compressed ${count} files`)
 }
 
-// Delete stale compressed files (for watch mode)
+// Delete `.gz`/`.br` that would shadow a fresh plain sibling. A `.br` without one is
+// brotli-only (e.g. an older `assets-<ver>`): it is the only copy, so it stays.
 export function deleteCompressedFiles(dirPath) {
 	if (!existsSync(dirPath)) return 0
 	const entries = readdirSync(dirPath)
@@ -81,17 +93,34 @@ export function deleteCompressedFiles(dirPath) {
 
 	for (const entry of entries) {
 		const fullPath = join(dirPath, entry)
-		const stat = statSync(fullPath)
+		const stat = lstatSync(fullPath)
 
 		if (stat.isDirectory()) {
 			count += deleteCompressedFiles(fullPath)
-		} else if (stat.isFile() && (entry.endsWith('.gz') || entry.endsWith('.br'))) {
+		} else if (
+			stat.isFile() &&
+			(entry.endsWith('.gz') || entry.endsWith('.br')) &&
+			existsSync(fullPath.slice(0, -3))
+		) {
 			unlinkSync(fullPath)
 			count++
 		}
 	}
 
 	return count
+}
+
+// After every (re)build: drop `.gz`/`.br` that would shadow a freshly written plain file
+export function cleanCompressedPlugin(distDir) {
+	return {
+		name: 'clean-compressed',
+		setup(build) {
+			build.onEnd(() => {
+				const deleted = deleteCompressedFiles(distDir)
+				if (deleted > 0) console.log(`Deleted ${deleted} stale compressed files`)
+			})
+		}
+	}
 }
 
 // HTML processing
@@ -279,10 +308,12 @@ export async function buildAppEntry(esbuild, options) {
  * @param {Object} options.config - esbuild config from createConfig()
  * @param {string} options.projectDir - Project root directory (__dirname)
  * @param {Function} options.onBuild - Optional callback before build (e.g., for HTML processing)
+ * @param {boolean} options.brotliOnly - Passed to compressAll (default true)
  */
 export async function buildApp(esbuild, options) {
-	const { config, projectDir, onBuild } = options
+	const { config, projectDir, onBuild, brotliOnly = true } = options
 	const distDir = join(projectDir, 'dist')
+	config.plugins = [...(config.plugins ?? []), cleanCompressedPlugin(distDir)]
 
 	try {
 		// Run pre-build hook (typically HTML processing). Awaited: the manifest
@@ -290,10 +321,6 @@ export async function buildApp(esbuild, options) {
 		if (onBuild) await onBuild()
 
 		if (isWatch) {
-			// Delete stale compressed files in watch mode
-			const deleted = deleteCompressedFiles(distDir)
-			if (deleted > 0) console.log(`Deleted ${deleted} stale compressed files`)
-
 			const context = await esbuild.context(config)
 			await context.watch()
 			console.log('Watching for changes...')
@@ -311,7 +338,7 @@ export async function buildApp(esbuild, options) {
 			console.log('Build complete!')
 
 			if (shouldCompress) {
-				compressAll(distDir)
+				compressAll(distDir, { brotliOnly })
 			}
 		}
 	} catch (error) {

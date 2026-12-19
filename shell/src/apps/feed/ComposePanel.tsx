@@ -8,10 +8,12 @@ import {
 	Badge,
 	Button,
 	Divider,
+	friendlyError,
 	HatVia,
 	HBox,
 	IcCamera,
 	IcClose,
+	IcDelete,
 	IcDocument,
 	IcImage,
 	IconText,
@@ -57,6 +59,7 @@ import { canManageFile, visibilityRank } from '../files/utils.js'
 import { RoomPicker, useEnterableRooms } from '../shared/RoomPicker.js'
 import { AudienceSelector, type AudienceTarget } from './AudienceSelector.js'
 import type { DocPostIntent } from './doc-post-intent.js'
+import { deleteDraft } from './draft-actions.js'
 import { EmbeddedPostCard } from './EmbeddedPostCard.js'
 import { LiveDocCard } from './LiveDocCard.js'
 import {
@@ -67,6 +70,7 @@ import {
 	parseLiveDocContent
 } from './live-doc.js'
 import { SchedulePicker } from './SchedulePicker.js'
+import { createSaveQueue, type SaveFn } from './save-queue.js'
 import { isPostVisibility, postAudienceSummary, VisibilitySelector } from './VisibilitySelector.js'
 
 export interface ComposePanelProps {
@@ -91,6 +95,8 @@ export interface ComposePanelProps {
 	audiencePicker?: boolean
 	className?: string
 }
+
+type BusyKind = 'close' | 'submit' | 'delete'
 
 type SaveStatus = undefined | 'saving' | 'saved'
 
@@ -254,15 +260,29 @@ export function ComposePanel({
 		[auth?.idTag, auth?.name, auth?.profilePic]
 	)
 
-	// Explicit quote `target` wins; else the context wall from `idTag`
+	// The audience as the backend stores it: the own wall has none.
+	const toAudienceTag = (tag: string | undefined) =>
+		tag && tag !== auth?.idTag ? tag : undefined
+
+	// Explicit quote `target` wins; else the edited draft's own audience; else the context wall from `idTag`
 	// (community / profile page); else own wall. The AudienceSelector enriches a
 	// bare context idTag's name/pic from useCommunitiesList() and renders it as the
 	// active "current" row even when it isn't a known community.
 	const initialAudience = React.useMemo<AudienceTarget>(() => {
 		if (target) return target
+		if (draft) {
+			const { audience } = draft
+			if (!audience || audience.idTag === auth?.idTag) return ownWallTarget
+			return {
+				idTag: audience.idTag,
+				name: audience.name,
+				profilePic: audience.profilePic,
+				kind: 'community'
+			}
+		}
 		if (idTag && idTag !== auth?.idTag) return { idTag, kind: 'community' }
 		return ownWallTarget
-	}, [target, idTag, auth?.idTag, ownWallTarget])
+	}, [target, draft, idTag, auth?.idTag, ownWallTarget])
 
 	const [audienceTarget, setAudienceTarget] = React.useState<AudienceTarget>(initialAudience)
 	React.useEffect(() => {
@@ -321,9 +341,18 @@ export function ComposePanel({
 	})
 	const initialMediaTriggered = React.useRef(false)
 	const draftIdRef = React.useRef<string | undefined>(draft?.id)
-	const saveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+	// The audience tag the draft in `draftIdRef` is stored with; undefined = own wall
+	const draftAudienceRef = React.useRef<string | undefined>(undefined)
+	// The running `create` of a brand-new draft, with the session check of its post
+	const creatingRef = React.useRef<
+		{ isCurrent: () => boolean; created: Promise<ActionView> } | undefined
+	>(undefined)
 	const savedFadeRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-	const submittingRef = React.useRef(false)
+	const [queue] = React.useState(() => createSaveQueue())
+	// Close, Send and Delete exclude each other: all three work on `draftIdRef`. Holds the
+	// session check of the running one, so a hung request never locks the next post.
+	const busyRef = React.useRef<(() => boolean) | undefined>(undefined)
+	const [busy, setBusy] = React.useState<BusyKind | undefined>()
 
 	const imageUpload = useImageUpload()
 	const attachmentIdsKey = imageUpload.attachmentIds.join(',')
@@ -335,12 +364,14 @@ export function ComposePanel({
 
 	// Pre-fill from draft when editing
 	React.useEffect(() => {
-		// Clear pending auto-save to prevent stale content overwriting the new draft
-		if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+		// A new session: no stale save may overwrite the new draft
+		queue.reset()
+		setBusy(undefined)
 		saveStatusRef.current?.setStatus(undefined)
 
 		if (draft) {
 			draftIdRef.current = draft.id
+			draftAudienceRef.current = toAudienceTag(draft.audience?.idTag)
 			// An LDOC draft carries the doc reference in `content`; the editable
 			// text is its `.text` field, not the object.
 			const draftDoc = parseLiveDocContent(draft.content)
@@ -369,6 +400,7 @@ export function ComposePanel({
 			}
 		} else {
 			draftIdRef.current = undefined
+			draftAudienceRef.current = undefined
 			setAttachedDoc(undefined)
 			imageUpload.reset()
 		}
@@ -429,35 +461,66 @@ export function ComposePanel({
 		})()
 	}, [api, draft])
 
+	// An attached document alone is not authorship: "Share to feed" opens the composer with one
+	// already in place, and keeping that would hand the user a draft they never wrote.
+	const hasContent = content.trim().length > 0 || imageUpload.attachmentIds.length > 0
+
+	/**
+	 * The draft to update, or undefined if one has to be created. PATCH cannot change the
+	 * audience, so a draft stored with another one is deleted here to be created anew. Deleted
+	 * first: the other order could publish a scheduled post to both audiences.
+	 */
+	async function reusableDraftId(audienceTag: string | undefined, isCurrent: () => boolean) {
+		const id = draftIdRef.current
+		if (!api || !id || draftAudienceRef.current === audienceTag) return id
+		await deleteDraft(api, id)
+		if (isCurrent()) {
+			draftIdRef.current = undefined
+			draftAudienceRef.current = undefined
+		}
+		return undefined
+	}
+
 	// Auto-save with 1s debounce
 	React.useEffect(() => {
-		if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
 		if (savedFadeRef.current) clearTimeout(savedFadeRef.current)
 
+		if (!open) {
+			queue.reset()
+			setBusy(undefined)
+			return
+		}
 		// Quotes are not auto-saved as POST drafts — they publish a REPOST.
-		if (!api || !auth?.idTag || !open || isQuote) return
+		if (!api || !auth?.idTag || isQuote) {
+			queue.cancel()
+			return
+		}
 
-		// An attached document alone is not authorship: "Share to feed" opens the composer with one
-		// already in place, and auto-saving that would hand the user a draft they never wrote.
-		const hasContent = content.trim().length > 0 || imageUpload.attachmentIds.length > 0
-		if (!hasContent) return
+		// Emptying an opened draft is an edit like any other
+		if (!hasContent && !draft) {
+			queue.cancel()
+			return
+		}
 
-		saveTimeoutRef.current = setTimeout(async () => {
-			if (submittingRef.current) return
-
+		const save: SaveFn = async (isCurrent) => {
 			const subType = getSubType()
 			const postContent = buildPostContent()
-			const publishAt = scheduleDate?.toISOString()
+			// Created with a `publishAt`, a draft would publish itself: only Schedule sets it
+			const publishAt = isEditingScheduled ? scheduleDate?.toISOString() : undefined
 
 			saveStatusRef.current?.setStatus('saving')
 			try {
-				if (draftIdRef.current) {
-					await api.actions.update(draftIdRef.current, {
+				const audienceTag = toAudienceTag(audienceTarget.idTag)
+				const isNew = !draftIdRef.current
+				const draftId = await reusableDraftId(audienceTag, isCurrent)
+				if (draftId) {
+					await api.actions.update(draftId, {
 						content: postContent,
 						subType,
-						attachments: buildPostAttachments(),
+						// null clears them, a missing field would keep the old ones
+						attachments: buildPostAttachments() ?? null,
 						visibility,
-						publishAt: scheduleDate?.toISOString(),
+						publishAt,
 						channel: roomChannel ?? null
 					})
 				} else {
@@ -466,21 +529,28 @@ export function ComposePanel({
 						subType,
 						content: postContent,
 						attachments: buildPostAttachments(),
-						audienceTag:
-							audienceTarget.idTag && audienceTarget.idTag !== auth?.idTag
-								? audienceTarget.idTag
-								: undefined,
+						audienceTag,
 						visibility,
 						draft: true,
 						publishAt,
 						channel: roomChannel,
 						hat: hatFor(audienceTarget.idTag)
 					}
-					const res = await api.actions.create(action)
-					if (!submittingRef.current) {
-						draftIdRef.current = res.id
+					const creating = { isCurrent, created: api.actions.create(action) }
+					// A replacement is left out: Discard must not remove what was saved before
+					if (isNew) creatingRef.current = creating
+					try {
+						const res = await creating.created
+						// Recorded even mid-submit/close: those await this save and use the id
+						if (isCurrent()) {
+							draftIdRef.current = res.id
+							draftAudienceRef.current = audienceTag
+						}
+					} finally {
+						if (creatingRef.current === creating) creatingRef.current = undefined
 					}
 				}
+				if (!isCurrent()) return
 				saveStatusRef.current?.setStatus('saved')
 				if (savedFadeRef.current) clearTimeout(savedFadeRef.current)
 				savedFadeRef.current = setTimeout(
@@ -489,12 +559,13 @@ export function ComposePanel({
 				)
 			} catch (e) {
 				console.error('Auto-save failed', e)
-				saveStatusRef.current?.setStatus(undefined)
+				if (isCurrent()) saveStatusRef.current?.setStatus(undefined)
+				throw e
 			}
-		}, 1000)
+		}
+		queue.schedule(save)
 
 		return () => {
-			if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
 			if (savedFadeRef.current) clearTimeout(savedFadeRef.current)
 		}
 	}, [
@@ -512,16 +583,26 @@ export function ComposePanel({
 		open
 	])
 
-	// Cleanup fade timeout on unmount
 	React.useEffect(() => {
 		return () => {
+			// Navigating away keeps the last edit. A running Close/Send/Delete finishes on its own.
+			if (!busyRef.current?.()) void queue.flush()
 			if (savedFadeRef.current) clearTimeout(savedFadeRef.current)
 		}
 	}, [])
 
+	// The panel is inert while sending, which drops the focus: hand it back if it stays open
+	React.useEffect(() => {
+		if (busy !== 'submit') return
+		return () => editorRef.current?.focus()
+	}, [busy])
+
 	// Auto-focus text area on open, reset on close
 	React.useEffect(() => {
 		if (open) {
+			// A new composer must never start with a leftover id from a late-finishing save
+			draftIdRef.current = draft?.id
+			draftAudienceRef.current = toAudienceTag(draft?.audience?.idTag)
 			const timeout = setTimeout(() => {
 				editorRef.current?.focus()
 			}, 50)
@@ -531,6 +612,7 @@ export function ComposePanel({
 		// Reset stale draft ref when closing without submitting
 		if (!draft) {
 			draftIdRef.current = undefined
+			draftAudienceRef.current = undefined
 		}
 	}, [open, draft])
 
@@ -677,40 +759,128 @@ export function ComposePanel({
 		return imageUpload.attachmentIds.length ? imageUpload.attachmentIds : undefined
 	}
 
-	async function handleCancel() {
-		if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
-		submittingRef.current = true
-
-		// An attached document alone is not authorship: "Share to feed" opens the composer with one
-		// already in place, and prompting to keep that would hand the user a draft they never wrote.
-		const hasContent = content.trim().length > 0 || imageUpload.attachmentIds.length > 0
-
-		if (!draft && draftIdRef.current && hasContent) {
-			const keepDraft = await dialog.ask(t('Keep as draft?'), t('You have unsaved content.'))
-			if (keepDraft === undefined) {
-				submittingRef.current = false
-				return
+	/** Takes the Close/Send/Delete lock; undefined if one of them is already running. */
+	function takeLock(kind: BusyKind) {
+		if (busyRef.current?.()) return undefined
+		const isCurrent = queue.session()
+		busyRef.current = isCurrent
+		setBusy(kind)
+		return {
+			isCurrent,
+			release() {
+				// Not ours any more if a later session took it meanwhile
+				if (busyRef.current !== isCurrent) return
+				busyRef.current = undefined
+				setBusy(undefined)
 			}
-			if (!keepDraft) {
-				api?.actions.delete(draftIdRef.current).catch(() => {})
-			}
-		} else if (!draft && draftIdRef.current && !hasContent) {
-			api?.actions.delete(draftIdRef.current).catch(() => {})
 		}
+	}
 
+	// For handlers that await: what was typed meanwhile counts too
+	const hasContentRef = React.useRef(hasContent)
+	hasContentRef.current = hasContent
+	const scheduleDateRef = React.useRef(scheduleDate)
+	scheduleDateRef.current = scheduleDate
+
+	function closeForm() {
 		resetForm()
 		onClose()
-		submittingRef.current = false
+	}
+
+	/** Closing keeps the draft: it is autosaved, so the pending save is flushed first. */
+	async function handleClose() {
+		const lock = takeLock('close')
+		if (!lock) return
+		const { isCurrent } = lock
+		try {
+			if (isQuote) {
+				closeForm()
+				return
+			}
+			if (imageUpload.isUploading) {
+				const confirmed = await dialog.confirm(
+					t('Upload in progress'),
+					t('Closing now cancels the upload.'),
+					{ confirmLabel: t('Close') }
+				)
+				if (!confirmed || !isCurrent()) return
+				imageUpload.abortUpload()
+			}
+
+			const saved = await queue.flush()
+			if (!isCurrent()) return
+			if (!saved) {
+				const confirmed = await dialog.confirm(
+					t('Could not save draft'),
+					t('Your latest changes could not be saved. Close anyway and lose them?'),
+					{ color: 'error', confirmLabel: t('Discard') }
+				)
+				if (!confirmed || !isCurrent()) return
+				// A first save still on its way would leave a draft of the discarded post
+				const creating = creatingRef.current
+				if (api && !draft && !draftIdRef.current && creating?.isCurrent()) {
+					creating.created
+						.then((res) => deleteDraft(api, res.id))
+						.catch((e) => console.error('Failed to delete discarded draft', e))
+				}
+				closeForm()
+				return
+			}
+
+			if (!draft && draftIdRef.current && !hasContentRef.current) {
+				// An autosaved new post that was emptied again is not worth keeping
+				if (api) {
+					deleteDraft(api, draftIdRef.current).catch((e) => {
+						console.error('Failed to delete draft', e)
+						toast.error(friendlyError(t, e))
+					})
+				}
+			} else if (draftIdRef.current && hasContentRef.current && !isEditingScheduled) {
+				toast.success(
+					scheduleDateRef.current
+						? t('Draft saved. It is not scheduled yet.')
+						: t('Draft saved')
+				)
+			}
+			closeForm()
+		} finally {
+			lock.release()
+		}
+	}
+
+	async function handleDeleteDraft() {
+		const lock = takeLock('delete')
+		if (!lock) return
+		const { isCurrent } = lock
+		try {
+			const confirmed = await dialog.confirm(
+				isEditingScheduled ? t('Delete scheduled post') : t('Delete draft'),
+				isEditingScheduled
+					? t('Delete this scheduled post? This cannot be undone.')
+					: t('Delete this draft? This cannot be undone.'),
+				{ color: 'error', confirmLabel: t('Delete') }
+			)
+			if (!confirmed || !isCurrent()) return
+
+			const settled = await queue.hold()
+			if (!isCurrent()) return
+			if (!settled) throw new Error('The running autosave did not finish')
+			if (draftIdRef.current && api) await deleteDraft(api, draftIdRef.current)
+			if (isCurrent()) closeForm()
+		} catch (e) {
+			console.error('Failed to delete draft', e)
+			toast.error(friendlyError(t, e))
+			if (isCurrent()) queue.resume()
+		} finally {
+			lock.release()
+		}
 	}
 
 	async function doSubmit() {
 		if (!api || !auth?.idTag) return
 
 		// Unified audience for both branches: own wall → omit the tag.
-		const audienceTag =
-			audienceTarget.idTag && audienceTarget.idTag !== auth.idTag
-				? audienceTarget.idTag
-				: undefined
+		const audienceTag = toAudienceTag(audienceTarget.idTag)
 
 		// Quote mode: publish a REPOST referencing the quoted action. No draft
 		// flow, no attachments; commentary is optional.
@@ -724,17 +894,18 @@ export function ComposePanel({
 			// duplicate-guard key). Since audience idTag === issuer idTag there, the
 			// feed card suppresses the audience header (feed.tsx Post → communityAudience).
 			const repostAudienceTag = repostKey
-			if (ownRepostIds?.[repostKey]) {
-				await dialog.tell(
-					t('Already reposted'),
-					t('You have already reposted this to {{name}}.', {
-						name: audienceTarget.name || audienceTarget.idTag
-					})
-				)
-				return
-			}
-			submittingRef.current = true
+			const lock = takeLock('submit')
+			if (!lock) return
 			try {
+				if (ownRepostIds?.[repostKey]) {
+					await dialog.tell(
+						t('Already reposted'),
+						t('You have already reposted this to {{name}}.', {
+							name: audienceTarget.name || audienceTarget.idTag
+						})
+					)
+					return
+				}
 				const repost: NewAction = {
 					type: 'REPOST',
 					subject: quotedAction.id,
@@ -761,50 +932,58 @@ export function ComposePanel({
 						profilePic: audienceTarget.profilePic
 					}
 				})
-				resetForm()
-				onClose()
+				if (lock.isCurrent()) closeForm()
 			} catch (e) {
 				console.error('Failed to post quote', e)
 				toast.error(t('Failed to post'))
 			} finally {
-				submittingRef.current = false
+				lock.release()
 			}
 			return
 		}
 
-		const hasContent =
-			content.trim().length > 0 || imageUpload.attachmentIds.length > 0 || !!attachedDoc
-		if (!hasContent) return
+		const canSubmit = hasContent || !!attachedDoc
+		if (!canSubmit) return
 
 		// Block submit while an attachment upload is in flight, otherwise the
 		// post would be created with subType TEXT and no attachments.
 		if (imageUpload.isUploading) return
 
-		// Cancel any pending auto-save
-		if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
-		submittingRef.current = true
+		const lock = takeLock('submit')
+		if (!lock) return
+		const { isCurrent } = lock
 
 		const subType = getSubType()
 		const postContent = buildPostContent()
 		const publishAt = scheduleDate?.toISOString()
 
 		try {
-			if (draftIdRef.current) {
+			// Drop the pending auto-save but let a running `create` land, so its draft is
+			// published instead of orphaned next to a second post.
+			const settled = await queue.hold()
+			if (!isCurrent()) {
+				// `draftIdRef` names another post by now; this one stays a draft
+				toast.error(t('The composer was closed before your post was sent.'))
+				return
+			}
+			if (!settled) throw new Error('The running autosave did not finish')
+			const draftId = await reusableDraftId(audienceTag, isCurrent)
+			if (draftId) {
 				// Draft exists (either from editing or auto-saved) — update then publish
-				await api.actions.update(draftIdRef.current, {
+				await api.actions.update(draftId, {
 					content: postContent,
 					subType,
-					attachments: buildPostAttachments(),
+					attachments: buildPostAttachments() ?? null,
 					visibility,
 					publishAt,
 					channel: roomChannel ?? null
 				})
 				if (publishAt) {
-					await api.actions.publish(draftIdRef.current, { publishAt })
+					await api.actions.publish(draftId, { publishAt })
 				} else {
-					await api.actions.publish(draftIdRef.current)
+					await api.actions.publish(draftId)
 				}
-				const updated = await api.actions.get(draftIdRef.current)
+				const updated = await api.actions.get(draftId)
 				onSubmit?.(updated)
 			} else {
 				// No draft yet — create and publish immediately
@@ -821,6 +1000,11 @@ export function ComposePanel({
 				}
 				const res = await api.actions.create(action)
 				if (publishAt) {
+					// Exists as a scheduled post from here on: a retry must not create another
+					if (isCurrent()) {
+						draftIdRef.current = res.id
+						draftAudienceRef.current = audienceTag
+					}
 					await api.actions.publish(res.id, { publishAt })
 					const updated = await api.actions.get(res.id)
 					onSubmit?.(updated)
@@ -829,17 +1013,18 @@ export function ComposePanel({
 				}
 			}
 
-			resetForm()
-			onClose()
+			if (isCurrent()) closeForm()
 		} catch (e) {
 			console.error('Failed to publish post', e)
 			toast.error(t('Failed to publish post'))
+			if (isCurrent()) queue.resume()
 		} finally {
-			submittingRef.current = false
+			lock.release()
 		}
 	}
 
 	function resetForm() {
+		queue.reset()
 		setContent('')
 		setScheduleDate(undefined)
 		setShowSchedule(false)
@@ -847,6 +1032,7 @@ export function ComposePanel({
 		setChannel(defaultChannel)
 		saveStatusRef.current?.setStatus(undefined)
 		draftIdRef.current = undefined
+		draftAudienceRef.current = undefined
 		imageUpload.reset()
 	}
 
@@ -893,7 +1079,8 @@ export function ComposePanel({
 
 	return (
 		<>
-			<Panel className={className}>
+			{/* What was captured on Send stays exactly what is on screen */}
+			<Panel className={className} inert={busy === 'submit'}>
 				<VBox gap={2}>
 					<HBox gap={2} align="center">
 						{audiencePicker && (
@@ -913,7 +1100,28 @@ export function ComposePanel({
 							/>
 						)}
 						<Spacer />
-						<Button variant="link" onClick={handleCancel} aria-label={t('Cancel')}>
+						{!isQuote && (draft || hasContent) && (
+							<Button
+								variant="link"
+								onClick={handleDeleteDraft}
+								loading={busy === 'delete'}
+								disabled={!!busy}
+								aria-label={
+									isEditingScheduled
+										? t('Delete scheduled post')
+										: t('Delete draft')
+								}
+							>
+								<IcDelete />
+							</Button>
+						)}
+						<Button
+							variant="link"
+							onClick={handleClose}
+							loading={busy === 'close'}
+							disabled={!!busy}
+							aria-label={t('Close')}
+						>
 							<IcClose />
 						</Button>
 					</HBox>
@@ -960,7 +1168,8 @@ export function ComposePanel({
 											color="primary"
 											size="sm"
 											onClick={doSubmit}
-											disabled={imageUpload.isUploading}
+											loading={busy === 'submit'}
+											disabled={!!busy || imageUpload.isUploading}
 										>
 											<IcSchedule />
 											{isEditingScheduled
@@ -969,7 +1178,13 @@ export function ComposePanel({
 										</Button>
 									</Tooltip>
 								) : isQuote ? (
-									<Button color="primary" size="sm" onClick={doSubmit}>
+									<Button
+										color="primary"
+										size="sm"
+										onClick={doSubmit}
+										loading={busy === 'submit'}
+										disabled={!!busy}
+									>
 										<IcRepost />
 										{content.trim() ? t('Post quote') : t('Repost')}
 									</Button>
@@ -978,7 +1193,8 @@ export function ComposePanel({
 										variant="link"
 										color="primary"
 										onClick={doSubmit}
-										disabled={imageUpload.isUploading}
+										loading={busy === 'submit'}
+										disabled={!!busy || imageUpload.isUploading}
 										aria-label={
 											imageUpload.isUploading
 												? t('Wait for upload to finish')

@@ -29,6 +29,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IcDraft, IcSchedule, IcUnschedule } from '../../icons.js'
+import { deleteDraft } from './draft-actions.js'
 import { postText } from './feed-query.js'
 
 export interface DraftCardProps {
@@ -115,7 +116,7 @@ export function DraftCard({
 
 		setBusy(true)
 		try {
-			await api.actions.delete(draft.id)
+			await deleteDraft(api, draft.id)
 			onDeleted(draft.id)
 		} catch (e) {
 			console.error('Failed to delete draft', e)

@@ -120,6 +120,8 @@ export function useImageUpload(options?: UseImageUploadOptions): UseImageUploadR
 						signal: abortController.signal
 					}
 				)
+				// Aborted too late to stop the request: the file belongs to a closed post
+				if (abortControllerRef.current !== abortController) return
 				if (result?.contentId) {
 					const fileId = result.contentId
 					setAttachmentIds((ids) => [...ids, fileId])
@@ -206,6 +208,8 @@ export function useImageUpload(options?: UseImageUploadOptions): UseImageUploadR
 	}, [])
 
 	const reset = React.useCallback(() => {
+		abortControllerRef.current?.abort()
+		abortControllerRef.current = null
 		setAttachment(undefined)
 		setAttachmentIds([])
 		setAttachmentType(undefined)
@@ -219,6 +223,9 @@ export function useImageUpload(options?: UseImageUploadOptions): UseImageUploadR
 	const abortUpload = React.useCallback(() => {
 		abortControllerRef.current?.abort()
 		abortControllerRef.current = null
+		// `runUpload` skips its own cleanup once the ref is cleared
+		setIsUploading(false)
+		setUploadProgress(undefined)
 	}, [])
 
 	const clearUploadError = React.useCallback(() => {

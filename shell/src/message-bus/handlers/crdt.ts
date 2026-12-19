@@ -27,6 +27,7 @@ import { decryptBinary, encryptBinary } from '../../cache/crypto.js'
 import { readSwKeyCookie } from '../../pwa/cookie.js'
 import { hadEncryptedData } from '../../pwa/encrypted-data-flag.js'
 import type { ShellMessageBus } from '../shell-bus.js'
+import { idTagFromResId } from './resId.js'
 
 // ============================================
 // CONSTANTS
@@ -384,6 +385,35 @@ function deleteOldDatabases(): void {
 // MESSAGE HANDLERS
 // ============================================
 
+/**
+ * Whether the sender may use the cache of `docId`, which holds the document in clear text for any
+ * app that can name it: only its own document or, relayed, the one of the embed instance the relay
+ * stamped (`relayedFrom`). A relayed request without the stamp (an embed in an embed, or a forged
+ * one) is refused, so embeds nested that deep have no offline cache.
+ */
+function ownsDoc(
+	bus: ShellMessageBus,
+	source: MessageEventSource | null,
+	msg: { relayed?: boolean; relayedFrom?: string; payload: { docId: string } }
+): boolean {
+	const connection = bus.getAppTracker().validateSource(source, true)
+	if (!connection) return false
+	const { docId } = msg.payload
+	let owned = docId === connection.resId
+	if (msg.relayed) {
+		const via = msg.relayedFrom
+			? bus.getAppTracker().getEmbedToken(source as Window, msg.relayedFrom)
+			: undefined
+		// The node an embed lives on, derived as in `embed:open.req`
+		const owner = idTagFromResId(connection.resId) || connection.idTag || bus.getApi()?.idTag
+		owned = !!via && docId === `${owner}:${via.fileId}`
+	}
+	if (!owned) console.warn('[CRDT] Refused cache access to a foreign document:', docId)
+	return owned
+}
+
+const NOT_ALLOWED = 'Not allowed'
+
 export function initCrdtHandlers(bus: ShellMessageBus): void {
 	// Clean up old databases
 	deleteOldDatabases()
@@ -396,7 +426,7 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 		const { docId } = msg.payload
 
 		try {
-			if (!navigator.locks || !indexedDB) {
+			if (!ownsDoc(bus, source, msg) || !navigator.locks || !indexedDB) {
 				const clientId = randomClientId()
 				bus.sendResponse(appWindow, 'crdt:clientid.res', msg.id, true, { clientId })
 				return
@@ -418,6 +448,7 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 		if (!appWindow) return
 
 		try {
+			if (!ownsDoc(bus, source, msg)) throw new Error(NOT_ALLOWED)
 			const { docId, update, clientId, clock, offline } = msg.payload
 			if (!(update instanceof Uint8Array)) {
 				bus.sendResponse(
@@ -452,7 +483,8 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 		if (!appWindow) return
 
 		try {
-			const updates = await cacheRead(msg.payload.docId)
+			// Empty, not an error: a rejected read would keep the app from opening the document
+			const updates = ownsDoc(bus, source, msg) ? await cacheRead(msg.payload.docId) : []
 			bus.sendResponse(appWindow, 'crdt:cache.res', msg.id, true, updates)
 		} catch (err) {
 			bus.sendResponse(
@@ -472,6 +504,7 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 		if (!appWindow) return
 
 		try {
+			if (!ownsDoc(bus, source, msg)) throw new Error(NOT_ALLOWED)
 			const { docId, state, clearDirty } = msg.payload
 			if (!(state instanceof Uint8Array)) {
 				bus.sendResponse(

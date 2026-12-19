@@ -143,7 +143,9 @@ export function initLifecycleHandlers(bus: ShellMessageBus): void {
 			const conn = bus.getAppTracker().getApp(appWindow)
 			// Never to an embed: it holds the document's resId only so tokens mint correctly,
 			// and consuming the import here would take it from the editor that queued it.
-			if (conn?.resId && !conn.embed) {
+			// Nor to an app that cannot write: it refuses the import, and delivering consumes it.
+			// It stays parked, so reopening for writing ("Switch to editing") still gets it.
+			if (conn?.resId && !conn.embed && conn.access === 'write') {
 				deliverPendingImport(bus, appWindow, conn.resId)
 			}
 		}

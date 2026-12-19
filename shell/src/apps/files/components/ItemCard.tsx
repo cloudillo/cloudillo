@@ -52,12 +52,15 @@ import {
 	toAppAccess
 } from '../utils.js'
 import { LocationChip } from './LocationChip.js'
+import { OutdatedTag } from './OutdatedTag.js'
 
 interface ItemCardProps {
 	className?: string
 	selected?: boolean
 	file: File
 	isDirty?: boolean
+	/** In a format below the one its node writes */
+	outdated?: boolean
 	onClick?: (file: File, event: React.MouseEvent) => void
 	onDoubleClick?: (file: File) => void
 	onContextMenu?: (file: File, position: { x: number; y: number }) => void
@@ -102,6 +105,7 @@ export const ItemCard = React.memo(function ItemCard({
 	selected,
 	file,
 	isDirty,
+	outdated,
 	onClick,
 	onDoubleClick,
 	onContextMenu,
@@ -368,6 +372,7 @@ export const ItemCard = React.memo(function ItemCard({
 								label={t('Has unsynced local edits')}
 							/>
 						)}
+						{outdated && <OutdatedTag />}
 					</HBox>
 					{/* Columns come after the variable-width status icons, so they stay aligned */}
 					{cols >= 1 && (

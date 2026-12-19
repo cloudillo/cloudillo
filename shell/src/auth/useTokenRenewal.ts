@@ -12,6 +12,8 @@ import { APP_STORAGE_DB, deleteDatabase } from '../../shared/idb.js'
 import { clearCache, resetKeyErrorState } from '../cache/index.js'
 import { recoverHattedAuth } from '../context/hat-recovery.js'
 import { hattedConsent } from '../context/trust-gate.js'
+import { clearSchemaChoices } from '../doc-schema/choice.js'
+import { forgetHostSchemas } from '../doc-schema/host-schemas-store.js'
 import { getDirtyDocIds } from '../message-bus/handlers/crdt.js'
 import { closeAppStorage } from '../message-bus/handlers/storage.js'
 import {
@@ -104,6 +106,8 @@ export function useTokenRenewal() {
 		// Same as the explicit logout path: signing back in as the same idTag must
 		// re-apply theme/menu/favourites rather than hit boot's warm branch.
 		resetBootSettingsApplied()
+		clearSchemaChoices()
+		forgetHostSchemas()
 		await clearAuthToken().catch(() => {})
 		await clearCache().catch(() => {})
 		// The apps' sandboxed storage is user data too, and nothing else removes it

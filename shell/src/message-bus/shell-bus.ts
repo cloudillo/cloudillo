@@ -68,6 +68,10 @@ import { initStorageHandlers } from './handlers/storage.js'
  * the shell (`shellEmbedAppName` resolves it from the target's content type) rather than
  * claimed by the app.
  *
+ * `embed:migrate.res` is the one report a hidden migrate-mode iframe makes
+ * (`shell/src/doc-schema/migrate-runner.ts`). Nothing listens for it outside such a run, and the
+ * runner takes it only from a window it opened itself.
+ *
  * Deliberately absent, and why:
  * - `settings:set.req` / `storage:op.req` — the WRITES to that same store; an embed is a
  *   read-only inline preview.
@@ -93,6 +97,7 @@ const EMBED_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
 	'app:error.notify',
 	'embed:view.report',
 	'embed:view.exit',
+	'embed:migrate.res',
 	'settings:get.req',
 	'settings:list.req',
 	'crdt:clientid.req',

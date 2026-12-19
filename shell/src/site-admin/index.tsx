@@ -9,6 +9,7 @@ import { Navigate, Outlet, Route, useLocation, useMatch } from 'react-router-dom
 import { useCtx } from '../context/index.js'
 import {
 	IcDatabase,
+	IcFiles,
 	IcHistory,
 	IcIdp,
 	IcInvitation,
@@ -23,6 +24,7 @@ import {
 import { HOME_BASE, rebase, sectionMatch, siteAdminPath } from '../routes.js'
 import { AuditLog, AuditSettings } from './audit.js'
 import { Backup } from './backup.js'
+import { DocSchemas } from './doc-schemas.js'
 import { EmailSettings } from './email.js'
 import { SuggestedProvidersSettings } from './idps.js'
 import { Invitations } from './invitations.js'
@@ -106,6 +108,11 @@ export function SiteAdmin({ title, children }: { title: string; children?: React
 							icon={<IcDatabase />}
 							label={t('Backup')}
 						/>
+						<Nav.Item
+							href={siteAdminPath('doc-schemas')}
+							icon={<IcFiles />}
+							label={t('Document formats')}
+						/>
 					</Nav.Section>
 				</Nav>
 			</Fcd.Filter>
@@ -148,6 +155,8 @@ function siteAdminTitle(
 			return t('Audit log')
 		case 'backup':
 			return t('Backup')
+		case 'doc-schemas':
+			return t('Document formats')
 		default:
 			return t('Administration')
 	}
@@ -202,6 +211,7 @@ export function siteAdminRoutes() {
 			<Route path="audit-settings" element={<AuditSettings />} />
 			<Route path="audit" element={<AuditLog />} />
 			<Route path="backup" element={<Backup />} />
+			<Route path="doc-schemas" element={<DocSchemas />} />
 		</Route>
 	)
 }

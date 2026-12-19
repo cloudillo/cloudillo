@@ -13,6 +13,7 @@
 
 import type { SensorCompassSub } from '@cloudillo/core'
 
+import { isUntrustedHostBundle } from '../../app-trust.js'
 import type { ShellMessageBus } from '../shell-bus.js'
 
 /** Extended DeviceOrientationEvent with Safari/iOS webkitCompassHeading */
@@ -214,6 +215,21 @@ export function initSensorHandlers(bus: ShellMessageBus): void {
 		}
 
 		if (msg.payload.enabled) {
+			// Another node's bundle gets no sensors until the user trusts it, as in the frame's
+			// `allow` list (apps/index.tsx)
+			const appName = bus.getAppTracker().validateSource(source, true)?.appName
+			if (isUntrustedHostBundle(appName)) {
+				bus.sendResponse(
+					appWindow,
+					'sensor:compass.sub.res',
+					msg.id,
+					false,
+					undefined,
+					'Not allowed'
+				)
+				return
+			}
+
 			// Request iOS permission before starting orientation listener
 			const granted = await requestOrientationPermission()
 			if (!granted) {

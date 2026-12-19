@@ -147,7 +147,7 @@ export const EMBED_LOADING_TIMEOUT_MS = 15000
  * entry's `resId`, so a key another iframe could predict is a token for a document it was
  * never opened on.
  */
-function embedRegistrationKey(): string {
+export function embedRegistrationKey(): string {
 	return `_embed:shell-${crypto.randomUUID()}`
 }
 

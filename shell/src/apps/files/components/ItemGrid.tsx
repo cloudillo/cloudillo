@@ -5,6 +5,7 @@ import { getFileUrl } from '@cloudillo/core'
 import {
 	Button,
 	FileTile,
+	HBox,
 	IcInfo,
 	IcNoAccess,
 	Icon,
@@ -43,12 +44,15 @@ import {
 	toAppAccess
 } from '../utils.js'
 import { LocationChip } from './LocationChip.js'
+import { OutdatedTag } from './OutdatedTag.js'
 
 interface ItemGridProps {
 	className?: string
 	selected?: boolean
 	file: File
 	isDirty?: boolean
+	/** In a format below the one its node writes */
+	outdated?: boolean
 	onClick?: (file: File, event: React.MouseEvent) => void
 	onDoubleClick?: (file: File) => void
 	onContextMenu?: (file: File, position: { x: number; y: number }) => void
@@ -65,6 +69,7 @@ export const ItemGrid = React.memo(function ItemGrid({
 	selected,
 	file,
 	isDirty,
+	outdated,
 	onClick,
 	onDoubleClick,
 	onContextMenu,
@@ -135,6 +140,11 @@ export const ItemGrid = React.memo(function ItemGrid({
 			<Text size="sm" truncate>
 				{file.size != null ? `${formatBytes(file.size)} · ${timeLabel}` : timeLabel}
 			</Text>
+			{outdated && (
+				<HBox>
+					<OutdatedTag />
+				</HBox>
+			)}
 			{/* Parent folder context — shown only in hierarchy-agnostic views
 			    or during cross-folder search. */}
 			{showParentChip && <LocationChip file={file} roomOnly={isInTrash || isManagedView} />}

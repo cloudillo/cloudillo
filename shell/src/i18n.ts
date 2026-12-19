@@ -25,7 +25,13 @@ const resources = {
 			'Joined · {{count}} members_one': 'Joined · {{count}} member',
 			'Joined · {{count}} members_other': 'Joined · {{count}} members',
 			'{{count}} members_one': '{{count}} member',
-			'{{count}} members_other': '{{count}} members'
+			'{{count}} members_other': '{{count}} members',
+			'{{count}} documents use an old format_one': '{{count}} document uses an old format',
+			'{{count}} documents use an old format_other': '{{count}} documents use an old format',
+			'More than {{count}} documents use an old format_one':
+				'More than {{count}} document uses an old format',
+			'More than {{count}} documents use an old format_other':
+				'More than {{count}} documents use an old format'
 		}
 	},
 	hu: {

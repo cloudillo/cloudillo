@@ -21,14 +21,23 @@ import {
 	EMBED_ERR_DEPTH,
 	EMBED_ERR_TRUST,
 	type EmbedCloseNotify,
-	type EmbedOpenReq
+	type EmbedOpenReq,
+	type EmbedReadOnlyReason
 } from '@cloudillo/core'
 
 import { shellEmbedAppName } from '../../app-name.js'
-import { appAccess, appRequiresTrusted, appTrust, isFlaggedUntrusted } from '../../app-trust.js'
+import {
+	appAccess,
+	appRequiresTrusted,
+	appTrust,
+	bundleIdentity,
+	isFlaggedUntrusted
+} from '../../app-trust.js'
 // The leaf modules, not manifest-registry.ts: that one pulls in the icon registry and React
 import { bundledManifests } from '../../bundled-manifests.js'
 import { disabledApps } from '../../disabled-apps.js'
+import { getSchemaChoice, schemaChoicesLoaded } from '../../doc-schema/choice.js'
+import { fetchHostDiff, hasDocSchema, usableChoice } from '../../doc-schema/index.js'
 import { shellManifests } from '../../shell-manifests.js'
 import { getAccessSuffix } from '../app-tracker.js'
 import type { ShellMessageBus } from '../shell-bus.js'
@@ -44,14 +53,16 @@ function canRender(contentType: string): boolean {
 }
 
 /**
- * Whether `appName` is one of ours. A relayed nested render arrives from the host app's
- * window, so it is the host's attested name that is checked here. A flagged-untrusted app
- * (viewillo) renders hostile content, so it is not ours for this purpose.
+ * Whether `appName` is one of ours, or another node's version the user trusts. A relayed nested
+ * render arrives from the host app's window, so it is the host's attested name that is checked
+ * here. A flagged-untrusted app (viewillo) renders hostile content, so it is not ours for this
+ * purpose.
  */
 function isOwnApp(appName: string | undefined): boolean {
 	return (
-		[...shellManifests, ...bundledManifests].some((m) => m.id === appName) &&
-		!isFlaggedUntrusted(appName)
+		appTrust(appName) === 'trusted' ||
+		([...shellManifests, ...bundledManifests].some((m) => m.id === appName) &&
+			!isFlaggedUntrusted(appName))
 	)
 }
 
@@ -144,8 +155,9 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 			bus.sendResponse(appWindow, 'embed:open.res', msg.id, false, undefined, 'Not allowed')
 			return
 		}
-		// The picker is the shell's own (shell-embed.ts); an app may not open one
-		if (mode === 'pick-view') {
+		// The picker and the mass upgrade are the shell's own (shell-embed.ts,
+		// doc-schema/migrate-runner.ts); an app may not open one
+		if (mode === 'pick-view' || mode === 'migrate') {
 			bus.sendResponse(appWindow, 'embed:open.res', msg.id, false, undefined, 'Not allowed')
 			return
 		}
@@ -190,7 +202,7 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 
 		const appName = shellEmbedAppName(targetContentType)
 		// A flagged-untrusted target (viewillo) only ever gets read, as at top level
-		const grantedAccess = appAccess(appName, requestedAccess)
+		let grantedAccess = appAccess(appName, requestedAccess)
 		// Trust level alone decides same-origin, as for a shell-rendered embed (`shell-embed.ts`):
 		// a trusted app runs on its real origin, an untrusted one stays sandboxed.
 		const trusted = appTrust(appName) === 'trusted'
@@ -204,8 +216,6 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 			bus.sendResponse(appWindow, 'embed:open.res', msg.id, false, undefined, EMBED_ERR_TRUST)
 			return
 		}
-		// What the frame really gets: under an untrusted host it is opaque whatever its own trust.
-		const framed = trusted && hostTrusted
 
 		try {
 			const api = bus.getApi()
@@ -232,6 +242,37 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 			// against the active (community) node, not the viewer's home node.
 			const contextIdTag = idTagFromResId(connection.resId) || connection.idTag || api.idTag
 
+			// At boot an embed can ask before the user's choices are loaded. A guest has none and
+			// would wait forever.
+			if (
+				mode !== 'render' &&
+				contextIdTag !== api.idTag &&
+				hasDocSchema(appName) &&
+				bus.getAuthState()?.idTag
+			) {
+				await schemaChoicesLoaded()
+			}
+
+			// A host on another document format version must never get ours written into it:
+			// the user's choice for that host applies, else the embed opens read-only, as it
+			// does while the host's version is not known. Only looked up when it can matter, so a
+			// plain read embed does not wait on the host.
+			const choice = usableChoice(appName, contextIdTag, getSchemaChoice(contextIdTag))
+			const diff =
+				mode !== 'render' && (grantedAccess !== 'read' || choice === 'host')
+					? await fetchHostDiff(appName, contextIdTag, api.idTag)
+					: undefined
+			const hostBundle = !!diff && diff !== 'unknown' && choice === 'host'
+			const bundle = bundleIdentity(appName, hostBundle ? contextIdTag : undefined)
+			// Under an untrusted host the frame is opaque whatever its own trust
+			const framed = hostTrusted && bundle.trusted
+			let readOnlyReason: EmbedReadOnlyReason | undefined
+			// Before `scope` is built, so the token itself is read-only
+			if (diff && !hostBundle && grantedAccess !== 'read') {
+				grantedAccess = 'read'
+				readOnlyReason = diff === 'unknown' ? 'host-unknown' : 'host-version'
+			}
+
 			// Through the via instance for a nested embed, else through the host's own document.
 			// Re-run by `handlers/auth.ts` when a late reload finds the token stale.
 			const viaKey = via ? msg.relayedFrom : undefined
@@ -249,7 +290,7 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 				token: minted.token,
 				access: minted.access,
 				ancestors: nextAncestorChain,
-				appName,
+				appName: bundle.appName,
 				via: viaKey,
 				remint
 			})
@@ -257,9 +298,10 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 			const idTag = contextIdTag
 
 			// A direct app URL, not a shell route. The bundle is a static asset of the
-			// node serving the shell, so the home api's idTag — NOT `contextIdTag`,
-			// which names the community/owner node the *document* lives on.
-			const embedUrl = appBundleUrl(api.idTag, appName)
+			// node serving the shell, so the home api's idTag — NOT `contextIdTag`, which
+			// names the community/owner node the *document* lives on. The one exception is
+			// `hostBundle` above: the user chose that node's own version.
+			const embedUrl = appBundleUrl(hostBundle ? contextIdTag : api.idTag, appName)
 
 			// Set pending registration so the embedded app can init
 			// Key includes _embed: prefix to match the resId the app reads from hash
@@ -273,7 +315,7 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 				// embedding app unchecked, with unrecognised content types falling back to
 				// the viewer. The same value `embedUrl` picks the bundle by, so handlers
 				// reading `connection.appName` get an attested name.
-				appName,
+				appName: bundle.appName,
 				displayName: connection?.displayName,
 				navState,
 				params,
@@ -287,7 +329,8 @@ export function initEmbedHandlers(bus: ShellMessageBus): void {
 				embedUrl,
 				nonce,
 				resId: `${idTag}:${tgtFileId}`,
-				trusted: framed
+				trusted: framed,
+				readOnlyReason
 			})
 		} catch (err) {
 			console.error('[Embed] Failed to process embed request:', err)

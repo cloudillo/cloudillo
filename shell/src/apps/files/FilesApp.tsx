@@ -39,8 +39,10 @@ import {
 	useCtx,
 	useCurrentContextIdTag
 } from '../../context/index.js'
+import { fetchHostDocSchemas, isOutdated } from '../../doc-schema/index.js'
 import { IcCloud } from '../../icons.js'
 import { usePorch } from '../../lib/porch.js'
+import { useLoaded } from '../../lib/use-loaded.js'
 import { getDirtyDocIds } from '../../message-bus/handlers/crdt.js'
 import { appPath, type QueryInit } from '../../routes.js'
 import { isPermissionError, useAppConfig } from '../../utils.js'
@@ -69,6 +71,7 @@ import {
 	UploadProgress,
 	useListColumns
 } from './components/index.js'
+import { OutdatedNotice } from './components/OutdatedNotice.js'
 import { useCurrentFolder } from './hooks/useCurrentFolder.js'
 import {
 	convertFileView,
@@ -124,6 +127,15 @@ export function FilesApp() {
 		goUp,
 		enterFolder
 	} = useFileNavigation()
+	// The node whose documents are on screen
+	const outdatedHost = (isRemoteBrowsing ? remoteOwner : contextIdTag) ?? undefined
+	const hostSchemas =
+		useLoaded(
+			outdatedHost ? () => fetchHostDocSchemas(outdatedHost) : null,
+			'document schemas',
+			outdatedHost ?? '',
+			[]
+		) ?? undefined
 	const ctxRoles = useContextRolesFor(contextIdTag)
 	// The whole porch: restore tells a deleted room (absent) from one merely left
 	const { rooms: porch } = usePorch(isRemoteBrowsing ? undefined : contextIdTag, ctxRoles)
@@ -161,10 +173,14 @@ export function FilesApp() {
 	// Filter state lives in the URL
 	const { filters, effectiveScope, activeCount, setFilter, setScope, clearAll, toListQuery } =
 		useFilesFilters()
-	const searchActive = activeCount > 0
+	// "Show" on the old-format notice. Tied to the place it was pressed in, so any navigation or
+	// filter change ends it.
+	const [outdatedAt, setOutdatedAt] = React.useState<string>()
+	const showOutdated = viewMode === 'browse' && outdatedAt === location.pathname + location.search
+	const searchActive = activeCount > 0 || showOutdated
 	// Parent-folder chip only adds info when rows can escape the current folder: Trash/Managed,
 	// or a room/all-scope listing. In folder scope every row shares the crumb's parent.
-	const showParentChip = viewMode !== 'browse' || effectiveScope !== 'folder'
+	const showParentChip = viewMode !== 'browse' || effectiveScope !== 'folder' || showOutdated
 
 	// File list (with all filters)
 	const listQuery = toListQuery({
@@ -172,7 +188,9 @@ export function FilesApp() {
 		parentId: currentFolderId,
 		channel: isRemoteBrowsing ? undefined : (roomChannel ?? ''),
 		shareRoot,
-		ownerIdTag: contextIdTag
+		ownerIdTag: contextIdTag,
+		// The notice counts the whole node, so its list is not limited to the current place either
+		outdated: showOutdated
 	})
 	const fileListData = useFileList({
 		query: listQuery,
@@ -312,7 +330,7 @@ export function FilesApp() {
 		files: files,
 		// Place and filters (all in the URL): `pruneOnFilesChange` bails on an empty list, so
 		// filtering down to zero results would otherwise preserve the old selection invisibly.
-		resetKey: location.search
+		resetKey: `${location.search}|${showOutdated}`
 	})
 
 	// Back from a doc opened here: reselect it and bring it into view.
@@ -1198,6 +1216,24 @@ export function FilesApp() {
 										{t('Showing cached data — you appear to be offline')}
 									</Alert>
 								)}
+								{auth && viewMode === 'browse' && outdatedHost && (
+									<OutdatedNotice
+										key={outdatedHost}
+										api={isRemoteBrowsing ? remoteApi : api}
+										host={outdatedHost}
+										hostSchemas={hostSchemas}
+										roles={(isRemoteBrowsing ? remoteRoles : ctxRoles) ?? []}
+										showing={showOutdated}
+										onShow={(show) =>
+											setOutdatedAt(
+												show
+													? location.pathname + location.search
+													: undefined
+											)
+										}
+										onUpgraded={fileListData.refresh}
+									/>
+								)}
 							</VBox>
 						}
 						toolbar={
@@ -1254,12 +1290,21 @@ export function FilesApp() {
 								title={t('No files match these filters')}
 								actions={
 									<>
-										<Button onClick={clearAll}>{t('Clear filters')}</Button>
-										{viewMode === 'browse' && effectiveScope === 'folder' && (
-											<Button onClick={() => setScope('room')}>
-												{t('Search {{place}}', { place: scopeRoot })}
-											</Button>
-										)}
+										<Button
+											onClick={() => {
+												setOutdatedAt(undefined)
+												clearAll()
+											}}
+										>
+											{t('Clear filters')}
+										</Button>
+										{viewMode === 'browse' &&
+											effectiveScope === 'folder' &&
+											!showOutdated && (
+												<Button onClick={() => setScope('room')}>
+													{t('Search {{place}}', { place: scopeRoot })}
+												</Button>
+											)}
 									</>
 								}
 							/>
@@ -1296,6 +1341,7 @@ export function FilesApp() {
 											isDirty={dirtyDocIds.has(
 												`${contextIdTag}:${file.contentId}`
 											)}
+											outdated={isOutdated(file, hostSchemas)}
 											onClick={onClickFile}
 											onDoubleClick={onDoubleClickFile}
 											onContextMenu={onContextMenuFile}
@@ -1325,6 +1371,7 @@ export function FilesApp() {
 												isDirty={dirtyDocIds.has(
 													`${contextIdTag}:${file.contentId}`
 												)}
+												outdated={isOutdated(file, hostSchemas)}
 												onClick={onClickFile}
 												onDoubleClick={onDoubleClickFile}
 												onContextMenu={onContextMenuFile}

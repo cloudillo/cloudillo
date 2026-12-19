@@ -54,6 +54,7 @@ async function bootWithProbe(probe: () => Promise<unknown>) {
 			}
 		}),
 		setApiToken: () => {},
+		delay: async () => {},
 		isContextKey: (key: unknown) => typeof key === 'string',
 		FetchError: class FetchError extends Error {}
 	}))

@@ -18,6 +18,7 @@ import type {
 	OverlayItem
 } from '@cloudillo/core'
 
+import { isUntrustedHostBundle } from '../../app-trust.js'
 import type { ShellMessageBus } from '../shell-bus.js'
 
 /**
@@ -136,6 +137,18 @@ export function initCameraHandlers(bus: ShellMessageBus): void {
 			return
 		}
 
+		if (isUntrustedHostBundle(connection.appName)) {
+			bus.sendResponse(
+				appWindow,
+				'camera:capture.ack',
+				msg.id,
+				false,
+				undefined,
+				'Not allowed'
+			)
+			return
+		}
+
 		if (!openCameraCaptureCallback) {
 			console.error('[Camera] No camera capture callback registered')
 			bus.sendResponse(
@@ -191,8 +204,8 @@ export function initCameraHandlers(bus: ShellMessageBus): void {
 
 		const sessionId = msg.payload.sessionId
 		const owner = sessionOwners.get(sessionId)
-		if (owner && owner !== appWindow) {
-			console.warn('[Camera] Preview start rejected: session belongs to another app')
+		if (owner !== appWindow) {
+			console.warn("[Camera] Preview start rejected: not this app's session")
 			return
 		}
 
@@ -209,8 +222,8 @@ export function initCameraHandlers(bus: ShellMessageBus): void {
 
 		const sessionId = msg.payload.sessionId
 		const owner = sessionOwners.get(sessionId)
-		if (owner && owner !== (source as Window)) {
-			console.warn('[Camera] Preview stop rejected: session belongs to another app')
+		if (owner !== (source as Window)) {
+			console.warn("[Camera] Preview stop rejected: not this app's session")
 			return
 		}
 
@@ -223,8 +236,8 @@ export function initCameraHandlers(bus: ShellMessageBus): void {
 
 		const sessionId = msg.payload.sessionId
 		const owner = sessionOwners.get(sessionId)
-		if (owner && owner !== (source as Window)) {
-			console.warn('[Camera] Overlay update rejected: session belongs to another app')
+		if (owner !== (source as Window)) {
+			console.warn("[Camera] Overlay update rejected: not this app's session")
 			return
 		}
 

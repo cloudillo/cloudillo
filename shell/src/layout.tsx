@@ -76,6 +76,7 @@ import {
 import { PersonActionsProvider } from './context/person-actions.js'
 import { UnknownContextBanner } from './context/unknown-context-banner.js'
 import { CommunityVerifyIdpBanner } from './context/verify-idp-banner.js'
+import { clearSchemaChoices } from './doc-schema/choice.js'
 import { idpRoutes } from './idp/index.js'
 import { CommunitySheet } from './layout/CommunitySheet.js'
 import { ContextBar } from './layout/ContextBar.js'
@@ -328,6 +329,7 @@ function Header({ inert }: { inert?: boolean }) {
 		await wipeLocalData()
 		clearFeedSnapshot()
 		docOrigins.clear()
+		clearSchemaChoices()
 		navigate('/login')
 		if (everywhere && !serverOk) {
 			toastWarning(t('Could not sign out your other devices. Sign in and try again.'))

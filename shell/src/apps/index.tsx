@@ -9,21 +9,31 @@ import {
 	resolveAppUrl
 } from '@cloudillo/core'
 import { jwtRemainingSeconds } from '@cloudillo/core/jwt'
-import { EmptyState, useApi, useAuth, useDialog, useToast } from '@cloudillo/react'
+import { Button, EmptyState, useApi, useAuth, useDialog, useToast } from '@cloudillo/react'
 import { useAtomValue, useSetAtom } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { version } from '../../package.json'
+import { bundleIdentity } from '../app-trust.js'
 import { fileViewUpdateAtom, useCtx, useGuestDocument } from '../context/index.js'
+import {
+	isHostAppTrusted,
+	type SchemaChoice,
+	saveHostAppTrust,
+	saveSchemaChoice,
+	schemaChoicesAtom
+} from '../doc-schema/choice.js'
+import { HostVersionDialog } from '../doc-schema/HostVersionDialog.js'
+import { HostWaitNotice } from '../doc-schema/HostWaitNotice.js'
+import { needsHostTrust, useHostVersion } from '../doc-schema/index.js'
 import {
 	appAccess,
 	appAllowsPresentation,
 	appProvidedToken,
 	appRefId,
 	appRequiresTrusted,
-	appTrust,
 	disabledApps
 } from '../manifest-registry.js'
 import { releaseClientIdsForWindow } from '../message-bus/handlers/crdt.js'
@@ -49,6 +59,9 @@ interface MicrofrontendContainerProps {
 	resId?: string
 	/** Root-relative bundle path; `resolveAppUrl` makes it absolute on the API domain. */
 	appUrl: string
+	/** Load the bundle from this node instead of ours. Another node's code: untrusted unless the
+	 *  user trusts this app from there. */
+	bundleIdTag?: string
 	access?: 'read' | 'comment' | 'write'
 	token?: string // Optional pre-fetched token (for guest access via share links)
 	/** The provided `token` is known to be read-scoped */
@@ -64,6 +77,7 @@ export function MicrofrontendContainer({
 	app,
 	resId,
 	appUrl,
+	bundleIdTag,
 	access: requestedAccess,
 	token: callerToken,
 	tokenReadOnly,
@@ -108,12 +122,18 @@ export function MicrofrontendContainer({
 	const fileId = host ? fileIdFromResId(resId) : resId
 	// Extract context from resId (format: "contextIdTag:resource-path")
 	const contextIdTag = host || auth?.idTag || api?.idTag
-	const trustLevel = appTrust(app)
+	// `trusted` drives the sandbox, the postMessage target origin and `refused`. Pinned for the
+	// mount, as the sandbox of an open frame must not change.
+	const { appName: registeredName, trusted } = React.useMemo(
+		() => bundleIdentity(app, bundleIdTag),
+		[app, bundleIdTag]
+	)
+	const trustLevel = trusted ? 'trusted' : 'untrusted'
 	// A `requiresTrusted` app launched below 'trusted' never boots: AppFrame shows a refusal
 	// card and the init effect below does nothing (no token, no iframe, no timeout).
 	const requiresTrusted = appRequiresTrusted(app)
 	const allowPresentation = appAllowsPresentation(app)
-	const refused = requiresTrusted && trustLevel !== 'trusted'
+	const refused = requiresTrusted && !trusted
 	// Neither launches: no token request, no iframe, no timeout
 	const blocked = refused || signInNeeded
 	const timeoutRef = React.useRef<number | undefined>(undefined)
@@ -258,10 +278,9 @@ export function MicrofrontendContainer({
 
 				const shellBus = getShellBus()
 				// Trusted frames share the bundle's real origin; `sendToApp` targets it
-				const origin =
-					trustLevel === 'trusted'
-						? new URL(resolveAppUrl(currentApi.idTag, appUrl)).origin
-						: undefined
+				const origin = trusted
+					? new URL(resolveAppUrl(bundleIdTag || currentApi.idTag, appUrl)).origin
+					: undefined
 
 				// Set pending registration BEFORE loading iframe
 				// This ensures token/refId is available when auth:init.req arrives
@@ -274,7 +293,7 @@ export function MicrofrontendContainer({
 						// The shell chose which app to launch, so this name is attested:
 						// the share, document, media and camera handlers read
 						// `connection.appName` rather than the iframe's `bus.init(name)`.
-						appName: app,
+						appName: registeredName,
 						displayName: currentGuestName,
 						params: paramsRef.current,
 						origin
@@ -382,7 +401,7 @@ export function MicrofrontendContainer({
 
 					// Pre-register/update with Window reference now that we have it
 					currentShellBus.preRegisterApp(currentAppWindow, {
-						appName: app,
+						appName: registeredName,
 						resId,
 						idTag: latestAuth?.idTag || contextIdTagRef.current,
 						access: latestAccess || 'write',
@@ -409,7 +428,7 @@ export function MicrofrontendContainer({
 						const latestScheduleRenewal = scheduleRenewalRef.current
 
 						const initData: InitAppData = {
-							appName: app,
+							appName: registeredName,
 							idTag: initAuth?.idTag || initContextIdTag,
 							// The fallback above hands a share-link guest the
 							// context tag, so `idTag` alone cannot tell a visitor
@@ -442,7 +461,7 @@ export function MicrofrontendContainer({
 					} catch (err) {
 						console.error('[Shell] Failed to initialize app:', err)
 						currentShellBus.initApp(currentAppWindow, {
-							appName: app,
+							appName: registeredName,
 							darkMode: document.body.classList.contains('dark')
 						})
 					}
@@ -452,8 +471,11 @@ export function MicrofrontendContainer({
 
 				iframeElement?.addEventListener('load', onMicrofrontendLoad)
 				// The bundle is a static asset of OUR node, so this is the home api's
-				// idTag — never `currentContextIdTag`, the node the document lives on.
-				setUrl(`${resolveAppUrl(currentApi.idTag, appUrl)}?v=${version}#${resId}`)
+				// idTag — not `currentContextIdTag`, the node the document lives on —
+				// unless the user chose the host's version (`bundleIdTag`).
+				setUrl(
+					`${resolveAppUrl(bundleIdTag || currentApi.idTag, appUrl)}?v=${version}#${resId}`
+				)
 
 				// Cleanup on unmount or when core dependencies change (app, resId, retryCount)
 				return () => {
@@ -486,7 +508,7 @@ export function MicrofrontendContainer({
 		// Minimal dependencies - only things that require re-creating the iframe/subscription
 		// Auth/token changes are handled by token refresh mechanism and refs, not effect re-runs
 		// isReady transitions false→true once when api/auth become available, preventing re-runs on token renewal
-		[app, appUrl, resId, retryCount, isReady, blocked]
+		[app, appUrl, bundleIdTag, resId, retryCount, isReady, blocked]
 	)
 
 	// clipboard-read/clipboard-write are required for in-app context-menu
@@ -497,6 +519,11 @@ export function MicrofrontendContainer({
 	// an opaque origin, which keeps them off the SW API entirely. Trusted (bundled) apps
 	// get `allow-same-origin` and so share the API origin with each other — never the
 	// shell's (see `libs/core/src/iframe-sandbox.ts`).
+	// Another node's bundle the user does not trust gets no sensors and cannot read the clipboard.
+	const allow =
+		bundleIdTag && !trusted
+			? 'clipboard-write; fullscreen'
+			: 'clipboard-read; clipboard-write; fullscreen; geolocation; accelerometer; gyroscope; magnetometer'
 	return (
 		<AppFrame
 			ref={ref}
@@ -505,7 +532,7 @@ export function MicrofrontendContainer({
 			allowPresentation={allowPresentation}
 			className={className}
 			src={url}
-			allow="clipboard-read; clipboard-write; fullscreen; geolocation; accelerometer; gyroscope; magnetometer"
+			allow={allow}
 			allowFullScreen
 			autoFocus
 		>
@@ -526,6 +553,7 @@ export function MicrofrontendContainer({
 export function ExternalApp({ className }: { className?: string }) {
 	const [appConfig] = useAppConfig()
 	const [auth] = useAuth()
+	const { api } = useApi()
 	const location = useLocation()
 	const navigate = useNavigate()
 	const { t } = useTranslation()
@@ -561,6 +589,38 @@ export function ExternalApp({ className }: { className?: string }) {
 			: rawAccess === 'read' || (!auth && rawAccess !== 'write')
 				? 'read'
 				: 'write'
+
+	// The saved choices are settings of the user: after a sign-in they load later than `auth`. A
+	// guest has none to wait for.
+	const choicesLoaded = useAtomValue(schemaChoicesAtom) !== undefined
+	const choicesReady = auth === null || (!!auth && (!auth.idTag || choicesLoaded))
+	const hostVersion = useHostVersion(
+		app?.id,
+		resId,
+		api?.idTag,
+		(forcedAccess ?? access) !== 'read',
+		choicesReady
+	)
+	const { host, canEdit, switchToEditing } = hostVersion
+	React.useEffect(
+		function offerEditing() {
+			if (!canEdit) return
+			// Never switches by itself: the remount would lose the reader's place
+			const id = toast.info(
+				t('{{host}} is available again. You can now edit this document.', { host }),
+				{
+					duration: 0,
+					actions: (
+						<Button size="sm" variant="ghost" onClick={switchToEditing}>
+							{t('Switch to editing')}
+						</Button>
+					)
+				}
+			)
+			return () => toast.dismiss(id)
+		},
+		[canEdit, host, switchToEditing, toast, t]
+	)
 
 	// Collect non-access search params as launch params
 	const launchParams = new URLSearchParams()
@@ -634,20 +694,69 @@ export function ExternalApp({ className }: { className?: string }) {
 		[navigate, t, toast, dialog, setFileViewUpdate, filesListPath, resId]
 	)
 
-	const effectiveAccess = forcedAccess ?? access
+	function chooseHostVersion(
+		choice: SchemaChoice,
+		{ remember, trust }: { remember: boolean; trust: boolean }
+	) {
+		const { host } = hostVersion
+		if (api && host) {
+			const saves: Promise<void>[] = []
+			// Applied at once, so before `choose`: the app starts with the trust it has then
+			if (trust && app) saves.push(saveHostAppTrust(api, host, app.id, true))
+			if (remember) saves.push(saveSchemaChoice(api, host, choice))
+			Promise.all(saves).catch((err) => {
+				console.error('Failed to save app version choice:', err)
+				toast.error(t('Failed to save setting. Please try again.'))
+			})
+		}
+		hostVersion.choose(choice)
+	}
+
+	// Our bundle may only read a document whose host uses another format version, or an unknown one
+	const effectiveAccess = hostVersion.choice === 'read' ? 'read' : (forcedAccess ?? access)
 
 	if (!app && appId && disabledApps.has(appId)) {
 		return <EmptyState fill title={t('This app has been disabled by the administrator.')} />
 	}
 
+	if (app && hostVersion.pending) return <AppLoadingIndicator stage="connecting" />
+
+	if (app && hostVersion.host && hostVersion.wait) {
+		return (
+			<HostWaitNotice
+				host={hostVersion.host}
+				state={hostVersion.wait}
+				onRetry={hostVersion.retry}
+				onOpenReadOnly={() => hostVersion.choose('read')}
+				onBack={() => navigate(filesListPath)}
+			/>
+		)
+	}
+
+	if (app && hostVersion.host && hostVersion.diff && !hostVersion.choice) {
+		return (
+			<HostVersionDialog
+				key={`${app.id}:${resId}`}
+				host={hostVersion.host}
+				diff={hostVersion.diff}
+				needsTrust={needsHostTrust(app.id, hostVersion.host)}
+				trusted={isHostAppTrusted(hostVersion.host, app.id)}
+				canSave={!!auth?.idTag}
+				onChoose={chooseHostVersion}
+				onCancel={() => navigate(filesListPath)}
+			/>
+		)
+	}
+
 	return (
 		!!app && (
 			<MicrofrontendContainer
-				key={forcedAccess ? `${resId}:${forcedAccess}` : resId}
+				key={[resId, forcedAccess, hostVersion.choice].filter(Boolean).join(':')}
 				className={className}
 				app={app.id}
 				resId={resId}
 				appUrl={`${app.url}`}
+				bundleIdTag={hostVersion.choice === 'host' ? hostVersion.host : undefined}
 				access={effectiveAccess}
 				token={guestToken}
 				tokenReadOnly={isGuestAccess ? guestDocument.tokenReadOnly : undefined}

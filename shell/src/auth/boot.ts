@@ -34,6 +34,7 @@ import type { NavigateFunction } from 'react-router-dom'
 import { isContextColor } from '../context/context-colors.js'
 import type { ContextIdpEnabledCacheEntry } from '../context/atoms.js'
 import { applyTileSourcesSetting } from '../disabled-apps.js'
+import { applySchemaChoices, clearSchemaChoices, retrySchemaChoices } from '../doc-schema/choice.js'
 import { applyMenuConfig, withoutDisabledApps } from '../manifest-registry.js'
 import { readSwKeyCookie } from '../pwa/cookie.js'
 import {
@@ -164,9 +165,12 @@ export async function runBootSequence(deps: BootDeps): Promise<void> {
 			(res) => res.value,
 			(err) => ((err as { httpStatus?: number }).httpStatus === 404 ? [] : undefined)
 		)
+		// Nothing may leak from the previous user, even when the read below fails
+		clearSchemaChoices()
 		try {
 			// One read for both prefixes: `idp.enabled` rides along instead of its own GET
 			const uiSettings = await apiClient.settings.list({ prefix: 'ui,idp' })
+			applySchemaChoices(uiSettings)
 			const theme = uiSettings.find((s) => s.key === 'ui.theme')?.value
 			const colors = uiSettings.find((s) => s.key === 'ui.colors')?.value
 			const onboardingVal = uiSettings.find((s) => s.key === 'ui.onboarding')?.value
@@ -222,6 +226,8 @@ export async function runBootSequence(deps: BootDeps): Promise<void> {
 			}
 		} catch (err) {
 			console.error('Failed to load UI settings:', err)
+			// Not awaited, the splash must not wait; remote documents stay pending meanwhile
+			void retrySchemaChoices(apiClient)
 			// Nothing was learned about `idp.enabled`; `'unknown'` as `loadIdpEnabled` writes
 			const ownIdTag = authState.idTag
 			if (ownIdTag) setContextIdpEnabled((prev) => ({ ...prev, [ownIdTag]: 'unknown' }))

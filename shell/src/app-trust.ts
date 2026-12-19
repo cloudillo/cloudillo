@@ -9,6 +9,7 @@
 
 import { resolveAppId } from './app-name.js'
 import { bundledManifests } from './bundled-manifests.js'
+import { hostBundleAppName, isHostAppTrusted } from './doc-schema/choice.js'
 import { shellManifests } from './shell-manifests.js'
 import type { AppConfigState, TrustLevel } from './utils.js'
 
@@ -19,10 +20,37 @@ const manifests = [...shellManifests, ...bundledManifests]
  * untrusted file content must never get allow-same-origin), bundled → 'trusted', everything else
  * 'untrusted'. Installed apps will resolve from the backend `installed_apps.trusted` flag once
  * the shell lists them.
+ *
+ * `<app>@<host>` is `host`'s own bundle of one of our apps (`hostBundleAppName`): 'trusted' only
+ * when our app is, and the user trusted it for that host.
  */
 export function appTrust(appId: string | undefined): TrustLevel {
+	const at = appId?.indexOf('@') ?? -1
+	if (appId && at > 0) {
+		return isHostAppTrusted(appId.slice(at + 1), appId.slice(0, at))
+			? appTrust(appId.slice(0, at))
+			: 'untrusted'
+	}
 	if (isFlaggedUntrusted(appId)) return 'untrusted'
 	return manifests.some((m) => m.id === appId && m.kind === 'bundled') ? 'trusted' : 'untrusted'
+}
+
+/**
+ * The bus name of the bundle of `app` that `bundleIdTag`'s node serves (ours when not set), and
+ * whether it runs trusted. The bus grants rights by name, so another node's bundle never gets the
+ * plain app id, and is trusted only when the user trusts this app from that node.
+ */
+export function bundleIdentity(
+	app: string,
+	bundleIdTag?: string
+): { appName: string; trusted: boolean } {
+	const appName = bundleIdTag ? hostBundleAppName(app, bundleIdTag) : app
+	return { appName, trusted: appTrust(appName) === 'trusted' }
+}
+
+/** Another node's bundle (`<app>@<host>`) the user has not trusted: it gets no device access */
+export function isUntrustedHostBundle(appName: string | undefined): boolean {
+	return !!appName?.includes('@') && appTrust(appName) !== 'trusted'
 }
 
 /** The manifest's `untrusted` flag: an app that renders untrusted file content (viewillo) */

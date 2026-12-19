@@ -159,6 +159,8 @@ export interface FilesQueryContext {
 	shareRoot?: string | null
 	/** idTag the owner me/others filter compares against */
 	ownerIdTag?: string
+	/** The whole node's old-format documents, whatever the place */
+	outdated?: boolean
 	/** Unix seconds; defaults to the start of today (UTC) */
 	now?: number
 }
@@ -183,7 +185,10 @@ export function buildFileFilterParams(
 	const scope = resolveScope(f)
 	const params: Types.ListFilesQuery = {}
 
-	if (scope === 'folder') {
+	if (ctx.outdated) {
+		params.include = ['parent']
+		params.outdated = true
+	} else if (scope === 'folder') {
 		params.parentId = ctx.parentId ?? '__root__'
 		if (ctx.parentId === null && ctx.channel !== undefined) params.channel = ctx.channel
 	} else {

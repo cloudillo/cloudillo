@@ -230,6 +230,13 @@ describe('buildFileFilterParams', () => {
 		expect(noOwner.notOwnerIdTag).toBeUndefined()
 	})
 
+	it('outdated lists the whole node, whatever the place', () => {
+		const all = { include: ['parent'], outdated: true }
+		expect(build('', { outdated: true, parentId: 'f1' })).toEqual(all)
+		expect(build('q=x', { outdated: true, channel: 'room1' })).toEqual({ ...all, q: 'x' })
+		expect(build('', { outdated: true, viewMode: 'trash' }).outdated).toBeUndefined()
+	})
+
 	it('perm is never sent to the server', () => {
 		expect(build('perm=edit')).toEqual({ parentId: '__root__', channel: '' })
 	})

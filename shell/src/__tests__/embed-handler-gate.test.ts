@@ -23,6 +23,8 @@ import {
 } from '@cloudillo/core'
 import { jest } from '@jest/globals'
 
+import { applySchemaChoices, clearSchemaChoices } from '../doc-schema/choice.js'
+import { homeDocSchema } from '../doc-schema/index.js'
 import { getAppTracker, resetAppTracker } from '../message-bus/app-tracker.js'
 import { initAuthHandlers } from '../message-bus/handlers/auth.js'
 import {
@@ -87,7 +89,12 @@ interface Response {
  * probe: reaching `getApi` at all means the request got through, and it is the call that
  * mints a context-scoped token / drives the cross-document exchange.
  */
-function createBus(connection: Partial<AppConnection>, api: unknown = null, win = {} as Window) {
+function createBus(
+	connection: Partial<AppConnection>,
+	api: unknown = null,
+	win = {} as Window,
+	auth: { idTag?: string } | null = { idTag: 'home.example' }
+) {
 	const responses: Response[] = []
 	const notifies: { type: string; payload: Record<string, unknown> }[] = []
 	const pending: unknown[] = []
@@ -112,6 +119,7 @@ function createBus(connection: Partial<AppConnection>, api: unknown = null, win 
 				getAppTracker().hasEmbedded(window, fileId)
 		}),
 		getApi,
+		getAuthState: () => auth,
 		setPendingRegistration: (_key: string, reg: unknown) => {
 			pending.push(reg)
 		},
@@ -159,6 +167,7 @@ describe('the embed guard on the picker and nested-embed handlers', () => {
 
 	beforeEach(() => {
 		resetAppTracker()
+		applySchemaChoices([])
 		error = jest.spyOn(console, 'error').mockImplementation(() => {})
 		warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
 		picker.mockClear()
@@ -1152,6 +1161,232 @@ describe('doc:pick.req change view', () => {
 		expect(bus.notifies).toEqual([
 			{ type: 'doc:pick.result', payload: { sessionId: 's1', selected: false } }
 		])
+	})
+})
+
+describe('embed:open.req and the host document format', () => {
+	const realFetch = globalThis.fetch
+	const getAccessTokenVia = jest.fn(async (_src: string, scope: string) => ({
+		token: 't',
+		accessLevel: scope.endsWith(':W') ? 'write' : 'read'
+	}))
+	const api = { idTag: 'home.example', auth: { getAccessTokenVia } }
+	let schemaRequests: string[]
+	/** The bus of the last `open`, for a request that is not answered yet */
+	let lastBus: ReturnType<typeof createBus>
+
+	beforeEach(() => {
+		resetAppTracker()
+		getAccessTokenVia.mockClear()
+		jest.spyOn(console, 'warn').mockImplementation(() => {})
+		schemaRequests = []
+		applySchemaChoices([])
+	})
+	afterEach(() => {
+		globalThis.fetch = realFetch
+		jest.restoreAllMocks()
+		applySchemaChoices([])
+		resetAppTracker()
+	})
+
+	/** Opens an embed in a document on `host`, whose node writes our schema + `offset`.
+	 *  Schemas are cached per host: use another `host` per test. */
+	async function open(
+		host: string,
+		offset: number,
+		app = 'quillo',
+		payload = {},
+		hostApp = 'notillo',
+		auth?: null
+	) {
+		const contentType = `cloudillo/${app}`
+		const ours = homeDocSchema(app, contentType) ?? Number.NaN
+		globalThis.fetch = (async (url: string | URL) => {
+			// Our own node writes our schema, and its requests are not recorded
+			const home = new URL(String(url)).hostname === `cl-o.${api.idTag}`
+			if (!home) schemaRequests.push(String(url))
+			const docSchema = ours + (home ? 0 : offset)
+			return new Response(JSON.stringify({ data: { [contentType]: { docSchema } } }), {
+				headers: { 'Content-Type': 'application/json' }
+			})
+		}) as typeof fetch
+		const bus = createBus({ appName: hostApp, resId: `${host}:f1` }, api, undefined, auth)
+		lastBus = bus
+		await bus.send('embed:open.req', {
+			targetFileId: 'f2',
+			targetContentType: contentType,
+			sourceFileId: 'f1',
+			access: 'write',
+			...payload
+		})
+		return bus
+	}
+	const scope = () => getAccessTokenVia.mock.calls[0]?.[1]
+
+	/** Opens a write embed on a host that cannot be reached */
+	async function openDead(host: string) {
+		const bus = createBus({ appName: 'notillo', resId: `${host}:f1` }, api)
+		await captureFetch(() =>
+			bus.send('embed:open.req', {
+				targetFileId: 'f2',
+				targetContentType: 'cloudillo/quillo',
+				sourceFileId: 'f1',
+				access: 'write'
+			})
+		)
+		return bus
+	}
+
+	// "Host's version" included: without an answer it is not known that the versions differ
+	it.each([
+		['u1.example', undefined],
+		['u2.example', 'host']
+	])(
+		'opens read-only in our version on an unknown host (%s, chosen: %s)',
+		async (host, value) => {
+			applySchemaChoices([{ key: `ui.doc_version.${host}`, value }])
+			const bus = await openDead(host)
+			expect(scope()).toBe('file:f2:R')
+			expect(bus.pending[0]).toMatchObject({ access: 'read', appName: 'quillo' })
+			expect(bus.responses[0].data).toMatchObject({
+				embedUrl: expect.stringContaining('//cl-o.home.example/apps/quillo/'),
+				readOnlyReason: 'host-unknown'
+			})
+		}
+	)
+
+	it('asks an unreachable host again on the next request', async () => {
+		await openDead('u3.example')
+		getAccessTokenVia.mockClear()
+		const bus = await open('u3.example', 0)
+		expect(scope()).toBe('file:f2:W')
+		expect(bus.responses[0].data?.readOnlyReason).toBeUndefined()
+	})
+
+	it('waits for the saved choices of a signed-in user', async () => {
+		clearSchemaChoices()
+		const opening = open('w1.example', 1)
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(lastBus.responses).toHaveLength(0)
+		expect(schemaRequests).toHaveLength(0)
+
+		applySchemaChoices([{ key: 'ui.doc_version.w1.example', value: 'host' }])
+		const bus = await opening
+		expect(bus.responses[0].data).toMatchObject({
+			embedUrl: expect.stringContaining('//cl-o.w1.example/apps/quillo/')
+		})
+	})
+
+	it('does not wait for a guest, who has no choices', async () => {
+		clearSchemaChoices()
+		const bus = await open('w2.example', 1, 'quillo', {}, 'notillo', null)
+		expect(bus.responses[0]).toMatchObject({
+			ok: true,
+			data: { readOnlyReason: 'host-version' }
+		})
+	})
+
+	it('refuses a migrate embed: only the shell runs mass upgrades', async () => {
+		const bus = await open('h0.example', 0, 'quillo', { mode: 'migrate' })
+		expect(bus.responses[0]).toMatchObject({ ok: false, error: 'Not allowed' })
+		expect(getAccessTokenVia).not.toHaveBeenCalled()
+		expect(bus.pending).toHaveLength(0)
+	})
+
+	it('opens read-only in our version when the host differs and nothing is chosen', async () => {
+		const bus = await open('h1.example', 1)
+		expect(scope()).toBe('file:f2:R')
+		expect(bus.pending[0]).toMatchObject({ access: 'read', appName: 'quillo' })
+		expect(bus.responses[0].data).toMatchObject({
+			embedUrl: expect.stringContaining('//cl-o.home.example/apps/quillo/'),
+			trusted: true,
+			readOnlyReason: 'host-version'
+		})
+	})
+
+	it("opens writable in the host's version, untrusted, when that is chosen", async () => {
+		applySchemaChoices([{ key: 'ui.doc_version.h2.example', value: 'host' }])
+		const bus = await open('h2.example', 1)
+		expect(scope()).toBe('file:f2:W')
+		expect(bus.pending[0]).toMatchObject({
+			access: 'write',
+			appName: 'quillo@h2.example',
+			origin: undefined
+		})
+		expect(bus.responses[0].data).toMatchObject({
+			embedUrl: expect.stringContaining('//cl-o.h2.example/apps/quillo/'),
+			trusted: false
+		})
+		const key = `_embed:${bus.responses[0].data?.nonce}`
+		expect(getAppTracker().getEmbedToken(bus.win, key)?.appName).toBe('quillo@h2.example')
+	})
+
+	it("opens the host's version trusted when the user trusts the app there", async () => {
+		applySchemaChoices([
+			{ key: 'ui.doc_version.h6.example', value: 'host' },
+			{ key: 'ui.app_trust.h6.example:quillo', value: true }
+		])
+		const bus = await open('h6.example', 1)
+		// The postMessage target is the node the bundle comes from
+		expect(bus.pending[0]).toMatchObject({
+			appName: 'quillo@h6.example',
+			origin: 'https://cl-o.h6.example'
+		})
+		expect(bus.responses[0].data).toMatchObject({ trusted: true })
+	})
+
+	it('frames a trusted host version untrusted inside an untrusted host', async () => {
+		applySchemaChoices([
+			{ key: 'ui.doc_version.h7.example', value: 'host' },
+			{ key: 'ui.app_trust.h7.example:quillo', value: true }
+		])
+		const bus = await open('h7.example', 1, 'quillo', {}, 'notillo@h7.example')
+		expect(bus.pending[0]).toMatchObject({ appName: 'quillo@h7.example', origin: undefined })
+		expect(bus.responses[0].data).toMatchObject({ trusted: false })
+	})
+
+	it('runs the host version of an app that requires trust once it is trusted', async () => {
+		applySchemaChoices([
+			{ key: 'ui.doc_version.h8.example', value: 'host' },
+			{ key: 'ui.app_trust.h8.example:pagillo', value: true }
+		])
+		const bus = await open('h8.example', 1, 'pagillo')
+		expect(scope()).toBe('file:f2:W')
+		expect(bus.pending[0]).toMatchObject({
+			access: 'write',
+			appName: 'pagillo@h8.example',
+			origin: 'https://cl-o.h8.example'
+		})
+	})
+
+	it('does not run the host version of an app that requires trust without it', async () => {
+		applySchemaChoices([{ key: 'ui.doc_version.h3.example', value: 'host' }])
+		const bus = await open('h3.example', 1, 'pagillo')
+		expect(scope()).toBe('file:f2:R')
+		expect(bus.pending[0]).toMatchObject({ access: 'read', appName: 'pagillo' })
+		expect(bus.responses[0].data).toMatchObject({
+			embedUrl: expect.stringContaining('//cl-o.home.example/apps/pagillo/')
+		})
+	})
+
+	it('changes nothing when the host uses our version, whatever is chosen', async () => {
+		applySchemaChoices([{ key: 'ui.doc_version.h4.example', value: 'host' }])
+		const bus = await open('h4.example', 0)
+		expect(schemaRequests).toHaveLength(1)
+		expect(scope()).toBe('file:f2:W')
+		expect(bus.pending[0]).toMatchObject({ access: 'write', appName: 'quillo' })
+		expect(bus.responses[0].data).toMatchObject({
+			embedUrl: expect.stringContaining('//cl-o.home.example/'),
+			trusted: true
+		})
+		expect(bus.responses[0].data?.readOnlyReason).toBeUndefined()
+	})
+
+	it('does not ask the host for a plain read embed', async () => {
+		const bus = await open('h5.example', 1, 'quillo', { access: 'read' })
+		expect(schemaRequests).toHaveLength(0)
+		expect(bus.responses[0]).toMatchObject({ ok: true })
+		expect(bus.responses[0].data?.readOnlyReason).toBeUndefined()
 	})
 })
 

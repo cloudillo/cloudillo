@@ -21,12 +21,19 @@ export async function mockCloudilloReact(overrides: Record<string, unknown> = {}
 	jest.unstable_mockModule('@cloudillo/react', () => ({ ...react, ...overrides }))
 }
 
-/** `t` returns its string fallback, or else the key */
-export function mockI18n() {
+/** `t` returns its string fallback, or else the key; `interpolate` fills in its `{{…}}` */
+export function mockI18n(interpolate = false) {
+	const t = (key: string, arg?: unknown) => {
+		if (typeof arg === 'string') return arg
+		if (!interpolate) return key
+		const values = (arg ?? {}) as Record<string, unknown>
+		return key.replace(/{{(\w+)}}/g, (_, name) => String(values[name]))
+	}
 	jest.unstable_mockModule('react-i18next', () => ({
+		initReactI18next: { type: '3rdParty', init: () => {} },
 		Trans: ({ i18nKey }: { i18nKey?: string }) => i18nKey ?? null,
 		useTranslation: () => ({
-			t: (key: string, fallback?: unknown) => (typeof fallback === 'string' ? fallback : key),
+			t,
 			i18n: { language: 'en' }
 		})
 	}))

@@ -88,6 +88,7 @@ async function bootAsSiteReader(siteSeed: SiteBootSeed | null) {
 			}
 		}),
 		setApiToken: () => {},
+		delay: async () => {},
 		isContextKey: (key: unknown) => typeof key === 'string',
 		FetchError: class FetchError extends Error {}
 	}))

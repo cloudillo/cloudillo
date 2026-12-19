@@ -60,6 +60,7 @@ import {
 	IcTrust,
 	IcTrusted
 } from '../icons.js'
+import { AppVersionSettings } from './app-versions.js'
 import { AppMenuSettings } from './apps.js'
 import { BadgeSettings } from './badges.js'
 import { AuditLogSettings } from './audit-log.js'
@@ -87,6 +88,7 @@ const PERSONAL_PAGES = [
 	'appearance',
 	'calendar',
 	'apps',
+	'app-versions',
 	'files',
 	'rooms',
 	'site'
@@ -128,6 +130,7 @@ const PAGE_ICONS: Record<string, React.ReactNode> = {
 	appearance: <IcAppearance />,
 	calendar: <IcCalendar />,
 	apps: <IcApps />,
+	'app-versions': <IcHistory />,
 	files: <IcFilesApp />,
 	site: <IcSite />,
 	rooms: <IcRoom />
@@ -263,6 +266,8 @@ function settingsTitle(t: (key: string) => string, page: string | undefined): st
 			return t('Calendar')
 		case 'apps':
 			return t('App menu')
+		case 'app-versions':
+			return t('App versions')
 		case 'files':
 			return t('Files & Storage')
 		case 'site':
@@ -351,6 +356,7 @@ export function settingsRoutes(pwa: UsePWA) {
 			<Route path="appearance" element={<AppearanceSettings />} />
 			<Route path="calendar" element={<CalendarSettings />} />
 			<Route path="apps" element={<AppMenuSettings />} />
+			<Route path="app-versions" element={<AppVersionSettings />} />
 			<Route path="files" element={<FilesSettings />} />
 			<Route path="site" element={<SiteSettings />} />
 			<Route path="rooms" element={<RoomsSettings />} />

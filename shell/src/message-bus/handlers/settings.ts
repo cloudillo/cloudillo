@@ -6,12 +6,13 @@
  *
  * Proxies settings requests from sandboxed apps to the server API.
  * Enforces scope filtering: apps can only access settings under
- * their own `app.<appName>.*` prefix.
+ * their own `appSettingsPrefix()`, `app.<appName>.*`.
  */
 
 import type { SettingsGetReq, SettingsListReq, SettingsSetReq } from '@cloudillo/core'
 
-// The leaf module, not manifest-registry.ts (icon registry + React)
+// The leaf modules, not manifest-registry.ts (icon registry + React)
+import { isUntrustedHostBundle } from '../../app-trust.js'
 import { bundledManifests } from '../../bundled-manifests.js'
 import type { ShellMessageBus } from '../shell-bus.js'
 
@@ -33,17 +34,29 @@ export function readGrant(appName: string, key: string): string | undefined {
 }
 
 /**
- * Validate and scope a key for the given app.
- * Returns the full server key (with `app.<appName>.` prefix) or undefined if invalid.
+ * What every settings key of `appName` starts with. In a host bundle's name (`quillo@foo.co`) the
+ * dots become `_`, which no idTag contains: else it would also match `quillo@foo.co.uk`'s keys.
  */
-function scopeKey(appName: string, key: string): string | undefined {
-	const prefix = `app.${appName}.`
-	// If key already has the prefix, validate it
-	if (key.startsWith('app.')) {
-		return key.startsWith(prefix) ? key : undefined
-	}
-	// Otherwise, prepend the prefix
-	return `${prefix}${key}`
+export function appSettingsPrefix(appName: string): string {
+	return `app.${appName.replaceAll('.', '_')}.`
+}
+
+/**
+ * Dot-separated, non-empty segments. The name ends up in a URL path, and the server splits a list
+ * prefix on commas and matches it with LIKE, so `/`, `..`, `,` and `%` would leave the app's scope.
+ */
+const APP_KEY = /^[\w-]+(\.[\w-]+)*$/
+
+/**
+ * Validate and scope a key (or a list prefix) for the given app.
+ * Returns the full server key (with `appSettingsPrefix`) or undefined if invalid.
+ */
+export function scopeKey(appName: string, key: string): string | undefined {
+	const prefix = appSettingsPrefix(appName)
+	const name = key.startsWith(prefix) ? key.slice(prefix.length) : key
+	// The full key of another app
+	if (name === key && key.startsWith('app.')) return undefined
+	return APP_KEY.test(name) ? prefix + name : undefined
 }
 
 /**
@@ -180,6 +193,12 @@ export function initSettingsHandlers(bus: ShellMessageBus): void {
 			return
 		}
 
+		// Another node's code must not store anything in the user's settings
+		if (isUntrustedHostBundle(appName)) {
+			bus.sendResponse(appWindow, 'settings:set.res', msg.id, false, undefined, 'Not allowed')
+			return
+		}
+
 		const scopedKey = scopeKey(appName, msg.payload.key)
 		if (!scopedKey) {
 			bus.sendResponse(
@@ -257,8 +276,22 @@ export function initSettingsHandlers(bus: ShellMessageBus): void {
 			return
 		}
 
-		// Always scope list to app.<appName> prefix (no trailing dot — server does starts_with)
-		const scopedPrefix = `app.${appName}${msg.payload.prefix ? `.${msg.payload.prefix}` : ''}`
+		// Without a trailing dot: the server matches `<prefix>.%`, which keeps out `<appName>@<host>`
+		const { prefix } = msg.payload
+		const scopedPrefix = prefix
+			? scopeKey(appName, prefix)
+			: appSettingsPrefix(appName).slice(0, -1)
+		if (!scopedPrefix) {
+			bus.sendResponse(
+				appWindow,
+				'settings:list.res',
+				msg.id,
+				false,
+				undefined,
+				'Access denied: key outside app scope'
+			)
+			return
+		}
 
 		try {
 			const results = await api.settings.list({ prefix: scopedPrefix })

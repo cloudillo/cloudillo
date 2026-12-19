@@ -37,6 +37,8 @@ export interface File {
 		type?: Profile['type']
 	}
 	fileType?: string
+	/** Document schema; absent when not a CRDT document, or not read by the server yet */
+	docSchema?: number | null
 	/** Bytes of the original; absent for folders and live docs */
 	size?: number
 	extra?: { dim?: [number, number] }

@@ -19,24 +19,27 @@ export class CrdtPersistence {
 	private listening = false
 	private wsSynced = false
 
+	/** `canWrite`: the connection is opened for writing. The server drops the edits of any other,
+	 *  so its sync leaves the dirty flag for the next writable open. */
 	constructor(
 		private bus: AppMessageBus,
 		private docId: string,
-		private yDoc: Y.Doc
+		private yDoc: Y.Doc,
+		private canWrite: boolean
 	) {}
 
 	/**
-	 * Signal that the websocket has reached a synced state. Cached updates
-	 * are now on the server, so we can clear the dirty flag. Called from
+	 * Signal that the websocket has reached a synced state. A writer's cached
+	 * updates are now on the server, so we can clear the dirty flag. Called from
 	 * crdt.ts on the WS 'sync' event (both initial sync and reconnect-sync).
 	 */
 	markSynced(): void {
 		const wasOffline = !this.wsSynced
 		this.wsSynced = true
-		// Piggy-back the dirty-clear onto compact(true) — it needs the most
+		// Piggy-back the dirty-clear onto the compact — it needs the most
 		// recent state anyway. Only fires on the offline→online transition;
 		// subsequent 'sync' events after a brief flicker are no-ops.
-		if (wasOffline) void this.compact(true)
+		if (wasOffline) void this.compact(this.canWrite)
 	}
 
 	/** Signal that the websocket has disconnected — subsequent updates count as offline. */
@@ -71,10 +74,10 @@ export class CrdtPersistence {
 	startPersisting(): void {
 		if (this.listening) return
 		this.listening = true
-		// Snapshot the post-sync state and clear any stale :dirty flag from
-		// previous sessions. Skip when markSynced() has already compacted on
-		// the offline→online edge — its compact(true) covers the same work.
-		if (!this.wsSynced) void this.compact(true)
+		// Only when opening offline from the cache; markSynced() has compacted
+		// otherwise. Keeps the :dirty flag: edits of earlier sessions are still
+		// unsynced, and markSynced() clears it after the real sync.
+		if (!this.wsSynced) void this.compact()
 		this.yDoc.on('update', this.handleUpdate)
 	}
 
@@ -86,8 +89,10 @@ export class CrdtPersistence {
 		const decoded = Y.decodeStateVector(sv)
 		const clock = decoded.get(this.yDoc.clientID) ?? 0
 
+		// A reader has no edits to send: what it receives while reconnecting is not unsynced
+		const offline = this.canWrite && !this.wsSynced
 		this.bus
-			.crdtCacheAppend(this.docId, update, this.yDoc.clientID, clock, !this.wsSynced)
+			.crdtCacheAppend(this.docId, update, this.yDoc.clientID, clock, offline)
 			.catch((err) => {
 				console.error('[CRDT] Failed to persist update:', err)
 			})

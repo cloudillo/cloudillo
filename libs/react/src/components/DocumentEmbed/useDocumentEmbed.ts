@@ -8,7 +8,13 @@
  * then constructs the full iframe src with the appropriate hash.
  */
 
-import { EMBED_ERR_CYCLE, EMBED_ERR_DEPTH, EMBED_ERR_TRUST, getAppBus } from '@cloudillo/core'
+import {
+	EMBED_ERR_CYCLE,
+	EMBED_ERR_DEPTH,
+	EMBED_ERR_TRUST,
+	type EmbedReadOnlyReason,
+	getAppBus
+} from '@cloudillo/core'
 import * as React from 'react'
 
 export interface UseDocumentEmbedOptions {
@@ -26,6 +32,8 @@ export interface DocumentEmbedState {
 	iframeSrc?: string
 	/** The shell runs the target app trusted; pass to `<DocumentEmbedIframe trusted>` */
 	trusted?: boolean
+	/** The shell opened it read-only although write access was asked for */
+	readOnlyReason?: EmbedReadOnlyReason
 	error?: string
 	/** The shell refused the embed for nesting too deep or containing itself (`nested`),
 	 *  or because the target app needs trusted mode it cannot get here (`needs-trusted`) */
@@ -52,7 +60,8 @@ export function useDocumentEmbed(options: UseDocumentEmbedOptions | null): Docum
 		: null
 
 	React.useEffect(() => {
-		if (!options || !optionsKey) {
+		// Nobody looks at a headless migration, and the shell refuses embeds from one
+		if (!options || !optionsKey || getAppBus().embedMode === 'migrate') {
 			setState({ status: 'loading' })
 			return
 		}
@@ -79,7 +88,12 @@ export function useDocumentEmbed(options: UseDocumentEmbedOptions | null): Docum
 					: `_embed:${result.nonce}`
 				const iframeSrc = `${result.embedUrl}?v=1#${hash}`
 
-				setState({ status: 'ready', iframeSrc, trusted: result.trusted })
+				setState({
+					status: 'ready',
+					iframeSrc,
+					trusted: result.trusted,
+					readOnlyReason: result.readOnlyReason
+				})
 			} catch (err) {
 				if (cancelled) return
 				console.error('[useDocumentEmbed] Failed to request embed:', err)

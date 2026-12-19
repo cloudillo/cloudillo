@@ -122,6 +122,30 @@ describe('DocViewEmbed', () => {
 		expect(screen.queryByText(STALLED)).toBeNull()
 	})
 
+	it('tells why an editable embed is read-only, with Retry only for a silent host', async () => {
+		const iframeSrc = 'about:blank#h:f2:_embed:n1'
+		embedState = { status: 'ready', iframeSrc }
+		const plain = renderDoc()
+		expect(screen.queryByText('Read-only')).toBeNull()
+		plain.unmount()
+
+		embedState = { status: 'ready', iframeSrc, readOnlyReason: 'host-version' }
+		const { unmount } = renderDoc()
+		const tag = screen.getByText('Read-only')
+		expect(tag.tabIndex).toBe(0)
+		const tip = document.getElementById(tag.getAttribute('aria-describedby') ?? '')
+		expect(tip?.textContent).toContain('uses another app version')
+		expect(screen.queryByText('Retry')).toBeNull()
+		unmount()
+
+		embedState = { status: 'ready', iframeSrc, readOnlyReason: 'host-unknown' }
+		renderDoc()
+		expect(screen.getByText('Read-only')).toBeTruthy()
+		const before = mounts
+		await press(screen.getByText('Retry'))
+		expect(mounts).toBe(before + 1)
+	})
+
 	it('re-requests the embed on Retry', async () => {
 		embedState = { status: 'error', error: 'x' }
 		renderDoc()

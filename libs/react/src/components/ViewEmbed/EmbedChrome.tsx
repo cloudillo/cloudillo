@@ -7,7 +7,7 @@
  * Render it as the `children` of `ViewEmbedFrame`.
  */
 
-import type { EmbedViewKind } from '@cloudillo/core'
+import type { EmbedReadOnlyReason, EmbedViewKind } from '@cloudillo/core'
 import * as React from 'react'
 
 import { useLibTranslation } from '../../i18n.js'
@@ -25,6 +25,7 @@ import {
 	IcOpenExternal,
 	IcRemove,
 	IcResetView,
+	IcRetry,
 	IcUnlink,
 	IcUseCurrentView
 } from '../../icons.js'
@@ -32,6 +33,8 @@ import { AppIcon } from '../AppIcon/index.js'
 import { Button } from '../Button/index.js'
 import { Menu, MenuDivider, MenuItem } from '../Menu/index.js'
 import { Popover } from '../Popover/index.js'
+import { Tag } from '../Tag/index.js'
+import { Tooltip } from '../Tooltip/index.js'
 import { mergeClasses } from '../utils.js'
 import { EmbedSizingControls } from './EmbedSizingControls.js'
 import type { EmbedViewSettings } from './sizing.js'
@@ -64,6 +67,10 @@ export interface EmbedChromeProps {
 	drifted?: boolean
 	/** `nav` of the drifted view, for `onUseCurrentView` */
 	currentNav?: string
+	/** The shell opened it read-only although write access was asked for */
+	readOnlyReason?: EmbedReadOnlyReason
+	/** Requests the embed again; offered while the document's host has not answered */
+	onRetry?: () => void
 	actions: EmbedActions
 	/** Needed with `actions.onSizing` to show the sizing controls */
 	kind?: EmbedViewKind
@@ -89,6 +96,8 @@ export function EmbedChrome({
 	selected,
 	drifted,
 	currentNav,
+	readOnlyReason,
+	onRetry,
 	actions,
 	kind,
 	settings,
@@ -126,6 +135,29 @@ export function EmbedChrome({
 				<span className="cl-embed-chrome-title">{title}</span>
 				{owner && <span className="cl-embed-chrome-owner">{owner}</span>}
 			</span>
+			{readOnlyReason && (
+				<Tooltip
+					content={
+						readOnlyReason === 'host-unknown'
+							? t(
+									"The server of this document did not answer, so it can't be edited yet."
+								)
+							: t(
+									"This document's server uses another app version. Choose how to open it in Settings > App versions."
+								)
+					}
+				>
+					{/* Focusable, so the explanation is reachable by keyboard */}
+					<Tag size="sm" color="warning" tabIndex={0}>
+						{t('Read-only')}
+					</Tag>
+				</Tooltip>
+			)}
+			{readOnlyReason === 'host-unknown' && onRetry && (
+				<Button size="sm" variant="ghost" icon={<IcRetry />} onClick={onRetry}>
+					{t('Retry')}
+				</Button>
+			)}
 			{drifted && (
 				<>
 					{onResetView && (

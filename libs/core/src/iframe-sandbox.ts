@@ -24,7 +24,8 @@ export const APP_SANDBOX =
  * Trusted apps share that origin's storage with each other: every localStorage key, IndexedDB
  * database name and cache name a trusted app uses MUST be prefixed with its app id.
  *
- * Trust is decided only by the shell (`appTrust()`) — never by an app or a host. Only trusted
+ * Trust is decided only by the shell (`appTrust()`) — never by an app or a host. Another node's
+ * version of our app is trusted only when the user said so for that app and node. Only trusted
  * apps can work offline (service worker), which needs this real origin.
  *
  * This origin holds only as long as the API host never serves active user content (SVG, HTML)

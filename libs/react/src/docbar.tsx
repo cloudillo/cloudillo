@@ -334,9 +334,19 @@ export function AppDocBar({
 				{state === 'ready' && getAppBus().accessCapped && (
 					<span
 						className="c-tag small"
-						title={t('This document was saved by a newer app version. Reload to edit.')}
+						title={
+							getAppBus().accessCapReason === 'old'
+								? t(
+										'This document uses an old format that this app version can no longer edit.'
+									)
+								: t(
+										'This document was saved by a newer app version. Reload to edit.'
+									)
+						}
 					>
-						{t('Read-only: newer version')}
+						{getAppBus().accessCapReason === 'old'
+							? t('Read-only: old format')
+							: t('Read-only: newer version')}
 					</span>
 				)}
 				{state === 'ready' &&

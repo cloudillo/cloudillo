@@ -30,7 +30,7 @@ import {
 	getCrdtUrl
 } from '@cloudillo/core'
 import { WebsocketProvider } from 'y-websocket'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 
 import {
 	classifyClose,
@@ -89,10 +89,14 @@ export async function openYDoc(
 	// state vector growth. Falls back to the random clientId if unavailable.
 	const clientId = await bus.requestClientId(crdtDocId)
 
+	// Comment users get 'read' CRDT access — they can view content but not edit it.
+	// Commenting is handled separately via RTDB, not via the CRDT document.
+	const mode = accessLevel === 'comment' ? 'read' : accessLevel || (token ? 'write' : 'read')
+
 	// Load cached state BEFORE setting clientId. This pre-populates the
 	// Y.Doc store with previous operations so that Yjs sees the correct
 	// clock for the reused clientId and won't trigger conflict detection.
-	const persistence = new CrdtPersistence(bus, crdtDocId, yDoc)
+	const persistence = new CrdtPersistence(bus, crdtDocId, yDoc, mode === 'write')
 	const hadCache = await persistence.loadCached()
 
 	// Set the reused clientId. With a fresh clientId pool (no legacy history)
@@ -111,15 +115,13 @@ export async function openYDoc(
 	}
 
 	// Build WebSocket params: token is optional (guest/read-only access)
-	// Comment users get 'read' CRDT access — they can view content but not edit it.
-	// Commenting is handled separately via RTDB, not via the CRDT document.
-	const mode = accessLevel === 'comment' ? 'read' : accessLevel || (token ? 'write' : 'read')
 	// access= kept for pre-rename servers; drop once all nodes run the new backend
 	const params: Record<string, string> = { mode, access: mode }
 	if (token) params.token = token
 
-	// Detect offline-with-cache: no token but we have locally cached data
-	const offlineCached = !token && hadCache
+	// Detect offline-with-cache: no token but we have locally cached data. Not for a headless
+	// migration, which must start from what the server has.
+	const offlineCached = !token && hadCache && bus.embedMode !== 'migrate'
 
 	// Stop reconnecting on an auth/resource error and tell the shell and React hooks.
 	// Only called after `wsProvider` is assigned (close events, async POST failures).
@@ -291,6 +293,45 @@ export async function openYDoc(
 		provider: wsProvider,
 		persistence,
 		offlineCached
+	}
+}
+
+/**
+ * Resolve once the server holds everything `yDoc` contains now; reject after `timeoutMs`. Reads
+ * the document back over a second connection, so it also covers an update sent as an HTTP POST
+ * (see `largeUpdateSocket`) and one the server dropped without a word (a read-only token).
+ */
+export async function waitStoredOnServer(
+	provider: WebsocketProvider,
+	yDoc: Y.Doc,
+	timeoutMs = 30_000
+): Promise<void> {
+	const wanted = Y.encodeStateAsUpdate(yDoc)
+	const stored = new Y.Doc()
+	const reader = new WebsocketProvider(provider.serverUrl, provider.roomname, stored, {
+		params: { ...provider.params, mode: 'read', access: 'read' },
+		// Without this it would sync with `provider` in this browser, not with the server
+		disableBc: true
+	})
+	// Not another person in the document
+	reader.awareness.setLocalState(null)
+	let timer: ReturnType<typeof setTimeout> | undefined
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const check = () => {
+				if (Y.snapshotContainsUpdate(Y.snapshot(stored), wanted)) resolve()
+			}
+			timer = setTimeout(
+				() => reject(new Error('The server did not store the document in time')),
+				timeoutMs
+			)
+			reader.on('sync', check)
+			stored.on('update', check)
+		})
+	} finally {
+		clearTimeout(timer)
+		reader.destroy()
+		stored.destroy()
 	}
 }
 

@@ -43,8 +43,10 @@ import {
 	type DocPickAck,
 	type DocPickResultPush,
 	type DocRenameRes,
+	type EmbedMigrateResPayload,
 	type EmbedMode,
 	type EmbedOpenRes,
+	type EmbedReadOnlyReason,
 	type EmbedRenderReq,
 	type EmbedRenderReqPayload,
 	type EmbedRenderResPayload,
@@ -391,6 +393,8 @@ export interface EmbedOpenResult {
 	resId?: string
 	/** The shell framed a trusted (bundled) app: pass to `appSandbox()` */
 	trusted?: boolean
+	/** Why the shell made an embed read-only that was asked for with write access */
+	readOnlyReason?: EmbedReadOnlyReason
 }
 
 // ============================================
@@ -518,7 +522,9 @@ const ACCESS_RANK = { read: 0, comment: 1, write: 2 } as const
 
 /** Embed mode from the shell. A mode this bundle does not know boots as absent (`'view'`). */
 function toEmbedMode(mode: string | undefined): EmbedMode | undefined {
-	return mode === 'view' || mode === 'render' || mode === 'pick-view' ? mode : undefined
+	return mode === 'view' || mode === 'render' || mode === 'pick-view' || mode === 'migrate'
+		? mode
+		: undefined
 }
 
 /**
@@ -566,6 +572,8 @@ export class AppMessageBus extends MessageBusBase {
 	private grantedAccess: AppState['access'] = 'read'
 	/** App-imposed ceiling on {@link grantedAccess} — see {@link capAccess} */
 	private accessCap?: 'read' | 'comment'
+	private capReason?: 'newer' | 'old'
+	private migrateAnswered = false
 	private themeCallbacks = new Set<(darkMode: boolean) => void>()
 	private languageCallbacks = new Set<(language: string) => void>()
 	private tokenCallbacks = new Set<(token: string | undefined) => void>()
@@ -618,6 +626,11 @@ export class AppMessageBus extends MessageBusBase {
 		return !!cap && ACCESS_RANK[cap] < ACCESS_RANK[this.grantedAccess]
 	}
 
+	/** Why {@link capAccess} was called: the document's schema is too new or too old to edit */
+	get accessCapReason(): 'newer' | 'old' | undefined {
+		return this.capReason
+	}
+
 	/**
 	 * Cap the effective access level below what the shell granted (e.g. a document stamped
 	 * with a newer schema than this bundle understands). The cap survives later
@@ -626,8 +639,9 @@ export class AppMessageBus extends MessageBusBase {
 	 * Client-side only — the Yjs provider still holds a write-capable token, so a
 	 * local script can still write. Server enforcement is not implemented yet.
 	 */
-	capAccess(max: 'read' | 'comment' | undefined): void {
+	capAccess(max: 'read' | 'comment' | undefined, reason?: 'newer' | 'old'): void {
 		this.accessCap = max
+		this.capReason = max && reason
 		const access = this.cappedAccess(this.grantedAccess)
 		if (access === this.state.access) return
 		this.state.access = access
@@ -701,6 +715,12 @@ export class AppMessageBus extends MessageBusBase {
 	/** Booted by the shell's view picker (`embed:open` mode 'pick-view') */
 	get pickView(): boolean {
 		return this.isEmbed && this.state.mode === 'pick-view'
+	}
+
+	/** Booted for a render or a migration: nobody looks at the app, so it publishes no presence.
+	 *  A render draws no UI either, while a migration may mount the app as usual. */
+	get headless(): boolean {
+		return this.embedMode === 'render' || this.embedMode === 'migrate'
 	}
 
 	/** Resource this app was launched for, as '<ownerTag>:<fileId>' */
@@ -1185,6 +1205,10 @@ export class AppMessageBus extends MessageBusBase {
 			type: 'app:error.notify',
 			payload: { code, message }
 		})
+		// Nobody looks at a headless migration: end it now instead of at the shell's timeout
+		if (this.embedMode === 'migrate') {
+			this.answerMigrate({ ok: false, error: `${code} ${message}` })
+		}
 	}
 
 	/**
@@ -1881,7 +1905,8 @@ export class AppMessageBus extends MessageBusBase {
 			embedUrl: data.embedUrl,
 			nonce: data.nonce,
 			resId: data.resId,
-			trusted: data.trusted
+			trusted: data.trusted,
+			readOnlyReason: data.readOnlyReason
 		}
 	}
 
@@ -2000,6 +2025,20 @@ export class AppMessageBus extends MessageBusBase {
 			v: PROTOCOL_VERSION,
 			type: 'embed:render.res',
 			payload
+		})
+	}
+
+	/** Report the end of a headless migration (embedMode === 'migrate') to the shell. Only the
+	 *  first answer is sent. */
+	answerMigrate(payload: EmbedMigrateResPayload): void {
+		if (this.migrateAnswered) return
+		this.migrateAnswered = true
+		this.sendToShell({
+			cloudillo: true,
+			v: PROTOCOL_VERSION,
+			type: 'embed:migrate.res',
+			// The message validator (`tEmbedMigrateRes`) allows 1024 characters
+			payload: { ...payload, error: payload.error?.slice(0, 1024) }
 		})
 	}
 

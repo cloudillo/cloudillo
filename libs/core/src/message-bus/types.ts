@@ -35,9 +35,15 @@ export type MessageEnvelope = T.TypeOf<typeof tMessageEnvelope>
  * How an embedded source is booted. Absent = `'view'`.
  * `'pick-view'`: the document picker hosts the source read-only with free navigation,
  * and the source reports its live selection as a view.
+ * `'migrate'`: the shell opens the document headless; the app runs its on-open migration as a
+ * full writer and answers `embed:migrate.res`.
  */
-export const tEmbedMode = T.literal('view', 'render', 'pick-view')
+export const tEmbedMode = T.literal('view', 'render', 'pick-view', 'migrate')
 export type EmbedMode = T.TypeOf<typeof tEmbedMode>
+
+/** The document's host did not answer, or uses another app version */
+export const tEmbedReadOnlyReason = T.literal('host-unknown', 'host-version')
+export type EmbedReadOnlyReason = T.TypeOf<typeof tEmbedReadOnlyReason>
 
 /** Build a message runtype with the shared envelope preamble. */
 /** Equivalent of `T.struct`'s required/optional key split, for message fields. */
@@ -912,6 +918,22 @@ export const tEmbedRenderRes = msg('embed:render.res', {
 export type EmbedRenderRes = T.TypeOf<typeof tEmbedRenderRes>
 export type EmbedRenderResPayload = EmbedRenderRes['payload']
 
+/**
+ * Migrate-mode embed is done: the migrated document is stored on the server, or the migration has
+ * failed. There is no request message; the app starts on its own once synced.
+ * Direction: app -> shell (notification)
+ */
+export const tEmbedMigrateRes = msg('embed:migrate.res', {
+	payload: T.struct({
+		ok: T.boolean,
+		/** Stamped `m.schema`, read back after the migration */
+		schema: T.optional(T.number),
+		error: T.optional(T.string.maxLength(1024))
+	})
+})
+export type EmbedMigrateRes = T.TypeOf<typeof tEmbedMigrateRes>
+export type EmbedMigrateResPayload = EmbedMigrateRes['payload']
+
 /** `embed:open.res` errors for an embed that would nest too deep or contain itself */
 export const EMBED_ERR_DEPTH = 'Embed depth limit exceeded'
 export const EMBED_ERR_CYCLE = 'Circular embed detected'
@@ -931,7 +953,10 @@ export const tEmbedOpenRes = msg('embed:open.res', {
 			nonce: T.string,
 			resId: T.optional(T.string),
 			// The shell framed a trusted (bundled) app: use `appSandbox(trusted)`
-			trusted: T.optional(T.boolean)
+			trusted: T.optional(T.boolean),
+			// Write access was asked for and refused by the shell: the host's app version is not
+			// known yet, or differs from ours
+			readOnlyReason: T.optional(tEmbedReadOnlyReason)
 		})
 	),
 	error: T.optional(T.string)
@@ -1595,6 +1620,7 @@ export const tCloudilloMessage = T.taggedUnion('type')({
 	'embed:close.notify': tEmbedCloseNotify,
 	'embed:render.req': tEmbedRenderReq,
 	'embed:render.res': tEmbedRenderRes,
+	'embed:migrate.res': tEmbedMigrateRes,
 
 	// Settings messages
 	'settings:get.req': tSettingsGetReq,

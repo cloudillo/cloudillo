@@ -1089,6 +1089,11 @@ export const tContentTypeHandler = T.struct({
 	// Not `tAppManifest.version` (the app's own release version), which must not be
 	// used here.
 	formatVersion: T.optional(T.string),
+	// Highest document schema (`schema` in the Yjs meta map `m`) this bundle writes.
+	// Declaring it also opts the app in to the headless `migrate` embed mode.
+	docSchema: T.optional(T.number),
+	// Oldest document schema this bundle can migrate; older documents open read-only.
+	minDocSchema: T.optional(T.number),
 	// Declaring this claims the content type's search index for this app. Only
 	// one app per tenant may hold a claim; see the shell's format handler.
 	search: T.optional(tIndexRules),
@@ -1270,6 +1275,9 @@ export const tDocFormat = T.struct({
 	publisherIdTag: T.string,
 	appName: T.string,
 	formatVersion: T.optional(T.number),
+	// See `tContentTypeHandler.docSchema` / `.minDocSchema`
+	docSchema: T.optional(T.number),
+	minDocSchema: T.optional(T.number),
 	storeType: T.optional(T.string),
 	navParam: T.optional(T.string),
 	// Same validator as `tContentTypeHandler.search`. Both tiers were already

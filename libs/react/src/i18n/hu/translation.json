@@ -141,6 +141,8 @@
 	"Failed to copy reference": "A hivatkozás másolása nem sikerült",
 	"View only": "Csak megtekintés",
 	"Read-only: newer version": "Csak olvasható: újabb verzió",
+	"Read-only: old format": "Csak olvasható: régi formátum",
+	"This document uses an old format that this app version can no longer edit.": "Ez a dokumentum régi formátumú, amelyet az alkalmazás jelenlegi verziója már nem tud szerkeszteni.",
 	"This document was saved by a newer app version. Reload to edit.": "Ezt a dokumentumot az alkalmazás egy újabb verziója mentette. Töltsd újra a szerkesztéshez.",
 	"Offline · changes saved on this device": "Offline · a változások ezen az eszközön mentve",
 	"Offline · changes will sync when you reconnect": "Offline · a változások újracsatlakozáskor szinkronizálódnak",
@@ -164,5 +166,8 @@
 	"Something went wrong on the server. Try again later.": "Hiba történt a szerveren. Próbáld újra később.",
 	"Something went wrong. Try again.": "Valami hiba történt. Próbáld újra.",
 	"Couldn't load this": "Nem sikerült betölteni",
-	"This feature is not supported by this server.": "Ez a szerver nem támogatja ezt a funkciót."
+	"This feature is not supported by this server.": "Ez a szerver nem támogatja ezt a funkciót.",
+	"Read-only": "Csak olvasható",
+	"The server of this document did not answer, so it can't be edited yet.": "A dokumentum szervere nem válaszolt, ezért egyelőre nem szerkeszthető.",
+	"This document's server uses another app version. Choose how to open it in Settings > App versions.": "A dokumentum szervere másik alkalmazásverziót használ. A Beállítások > Alkalmazásverziók oldalon választhatod ki, hogyan nyíljon meg."
 }

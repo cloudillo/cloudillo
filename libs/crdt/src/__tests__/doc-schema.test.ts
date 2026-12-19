@@ -3,7 +3,12 @@
 
 import * as Y from 'yjs'
 
-import { checkDocSchema, docSchemaAtLeast, stampDocSchema } from '../doc-schema.js'
+import {
+	checkDocSchema,
+	docSchemaAtLeast,
+	docSchemaCapReason,
+	stampDocSchema
+} from '../doc-schema.js'
 
 function meta(schema?: unknown): Y.Map<unknown> {
 	const m = new Y.Doc().getMap<unknown>('m')
@@ -23,6 +28,26 @@ describe('checkDocSchema', () => {
 	})
 	it.each(['3', Number.NaN, -1, 1.5, 1e9])('treats an invalid schema %p as missing', (v) => {
 		expect(checkDocSchema(meta(v), 1)).toBe('rw')
+	})
+	it.each([
+		[undefined, 'old'],
+		['3', 'old'],
+		[1, 'old'],
+		[2, 'rw'],
+		[3, 'rw'],
+		[4, 'ro']
+	])('gates schema %p as %p with a floor of 2 and support up to 3', (v, expected) => {
+		expect(checkDocSchema(meta(v), 3, 2)).toBe(expected)
+	})
+})
+
+describe('docSchemaCapReason', () => {
+	it.each([
+		['ro', 'newer'],
+		['old', 'old'],
+		['rw', undefined]
+	] as const)('maps %p to %p', (check, reason) => {
+		expect(docSchemaCapReason(check)).toBe(reason)
 	})
 })
 

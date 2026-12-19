@@ -1313,7 +1313,8 @@ export class ApiClient {
 	/** Profile endpoints */
 	profiles = {
 		/** GET /me - Get own profile */
-		getOwn: () => this.request('GET', '/me', Types.tProfileKeys),
+		getOwn: (opts?: { signal?: AbortSignal }) =>
+			this.request('GET', '/me', Types.tProfileKeys, opts),
 
 		/** GET /me/app-domain — tenant's public app/web domain (for building share links) */
 		getAppDomain: () => this.request('GET', '/me/app-domain', Types.tAppDomainResult),
@@ -1660,7 +1661,7 @@ export class ApiClient {
 		 * @returns Setting value
 		 */
 		get: (name: string, opts?: { level?: 'global' | 'tenant' }) =>
-			this.request('GET', `/settings/${name}`, Types.tGetSettingResult, {
+			this.request('GET', `/settings/${encodeURIComponent(name)}`, Types.tGetSettingResult, {
 				query: { level: opts?.level }
 			}),
 
@@ -1674,7 +1675,7 @@ export class ApiClient {
 		 *   explicit, mirroring `get()` and `delete()`.
 		 */
 		update: (name: string, data: { value: unknown }, opts?: { level?: 'global' | 'tenant' }) =>
-			this.request('PUT', `/settings/${name}`, T.struct({}), {
+			this.request('PUT', `/settings/${encodeURIComponent(name)}`, T.struct({}), {
 				data,
 				query: { level: opts?.level }
 			}),
@@ -1686,7 +1687,7 @@ export class ApiClient {
 		 * @param opts.level - Required level: `'tenant'` or `'global'`.
 		 */
 		delete: (name: string, opts: { level: 'global' | 'tenant' }) =>
-			this.request('DELETE', `/settings/${name}`, T.nullValue, {
+			this.request('DELETE', `/settings/${encodeURIComponent(name)}`, T.nullValue, {
 				query: { level: opts.level }
 			})
 	}
@@ -1838,6 +1839,13 @@ export class ApiClient {
 
 		/** POST /search/reindex - Rebuild this tenant's full-text index. */
 		reindex: () => this.request('POST', '/search/reindex', Types.tReindexResult)
+	}
+
+	/** Document schema endpoints */
+	docSchemas = {
+		/** GET /doc-schemas - Document schemas this node supports. Public: needs no token. */
+		get: (opts?: { signal?: AbortSignal }) =>
+			this.request('GET', '/doc-schemas', Types.tDocSchemas, opts)
 	}
 
 	// ========================================================================
@@ -2076,6 +2084,10 @@ export class ApiClient {
 
 		/** GET /admin/backup - Backup running flag, last run and kept snapshots */
 		backupStatus: () => this.request('GET', '/admin/backup', Types.tBackupStatus),
+
+		/** GET /admin/doc-schemas - Document counts per content type and schema */
+		docSchemaCounts: () =>
+			this.request('GET', '/admin/doc-schemas', T.array(Types.tDocSchemaCount)),
 
 		/** POST /admin/backup - Start a backup in the background; 202, 409 while one runs */
 		runBackup: () => this.request('POST', '/admin/backup', T.nullValue),

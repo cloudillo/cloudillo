@@ -11,6 +11,7 @@ import {
 	CLOSE_NOT_FOUND,
 	CLOSE_UNAUTHORIZED,
 	docRef,
+	type EmbedReadOnlyReason,
 	type EmbedViewReportPayload,
 	getAppBus
 } from '@cloudillo/core'
@@ -47,6 +48,8 @@ export interface ViewEmbedProps {
 	canEdit?: boolean
 	/** Host keeps the embed selected (e.g. a selected canvas object) */
 	selected?: boolean
+	/** The shell opened it read-only although write access was asked for */
+	readOnlyReason?: EmbedReadOnlyReason
 	actions?: EmbedActions
 	onRetry?: () => void
 	onRequestAccess?: () => void
@@ -81,6 +84,7 @@ export function ViewEmbed({
 	active: forceActive,
 	canEdit = false,
 	selected,
+	readOnlyReason,
 	actions = {},
 	onRetry,
 	onRequestAccess,
@@ -216,6 +220,8 @@ export function ViewEmbed({
 				owner={owner}
 				drifted={report?.drifted}
 				currentNav={report?.nav}
+				readOnlyReason={readOnlyReason}
+				onRetry={onRetry}
 				actions={{ ...actions, onResetView: resetView }}
 				kind={kind}
 				settings={settings}
@@ -230,7 +236,7 @@ export function ViewEmbed({
 }
 
 export interface DocViewEmbedProps
-	extends Omit<ViewEmbedProps, 'src' | 'status' | 'onRetry' | 'stalled'> {
+	extends Omit<ViewEmbedProps, 'src' | 'status' | 'onRetry' | 'stalled' | 'readOnlyReason'> {
 	fileId: string
 	contentType: string
 	sourceFileId: string
@@ -382,6 +388,7 @@ function DocViewEmbedInner({
 			actions={actions}
 			src={embed.iframeSrc}
 			trusted={embed.trusted}
+			readOnlyReason={embed.readOnlyReason}
 			status={status}
 			nav={nav}
 			onAppReady={handleAppReady}

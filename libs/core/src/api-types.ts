@@ -730,6 +730,7 @@ export interface ListFilesQuery {
 	modifiedBefore?: string // Exclusive (ISO)
 	pinned?: boolean // Filter by pinned status (user-specific)
 	starred?: boolean // Filter by starred status (user-specific)
+	outdated?: boolean // Only CRDT documents below the document schema the node writes
 	sort?: 'name' | 'created' | 'modified' | 'recent' | 'size' // Sort field
 	foldersFirst?: boolean // Folders ahead of files (paging-safe, server-side)
 	sortDir?: 'asc' | 'desc' // Sort direction
@@ -767,6 +768,7 @@ export const tFileView = T.struct({
 	fileName: T.string,
 	size: T.optional(T.number), // Bytes of the `orig` variant; absent for folders and live docs
 	fileType: T.optional(T.string), // 'BLOB', 'CRDT', 'RTDB', 'FLDR'
+	docSchema: T.optional(T.nullable(T.number)), // Document schema; absent = not CRDT, or not read yet
 	createdAt: tIsoTime,
 	accessedAt: T.optional(tIsoTime), // Global access timestamp
 	modifiedAt: T.optional(tIsoTime), // Global modification timestamp
@@ -1674,6 +1676,25 @@ export const tAuditEvent = T.struct({
 	details: T.optional(T.unknown)
 })
 export type AuditEvent = T.TypeOf<typeof tAuditEvent>
+
+/** `GET /doc-schemas`: the document schema range a node supports, by content type. */
+export const tDocSchemas = T.record(
+	T.struct({ docSchema: T.number, minDocSchema: T.optional(T.number) })
+)
+export type DocSchemas = T.TypeOf<typeof tDocSchemas>
+
+/** `GET /admin/doc-schemas`: one row per content type and schema in use. */
+export const tDocSchemaCount = T.struct({
+	contentType: T.string,
+	/** A document the server has not read yet counts as 0; see `unreadCount` */
+	docSchema: T.number,
+	count: T.number,
+	/** How many of `count` the server has not read yet, so their schema is not known */
+	unreadCount: T.optional(T.number),
+	currentDocSchema: T.optional(T.number),
+	minDocSchema: T.optional(T.number)
+})
+export type DocSchemaCount = T.TypeOf<typeof tDocSchemaCount>
 
 export const tAdminAuditListResult = T.array(tAuditEvent)
 export type AdminAuditListResult = T.TypeOf<typeof tAdminAuditListResult>

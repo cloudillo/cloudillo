@@ -14,7 +14,7 @@ import type { Cell } from '@fortune-sheet/core'
 import ExcelJS from 'exceljs'
 import type * as Y from 'yjs'
 
-import { colIdToIndex, getOrCreateSheet, rowIdToIndex } from './ydoc-helpers'
+import { colIdToIndex, readSheet, rowIdToIndex } from './ydoc-helpers'
 import type { ColId, RowId, SheetId } from './yjs-types'
 
 /**
@@ -27,7 +27,8 @@ export async function downloadXlsxExport(yDoc: Y.Doc): Promise<void> {
 	let firstName = ''
 
 	for (const sheetId of sheetOrder.toArray()) {
-		const ySheet = getOrCreateSheet(yDoc, sheetId)
+		const ySheet = readSheet(yDoc, sheetId)
+		if (!ySheet) continue
 		const name = ySheet.name.toString() || 'Sheet'
 		if (!firstName) firstName = name
 

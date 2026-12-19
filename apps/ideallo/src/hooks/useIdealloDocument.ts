@@ -8,14 +8,13 @@
 
 import { getAppBus } from '@cloudillo/core'
 import { initPresence } from '@cloudillo/crdt'
-import { useCloudilloEditor, useDocSchemaGate } from '@cloudillo/react'
+import { useCloudilloEditor, useDocSchemaGate, useMigrateMode } from '@cloudillo/react'
 import * as React from 'react'
 import { useY } from 'react-yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import { QuillBinding } from 'y-quill'
 import * as Y from 'yjs'
 
-import { IDEALLO_SCHEMA } from '../crdt/document.js'
 import type {
 	ArrowStyle,
 	Routing,
@@ -30,6 +29,7 @@ import {
 	DEFAULT_START_ARROW,
 	getOrCreateDocument
 } from '../crdt/index.js'
+import { IDEALLO_MIN_SCHEMA, IDEALLO_SCHEMA } from '../schema.js'
 import { canKeepActive } from '../tools/index.js'
 import type { ShapePreview, ToolType } from '../tools/types.js'
 
@@ -139,15 +139,19 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 	// Get document structure (without initializing defaults)
 	const doc = React.useMemo(() => getOrCreateDocument(editor.yDoc, false), [editor.yDoc])
 
-	// Read-only until synced, and for good when the doc carries a newer schema
-	const cloudillo = useDocSchemaGate(editor, doc.m, IDEALLO_SCHEMA)
+	// Read-only until synced, and for good when the doc's schema is out of range
+	const cloudillo = useDocSchemaGate(editor, doc.m, IDEALLO_SCHEMA, IDEALLO_MIN_SCHEMA)
 
 	// Initialize document with defaults (and stamp the schema if writable) only after sync completes
+	const [docInitialized, setDocInitialized] = React.useState(false)
 	React.useEffect(() => {
 		if (cloudillo.synced) {
-			getOrCreateDocument(cloudillo.yDoc, true, cloudillo.access === 'write')
+			const canWrite = cloudillo.access === 'write'
+			getOrCreateDocument(cloudillo.yDoc, true, canWrite)
+			if (canWrite) setDocInitialized(true)
 		}
 	}, [cloudillo.yDoc, cloudillo.synced, cloudillo.access])
+	useMigrateMode(cloudillo, docInitialized, doc.m)
 
 	// Observe reactive CRDT data
 	// useY uses observeDeep, so it should trigger on nested Y.Text changes too
@@ -268,10 +272,9 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 
 	// Publish who we are. `initPresence` writes the same shape every Cloudillo
 	// app uses, under the same `user` field.
-	const renderMode = getAppBus().embedMode === 'render'
+	const { headless } = getAppBus()
 	React.useEffect(() => {
-		// A headless render is nobody: it publishes no presence
-		if (!awareness || renderMode) return
+		if (!awareness || headless) return
 		initPresence(awareness, {
 			idTag: cloudillo.idTag,
 			displayName: cloudillo.displayName,
@@ -279,7 +282,7 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 			// `cloudillo.idTag` falls back to it.
 			authenticated: cloudillo.authenticated
 		})
-	}, [awareness, renderMode, cloudillo.idTag, cloudillo.displayName, cloudillo.authenticated])
+	}, [awareness, headless, cloudillo.idTag, cloudillo.displayName, cloudillo.authenticated])
 
 	// Listen for awareness changes from remote clients
 	// IMPORTANT: Only update state when content actually changes to avoid

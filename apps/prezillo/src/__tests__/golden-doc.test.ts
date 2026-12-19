@@ -9,13 +9,8 @@
 import { checkDocSchema } from '@cloudillo/crdt'
 import * as Y from 'yjs'
 
-import {
-	getObject,
-	getOrCreateDocument,
-	PREZILLO_SCHEMA,
-	toObjectId,
-	updateObjectPosition
-} from '../crdt'
+import { getObject, getOrCreateDocument, toObjectId, updateObjectPosition } from '../crdt'
+import { PREZILLO_SCHEMA } from '../schema'
 import { GOLDEN_1_0, GOLDEN_1_0_FUTURE_SCHEMA } from './golden-doc-1.0.fixture'
 
 /** Load a base64-encoded Yjs update into a fresh doc */

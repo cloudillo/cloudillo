@@ -3,7 +3,8 @@
 
 import * as Y from 'yjs'
 
-import { getOrCreateDocument, PREZILLO_SCHEMA } from '../crdt'
+import { getOrCreateDocument } from '../crdt'
+import { PREZILLO_SCHEMA } from '../schema'
 
 describe('prezillo document schema gate', () => {
 	it('stamps a writable document with the current schema', () => {

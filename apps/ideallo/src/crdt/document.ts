@@ -8,10 +8,8 @@
 import { checkDocSchema, stampDocSchema } from '@cloudillo/crdt'
 import type * as Y from 'yjs'
 
+import { IDEALLO_MIN_SCHEMA, IDEALLO_SCHEMA } from '../schema.js'
 import type { StoredMeta, StoredObject, YIdealloDocument } from './stored-types.js'
-
-/** Schema this build writes (meta map `m`, key `schema`); a doc stamped higher is read-only */
-export const IDEALLO_SCHEMA = 1
 
 /**
  * Get or create the document structure from a Y.Doc
@@ -37,8 +35,8 @@ export function getOrCreateDocument(
 		paths: yDoc.getMap<string>('paths')
 	}
 
-	// Written by a newer schema: no init, no migration, no stamp
-	if (checkDocSchema(doc.m, IDEALLO_SCHEMA) === 'ro') return doc
+	// Written by a newer schema, or older than the floor: no init, no migration, no stamp
+	if (checkDocSchema(doc.m, IDEALLO_SCHEMA, IDEALLO_MIN_SCHEMA) !== 'rw') return doc
 	// A reader must not initialize or migrate either: those are writes too
 	if (!canWrite) return doc
 

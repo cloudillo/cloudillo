@@ -11,6 +11,7 @@
 	"Failed to name range": "Nem sikerült elnevezni a tartományt",
 	"Couldn't apply a change from another user": "Nem sikerült alkalmazni egy másik felhasználó módosítását",
 	"Import failed": "Az importálás sikertelen",
+	"Read-only document": "Csak olvasható dokumentum",
 	"Sheet": "Munkalap",
 	"Couldn't restore frozen rows and columns": "Nem sikerült visszaállítani a rögzített sorokat és oszlopokat",
 	"Couldn't save your last change": "Nem sikerült menteni az utolsó módosítást",

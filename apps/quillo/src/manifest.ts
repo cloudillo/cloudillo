@@ -9,6 +9,7 @@ import {
 } from '@cloudillo/core'
 
 import pkg from '../package.json'
+import { QUILLO_MIN_SCHEMA, QUILLO_SCHEMA } from './schema'
 
 /**
  * How the server should index a quillo document for full-text search.
@@ -64,6 +65,8 @@ export const manifest: AppManifest = {
 			// Major.minor is the document-format contract itself; patch counts
 			// compatible tweaks to the rules above.
 			formatVersion: '1.0.0',
+			docSchema: QUILLO_SCHEMA,
+			minDocSchema: QUILLO_MIN_SCHEMA,
 			search: SEARCH_INDEX_RULES,
 			embed: { view: 'reflow', namedViews: true }
 		}

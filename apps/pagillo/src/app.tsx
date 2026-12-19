@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { docBaseName, getApiUrl } from '@cloudillo/core'
+import { docBaseName, getApiUrl, getAppBus } from '@cloudillo/core'
 import { downloadYDocExport, initPresence } from '@cloudillo/crdt'
 import {
 	AppDocBar,
@@ -25,6 +25,8 @@ import {
 	Toasts,
 	useCloudilloEditor,
 	useDialog,
+	useDocSchemaGate,
+	useMigrateMode,
 	useToast
 } from '@cloudillo/react'
 import * as React from 'react'
@@ -59,7 +61,7 @@ import {
 	threadAnnouncements,
 	threadStates
 } from './crdt/frame-ops'
-import { registerNormalizer } from './crdt/normalize'
+import { useOpenNormalizer } from './crdt/open-gate'
 import { PAGE_SIZES } from './crdt/type-converters'
 import { caretBox, selFrom, selTo } from './editor/caret'
 import { useClipboard } from './editor/clipboard'
@@ -89,12 +91,13 @@ import { appLabel } from './embeds/record'
 import { EmbedRendersContext, useEmbedRenders } from './embeds/useEmbedRenders'
 import { PdfExportDialog } from './export/PdfExportDialog'
 import { oversetTarget, type PreflightRow } from './export/preflight'
-import { newerEngine, pageKey, useLayout } from './layout/useLayout'
+import { pageKey, useLayout } from './layout/useLayout'
 import { FormatPanel } from './panels/FormatPanel'
 import { LayoutBanner, LayoutsPanel } from './panels/LayoutEditor'
 import { PublicationSettings } from './panels/PublicationSettings'
 import { StylesPanel } from './panels/StylesPanel'
 import { TemplateGallery } from './panels/TemplateGallery'
+import { PAGILLO_MIN_SCHEMA, PAGILLO_SCHEMA } from './schema'
 import { Toolbar } from './toolbar/Toolbar'
 import { Banners, EngineStopped } from './view/Banners'
 import { flattenPages, PageList, pageDomId, scrollToPage, type Zoom } from './view/PageList'
@@ -116,9 +119,11 @@ type PanelTab = 'format' | 'styles'
 
 export function PagilloApp() {
 	const { t } = useTranslation()
-	const cl = useCloudilloEditor('pagillo')
+	const ungated = useCloudilloEditor('pagillo')
+	const doc = React.useMemo(() => openPublication(ungated.yDoc), [ungated.yDoc])
+	// Read-only until synced, and for good when the doc's schema is out of range
+	const cl = useDocSchemaGate(ungated, doc.m, PAGILLO_SCHEMA, PAGILLO_MIN_SCHEMA)
 	const { yDoc, provider, synced, error, access, ownerTag, token } = cl
-	const doc = React.useMemo(() => openPublication(yDoc), [yDoc])
 	const writer = access === 'write'
 	const layout = useLayout(synced ? yDoc : undefined, { synced, canWrite: writer })
 
@@ -195,33 +200,25 @@ export function PagilloApp() {
 		return true
 	}
 
-	// Story normaliser (bids): writers only, and never while an older engine is read-only.
-	const canNormalize = React.useRef(false)
-	canNormalize.current = writer && !layout.readOnlyReason
-	const normalizer = React.useRef<{ run(): void } | undefined>(undefined)
-	React.useEffect(() => {
-		if (!synced) return
-		// `readOnlyReason` lands a render after sync: re-check the skew synchronously.
-		const n = registerNormalizer(yDoc, doc, () => canNormalize.current && !newerEngine(doc))
-		normalizer.current = n
-		return () => {
-			n.dispose()
-			normalizer.current = undefined
-		}
-	}, [yDoc, doc, synced])
-	React.useEffect(() => {
-		// Access upgrade or skew cleared: fix whatever piled up meanwhile.
-		if (writer && !layout.readOnlyReason) normalizer.current?.run()
-	}, [writer, layout.readOnlyReason])
+	const migrateMode = getAppBus().embedMode === 'migrate'
+	const { headless } = getAppBus()
+	const normalizedOnce = useOpenNormalizer({
+		yDoc,
+		doc,
+		synced,
+		writer,
+		readOnlyReason: layout.readOnlyReason
+	})
+	useMigrateMode(cl, normalizedOnce, doc.m)
 
 	React.useEffect(() => {
-		if (!provider) return
+		if (!provider || headless) return
 		initPresence(provider.awareness, {
 			idTag: cl.idTag,
 			displayName: cl.displayName,
 			authenticated: cl.authenticated
 		})
-	}, [provider, cl.idTag, cl.displayName, cl.authenticated])
+	}, [provider, headless, cl.idTag, cl.displayName, cl.authenticated])
 
 	// Undo/redo fallback: keys no editor or frame layer handled, e.g. after drawing a text
 	// area in Edit layout (focus is on neither). Form fields keep their own undo.
@@ -281,7 +278,8 @@ export function PagilloApp() {
 	const awareness = provider?.awareness
 	const remote = useRemote({ awareness, yDoc, doc, editor, layout })
 	const src = React.useMemo(() => ({ ownerTag, token }), [ownerTag, token])
-	const embeds = useEmbedRenders(doc, cl.fileId)
+	// No source id, no renders: the shell refuses embeds from a headless migration
+	const embeds = useEmbedRenders(doc, migrateMode ? undefined : cl.fileId)
 	const frames = useFrames({
 		yDoc,
 		doc,
@@ -332,7 +330,7 @@ export function PagilloApp() {
 		const page = m && caretBox(editor.index.stories.get(m.story) ?? [], m.at)?.page
 		return m && page !== undefined ? { ...m, page } : undefined
 	}, [fsel, layoutEdit, mctx, doc, editor.index])
-	usePublishPresence(awareness, doc, {
+	usePublishPresence(headless ? undefined : awareness, doc, {
 		sel: editor.sel,
 		frames: frames.sel,
 		active: frames.active,

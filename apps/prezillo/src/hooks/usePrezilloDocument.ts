@@ -12,7 +12,12 @@ import {
 	RENDER_ANSWER_MARGIN_MS
 } from '@cloudillo/core'
 import { initPresence } from '@cloudillo/crdt'
-import { useCloudilloEditor, useDocSchemaGate, useViewReport } from '@cloudillo/react'
+import {
+	useCloudilloEditor,
+	useDocSchemaGate,
+	useMigrateMode,
+	useViewReport
+} from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useY } from 'react-yjs'
@@ -32,14 +37,9 @@ import {
 	updatePresentingView
 } from '../awareness'
 import type { ContainerId, ObjectId, TemplateId, ViewId, YPrezilloDocument } from '../crdt'
-import {
-	getOrCreateDocument,
-	getTemplateIdForPrototype,
-	getView,
-	PREZILLO_SCHEMA,
-	toViewId
-} from '../crdt'
+import { getOrCreateDocument, getTemplateIdForPrototype, getView, toViewId } from '../crdt'
 import { renderViewSvg } from '../export/pdf-export'
+import { PREZILLO_MIN_SCHEMA, PREZILLO_SCHEMA } from '../schema'
 
 export interface UsePrezilloDocumentResult {
 	// Cloudillo context
@@ -126,16 +126,20 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	// Get document structure (without initializing defaults)
 	const doc = React.useMemo(() => getOrCreateDocument(editor.yDoc, false), [editor.yDoc])
 
-	// Read-only until synced, and for good when the doc carries a newer schema
-	const cloudillo = useDocSchemaGate(editor, doc.m, PREZILLO_SCHEMA)
+	// Read-only until synced, and for good when the doc's schema is out of range
+	const cloudillo = useDocSchemaGate(editor, doc.m, PREZILLO_SCHEMA, PREZILLO_MIN_SCHEMA)
 
 	// Initialize document with defaults only after sync completes
 	// This ensures we don't overwrite server data
+	const [docInitialized, setDocInitialized] = React.useState(false)
 	React.useEffect(() => {
 		if (cloudillo.synced) {
-			getOrCreateDocument(cloudillo.yDoc, true, cloudillo.access === 'write')
+			const canWrite = cloudillo.access === 'write'
+			getOrCreateDocument(cloudillo.yDoc, true, canWrite)
+			if (canWrite) setDocInitialized(true)
 		}
 	}, [cloudillo.yDoc, cloudillo.synced, cloudillo.access])
+	useMigrateMode(cloudillo, docInitialized, doc.m)
 
 	// Observe reactive CRDT data
 	const objects = useY(doc.o)
@@ -415,11 +419,12 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	// Get awareness instance
 	const awareness = cloudillo.provider?.awareness ?? null
 
+	const { headless } = getAppBus()
+
 	// Publish who we are. `initPresence` writes the same shape every Cloudillo
 	// app uses, under the same `user` field.
 	React.useEffect(() => {
-		// A headless render is nobody: it publishes no presence
-		if (!awareness || renderMode) return
+		if (!awareness || headless) return
 		initPresence(awareness, {
 			idTag: cloudillo.idTag,
 			displayName: cloudillo.displayName,
@@ -427,13 +432,13 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 			// `cloudillo.idTag` falls back to it.
 			authenticated: cloudillo.authenticated
 		})
-	}, [awareness, renderMode, cloudillo.idTag, cloudillo.displayName, cloudillo.authenticated])
+	}, [awareness, headless, cloudillo.idTag, cloudillo.displayName, cloudillo.authenticated])
 
 	// Publish the slide we are on (following a presenter updates it too); none while editing a template
 	React.useEffect(() => {
-		if (!awareness || renderMode) return
+		if (!awareness || headless) return
 		setViewPresence(awareness, selectedTemplateId ? null : activeViewId)
-	}, [awareness, renderMode, activeViewId, selectedTemplateId])
+	}, [awareness, headless, activeViewId, selectedTemplateId])
 
 	// Listen for awareness changes from remote clients
 	React.useEffect(() => {

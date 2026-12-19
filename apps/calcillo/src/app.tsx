@@ -40,15 +40,15 @@ import {
 	useCopyEmbedLink,
 	useDebouncedValue,
 	useDialog,
+	useDocSchemaGate,
 	useEmbedLayout,
+	useMigrateMode,
 	useToast,
 	useViewReport
 } from '@cloudillo/react'
 
 import { setupAwareness } from './awareness'
 import {
-	DEFAULT_COLS,
-	DEFAULT_ROWS,
 	FORMULA_RECALC_DEBOUNCE_MS,
 	FORMULA_RECALC_MAX_DELAY_MS,
 	FROZEN_PANE_APPLY_DELAY_MS
@@ -64,7 +64,7 @@ import {
 } from './embed-view'
 import { downloadExport } from './export.js'
 import { downloadXlsxExport } from './export-xlsx.js'
-import { installCalcFonts, legacyFontName, loadCalcFonts } from './fonts'
+import { installCalcFonts, loadCalcFonts } from './fonts'
 import type { FreezeType } from './fortune-sheet-types'
 import { freezeSheet } from './fortune-sheet-types'
 import { generateSheetId } from './id-generator'
@@ -79,23 +79,18 @@ import {
 	type RangeAnchor,
 	type ResolvedRange
 } from './named-ranges'
+import { mayImport, needsReopen, openSheets, readSheets, schemaOk } from './open-document'
 import { PdfExportDialog, type PdfExportDialogProps } from './PdfExportDialog'
 import { renderRangeSvg } from './render-svg'
+import { CALCILLO_MIN_SCHEMA, CALCILLO_SCHEMA } from './schema'
 import { deleteSheet, transformOp } from './transform-ops'
 import {
 	createDebouncedThrottle,
 	createLocalEchoGuard,
-	DEV,
 	isValidSheetIdValue,
 	showUserError
 } from './utils'
-import {
-	ensureSheetDimensions,
-	getOrCreateSheet,
-	pruneInvalidMerges,
-	readSheet,
-	transformSheetToCelldata
-} from './ydoc-helpers'
+import { getOrCreateSheet, pruneInvalidMerges, readSheet } from './ydoc-helpers'
 import { applySheetYEvent } from './yjs-events'
 // Import modules
 import type { SheetId } from './yjs-types'
@@ -144,47 +139,6 @@ function fixSeededSelection(wb: WorkbookInstance | null) {
 	}
 }
 
-// Snapshot all sheets in sheetOrder for FortuneSheet's `data` prop.
-// `readOnly` (an embed) never writes: a sheet with missing structures renders empty.
-function readSheets(yDoc: Y.Doc, readOnly: boolean): FortuneSheet[] {
-	const data: FortuneSheet[] = []
-	const seenIds = new Set<string>()
-	// Wrap in transaction to prevent triggering ops
-	yDoc.transact(() => {
-		for (const sheetId of yDoc.getArray<SheetId>('sheetOrder').toArray()) {
-			// Dedupe by sheet ID (safety check for development StrictMode)
-			if (seenIds.has(sheetId)) {
-				if (DEV) console.warn('[Load] Duplicate sheet detected:', sheetId)
-				continue
-			}
-			seenIds.add(sheetId)
-			const sheet = readOnly ? readSheet(yDoc, sheetId) : getOrCreateSheet(yDoc, sheetId)
-			if (!sheet) {
-				data.push({ id: sheetId, name: '', celldata: [] })
-				continue
-			}
-			const { celldata, config } = transformSheetToCelldata(sheet)
-			data.push({ id: sheetId, name: sheet.name.toString(), celldata, config })
-		}
-	}, 'load') // Use origin='load' to identify this as a load operation
-	return data
-}
-
-/** Rewrite numeric legacy `ff`s (1–3) to their font names, so the editor's font list can't misread them */
-function normalizeLegacyFonts(yDoc: Y.Doc): void {
-	yDoc.transact(() => {
-		for (const sheetId of yDoc.getArray<SheetId>('sheetOrder').toArray()) {
-			const sheet = readSheet(yDoc, sheetId)
-			sheet?.rows.forEach((rowMap) => {
-				rowMap.forEach((cell, colId) => {
-					const name = legacyFontName(cell?.ff)
-					if (name) rowMap.set(colId, { ...cell, ff: name })
-				})
-			})
-		}
-	}, 'load')
-}
-
 installCalcFonts()
 
 /** Without the document after this long, the sheet area swaps its spinner for a load error. */
@@ -194,7 +148,11 @@ const reload = () => window.location.reload()
 
 export function CalcilloApp() {
 	const { t } = useTranslation()
-	const cloudillo = useCloudilloEditor(APP_NAME)
+	const editor = useCloudilloEditor(APP_NAME)
+	// Holds only `schema`; the older app metadata stays in `meta`
+	const m = editor.yDoc.getMap('m')
+	// Read-only until synced, and for good when the doc's schema is out of range
+	const cloudillo = useDocSchemaGate(editor, m, CALCILLO_SCHEMA, CALCILLO_MIN_SCHEMA)
 	const isReadOnly = cloudillo.access !== 'write'
 	const meta = cloudillo.yDoc.getMap('meta')
 	// Pick-view (the shell's view picker) runs the normal read-only UI and reports the live
@@ -202,7 +160,10 @@ export function CalcilloApp() {
 	const pickView = getAppBus().pickView
 	// Render mode (a host's headless `renderEmbed`): no Fortune, no presence, only render answers
 	const renderMode = getAppBus().embedMode === 'render'
-	const embedded = getAppBus().embedded && !pickView && !renderMode
+	// Headless migration (the shell's hidden iframe) behaves as a full writer, not an embed
+	const migrateMode = getAppBus().embedMode === 'migrate'
+	const { headless } = getAppBus()
+	const embedded = getAppBus().embedded && !pickView && !headless
 	const [loaded, setLoaded] = React.useState(false)
 	const [initialized, setInitialized] = React.useState(false)
 	const [origCellData, setOrigCellData] = React.useState<FortuneSheet[] | undefined>()
@@ -507,7 +468,7 @@ export function CalcilloApp() {
 
 	// Setup awareness on provider ready - use state instead of ref for dependency
 	React.useEffect(() => {
-		if (!cloudillo.provider || !workbookReady) return
+		if (!cloudillo.provider || !workbookReady || headless) return
 
 		// The idTag goes on the wire as-is; two tabs of the same user share a
 		// colour by design, and FortuneSheet already keys its presences by
@@ -595,8 +556,10 @@ export function CalcilloApp() {
 						workbookRef.current?.addSheet(sheetId)
 
 						// Load sheet data and set the name
-						const sheet = getOrCreateSheet(cloudillo.yDoc, sheetId as SheetId)
-						const sheetName = sheet.name.toString()
+						const sheetName = readSheet(
+							cloudillo.yDoc,
+							sheetId as SheetId
+						)?.name.toString()
 						if (sheetName) {
 							workbookRef.current?.setSheetName(sheetName, { id: sheetId })
 						}
@@ -641,7 +604,10 @@ export function CalcilloApp() {
 						structurallyChanged.add(sheetId)
 					}
 					try {
-						const sheet = getOrCreateSheet(cloudillo.yDoc, sheetId)
+						// Never fill in a missing part here: this also runs for a reader and in a
+						// document locked by its schema
+						const sheet = readSheet(cloudillo.yDoc, sheetId)
+						if (!sheet) continue
 						needsRecalc ||= applySheetYEvent(sheetId, sheet, workbookRef.current!, evt)
 					} catch (error) {
 						showUserError(
@@ -672,7 +638,7 @@ export function CalcilloApp() {
 			// order deletion and its merge repair always arrive as one atomic update.
 			if (structurallyChanged.size > 0) {
 				queueMicrotask(() => {
-					if (cancelled || cloudillo.yDoc.isDestroyed) return
+					if (cancelled || cloudillo.yDoc.isDestroyed || !schemaOk(m)) return
 					cloudillo.yDoc.transact(() => {
 						for (const sheetId of structurallyChanged) {
 							pruneInvalidMerges(getOrCreateSheet(cloudillo.yDoc, sheetId))
@@ -715,6 +681,13 @@ export function CalcilloApp() {
 
 		const bus = getAppBus()
 		const cleanup = bus.onImportData(async (payload) => {
+			if (!mayImport(bus.access, m)) {
+				const reason = t('Read-only document')
+				bus.notifyImportComplete(false, reason)
+				// The shell only logs it
+				toast.error(reason)
+				return
+			}
 			try {
 				// Decode base64 to ArrayBuffer
 				const binary = atob(payload.data)
@@ -751,44 +724,35 @@ export function CalcilloApp() {
 		})
 
 		return cleanup
-	}, [cloudillo.synced, cloudillo.yDoc, t])
+	}, [cloudillo.synced, cloudillo.yDoc, m, t, toast.error])
 
 	// Load workbook data - MUST wait for sync to complete before checking for sheets
 	// Otherwise race condition: multiple clients see empty sheets and each creates their own
 	React.useEffect(() => {
 		// Wait for BOTH: document is initialized AND sync has completed
 		if (!loaded || !cloudillo.synced || origCellData || renderMode) return
+		// `initialized` tells the shell the migration ran, so wait for a writer (late grant)
+		if (migrateMode && isReadOnly) return
 
-		const sheetOrder = cloudillo.yDoc.getArray<SheetId>('sheetOrder')
-
-		// Use sheetOrder array for consistent ordering across clients.
-		// An embed never creates the first sheet: it does not write to the document.
-		if (sheetOrder.length > 0 || embedded || pickView) {
-			if (!isReadOnly && !embedded && !pickView) normalizeLegacyFonts(cloudillo.yDoc)
-			setOrigCellData(readSheets(cloudillo.yDoc, embedded || pickView))
-		} else {
-			const data: FortuneSheet[] = []
-			// No sheets - create first sheet - MUST be in transaction!
-			cloudillo.yDoc.transact(() => {
-				const sheetId = generateSheetId()
-				const sheet = getOrCreateSheet(cloudillo.yDoc, sheetId)
-				ensureSheetDimensions(sheet, DEFAULT_ROWS, DEFAULT_COLS)
-
-				// Set the sheet name
-				sheet.name.insert(0, t('Sheet') + ' 1')
-
-				// Add to sheetOrder array for consistent ordering
-				sheetOrder.push([sheetId])
-
-				data.push({
-					id: sheetId,
-					name: t('Sheet') + ' 1'
-				})
+		setOrigCellData(
+			openSheets(cloudillo.yDoc, m, {
+				isReadOnly,
+				noEdit: embedded || pickView,
+				firstSheetName: `${t('Sheet')} 1`
 			})
-			setOrigCellData(data)
-		}
+		)
 		setInitialized(true)
-	}, [loaded, cloudillo.synced, origCellData])
+	}, [loaded, cloudillo.synced, origCellData, isReadOnly])
+
+	// Write access granted after a reader's open: open again, so the document gets migrated
+	React.useEffect(() => {
+		if (!origCellData || !cloudillo.synced || renderMode) return
+		if (!needsReopen(m, { isReadOnly, noEdit: embedded || pickView })) return
+		setOrigCellData(undefined)
+		setInitialized(false)
+		setWorkbookKey((k) => k + 1)
+	}, [origCellData, isReadOnly, cloudillo.synced])
+	useMigrateMode(cloudillo, initialized, m)
 
 	// The init effect above needs both `loaded` and `synced`, so the clock runs until it has
 	// produced `origCellData`, not until either flag arrives
@@ -836,8 +800,8 @@ export function CalcilloApp() {
 			const ySheets = cloudillo.yDoc.getMap('sheets')
 			for (const sheetId of ySheets.keys()) {
 				try {
-					const sheet = getOrCreateSheet(cloudillo.yDoc, sheetId as SheetId)
-					if (sheet.frozen && sheet.frozen.size > 0) {
+					const sheet = readSheet(cloudillo.yDoc, sheetId as SheetId)
+					if (sheet && sheet.frozen.size > 0) {
 						const frozenType = sheet.frozen.get('type') as string | undefined
 						if (frozenType) {
 							const rowFocus = sheet.frozen.get('rowFocus') as number | undefined

@@ -4,6 +4,7 @@
 import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
+import { PREZILLO_MIN_SCHEMA, PREZILLO_SCHEMA } from './schema'
 
 /**
  * How the server should index a prezillo document for full-text search.
@@ -99,6 +100,8 @@ export const manifest: AppManifest = {
 			// Major.minor is the document-format contract itself; patch counts
 			// compatible tweaks to the rules above.
 			formatVersion: '1.1.0',
+			docSchema: PREZILLO_SCHEMA,
+			minDocSchema: PREZILLO_MIN_SCHEMA,
 			search: SEARCH_INDEX_RULES
 		}
 	],

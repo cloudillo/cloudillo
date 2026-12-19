@@ -8,6 +8,7 @@
 import { checkDocSchema, docSchemaAtLeast, stampDocSchema } from '@cloudillo/crdt'
 import * as Y from 'yjs'
 
+import { PREZILLO_MIN_SCHEMA, PREZILLO_SCHEMA } from '../schema'
 import type { ContainerId } from './ids'
 import { generateContainerId, generateStyleId, generateViewId } from './ids'
 import { DEFAULT_PALETTE } from './palette-ops'
@@ -26,9 +27,6 @@ import type {
 } from './stored-types'
 import { getAbsoluteBoundsStored } from './transforms'
 import { compactPalette } from './type-converters'
-
-/** Document schema this client writes; a document stamped higher opens read-only. */
-export const PREZILLO_SCHEMA = 2
 
 /**
  * Get or create the Prezillo document structure from a Y.Doc
@@ -62,8 +60,8 @@ export function getOrCreateDocument(
 		tpo: yDoc.getMap<Y.Array<string>>('tpo')
 	}
 
-	// A document written by a newer schema is opened read-only: no init, no migration
-	if (checkDocSchema(doc.m, PREZILLO_SCHEMA) === 'ro') return doc
+	// Written by a newer schema, or older than the floor: read-only, no init, no migration
+	if (checkDocSchema(doc.m, PREZILLO_SCHEMA, PREZILLO_MIN_SCHEMA) !== 'rw') return doc
 	// A reader must not initialize or migrate either: those are writes too
 	if (!canWrite) return doc
 

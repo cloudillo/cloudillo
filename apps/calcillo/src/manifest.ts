@@ -4,6 +4,7 @@
 import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
+import { CALCILLO_MIN_SCHEMA, CALCILLO_SCHEMA } from './schema'
 
 /**
  * How the server should index a calcillo document for full-text search.
@@ -92,6 +93,8 @@ export const manifest: AppManifest = {
 			// The document format is unchanged; the patch bump records the index
 			// rules switching to an allowlist, which the server reindexes on.
 			formatVersion: '1.0.1',
+			docSchema: CALCILLO_SCHEMA,
+			minDocSchema: CALCILLO_MIN_SCHEMA,
 			search: SEARCH_INDEX_RULES,
 			// Ranges (`range:…`) and named ranges (`name:<id>`) embed at their natural pixel size
 			embed: { view: 'fixed', namedViews: true, render: ['svg'] }

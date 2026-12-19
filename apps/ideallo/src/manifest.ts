@@ -4,6 +4,7 @@
 import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
+import { IDEALLO_MIN_SCHEMA, IDEALLO_SCHEMA } from './schema.js'
 
 /**
  * How the server should index an ideallo document for full-text search.
@@ -77,6 +78,8 @@ export const manifest: AppManifest = {
 			// Major.minor is the document-format contract itself; patch counts
 			// compatible tweaks to the rules above.
 			formatVersion: '1.0.0',
+			docSchema: IDEALLO_SCHEMA,
+			minDocSchema: IDEALLO_MIN_SCHEMA,
 			search: SEARCH_INDEX_RULES,
 			embed: { view: 'fixed', namedViews: true, render: ['svg'] }
 		}

@@ -4,6 +4,7 @@
 import { type AppManifest, type FilePlaceholderSpec, ink, type VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
+import { PAGILLO_MIN_SCHEMA, PAGILLO_SCHEMA } from './schema'
 
 /** App icon glyph, on a 48 box */
 const GLYPH: VisualShape[] = [
@@ -53,7 +54,9 @@ export const manifest: AppManifest = {
 				{ mimeType: 'text/markdown', label: 'Markdown', extensions: ['.md', '.markdown'] }
 			],
 			storeTp: 'CRDT',
-			formatVersion: '1.0.0'
+			formatVersion: '1.0.0',
+			docSchema: PAGILLO_SCHEMA,
+			minDocSchema: PAGILLO_MIN_SCHEMA
 		}
 	],
 	capabilities: ['crdt'],

@@ -54,7 +54,7 @@ import {
 	refuseImport,
 	sanitizeFilename
 } from '@cloudillo/core'
-import { initPresence, openYDoc } from '@cloudillo/crdt'
+import { finishMigrate, initPresence, openYDoc } from '@cloudillo/crdt'
 import {
 	FONTS,
 	type FontCategory,
@@ -76,6 +76,7 @@ import { exportHtml } from './export/html.js'
 import i18n from './i18n.js'
 import { importMarkdown } from './import-markdown.js'
 import { registerTablePasteNormalizer } from './normalize-table-paste.js'
+import { connectSchemaGate, mayEdit, type SchemaGate } from './schema-gate.js'
 import {
 	applySectionVisibility,
 	currentSectionBid,
@@ -545,7 +546,10 @@ function updatePairingBadges(
 	// Pick-view (the shell's view picker) is the normal scrolling read-only editor, so it
 	// does not get the reflow-embed layout
 	const pickView = bus.pickView
-	if (bus.embedded && !pickView) document.body.classList.add('quillo-embed')
+	// Headless migration (the shell's hidden iframe) behaves as a full writer, not an embed
+	const migrateMode = bus.embedMode === 'migrate'
+	const embedView = bus.embedded && !pickView && !bus.headless
+	if (embedView) document.body.classList.add('quillo-embed')
 
 	// Set ownerTag for image URL construction (extract from URL hash, not bus.idTag which is the user's identity)
 	const [ownerTag, fileId] = docId.split(':')
@@ -565,11 +569,11 @@ function updatePairingBadges(
 
 	const yDoc = new Y.Doc()
 	const doc = await openYDoc(yDoc, docId)
-	awareness = doc.provider.awareness
+	if (!bus.headless) awareness = doc.provider.awareness
 	// Name and idTag only — the colour is derived from the idTag by whoever is
 	// LOOKING, so a peer cannot assert someone else's identity over awareness.
 	// Reads live bus state, so this also covers any push missed during the await.
-	initPresence(awareness, bus)
+	if (awareness) initPresence(awareness, bus)
 
 	// Read by the `createCursor` wrapper installed further down. Declared here
 	// because `bus.onThemeChange` keeps it current for the life of the document.
@@ -890,15 +894,36 @@ function updatePairingBadges(
 		editor.setContents = origSetContents
 	}
 
-	// Block ids: start after the binding exists AND the initial sync landed, so the
-	// first pass sees the whole document (legacy docs get ids from the first writer).
-	const startBlockIds = () => {
-		const normalizeBlockIds = registerBlockIdNormalizer(editor, () => bus.access === 'write')
-		// A corrective `auth:init.push` can upgrade a reader to writer.
-		bus.onIdentityChange(normalizeBlockIds)
+	const m = doc.yDoc.getMap('m')
+	let schemaGate: SchemaGate
+
+	// The one place that enables the editor. Pick-view never edits; an embed view only while the
+	// host has activated it.
+	const updateEditable = () => {
+		const active = embedView ? !!bus.viewLayout?.interactive : !pickView
+		editor.enable(active && mayEdit(bus.access, schemaGate))
+		// Shown to a writer while the schema is still unknown, so it does not pop in at the sync
+		const toolbar = document.getElementById('toolbar')
+		if (toolbar) toolbar.style.display = pickView || bus.access !== 'write' ? 'none' : ''
 	}
-	if (doc.provider.synced) startBlockIds()
-	else doc.provider.once('sync', startBlockIds)
+
+	// A corrective `auth:init.push` can change the access
+	bus.onIdentityChange(updateEditable)
+	updateEditable()
+	connectSchemaGate({
+		yDoc: doc.yDoc,
+		m,
+		provider: doc.provider,
+		offlineCached: doc.offlineCached,
+		bus,
+		migrateMode,
+		onGate: (gate) => {
+			schemaGate = gate
+			updateEditable()
+		},
+		startNormalizer: () => registerBlockIdNormalizer(editor, () => bus.access === 'write'),
+		finishMigrate: () => void finishMigrate(doc.provider, m)
+	})
 
 	// quill-cursors fixes a cursor's colour at creation, and `createCursor`
 	// (wrapper and all) hands back an existing cursor untouched for an id it
@@ -934,9 +959,6 @@ function updatePairingBadges(
 	if (pickView) {
 		// Pick-view source: the section at the cursor, else the whole document (no nav).
 		// Free navigation; the initial nav only scrolls to its section, once.
-		editor.enable(false)
-		const toolbar = document.getElementById('toolbar')
-		if (toolbar) toolbar.style.display = 'none'
 		const qlEditor = document.querySelector<HTMLElement>('.ql-editor')
 		const report = () => {
 			const bid = currentSectionBid(editor)
@@ -964,13 +986,13 @@ function updatePairingBadges(
 		})
 		editor.on('text-change', report)
 		bus.onDocInfo(report)
-	} else if (bus.embedded) {
+	} else if (embedView) {
 		// Embed view source: toolbar hidden by `body.quillo-embed` CSS; editable
 		// only while the host has activated the embed, and only for writers.
 		const editorEl = document.getElementById('editor')
 		const applyLayout = () => {
 			const layout = bus.viewLayout
-			editor.enable(bus.access === 'write' && !!layout?.interactive)
+			updateEditable()
 			if (editorEl) {
 				editorEl.style.fontSize = layout?.textScale ? `${layout.textScale * 100}%` : ''
 			}
@@ -1024,11 +1046,6 @@ function updatePairingBadges(
 				if (parseNav(nav ?? '').kind === 'sec') report()
 			})
 		}
-	} else if (bus.access !== 'write') {
-		// Set read-only mode based on access level
-		editor.enable(false)
-		const toolbar = document.getElementById('toolbar')
-		if (toolbar) toolbar.style.display = 'none'
 	}
 
 	// Alt text: the formatter's AltTextAction (writers only) and every new image insert
@@ -1202,7 +1219,8 @@ function updatePairingBadges(
 
 	// Create color pickers
 	const colorPicker = createColorPicker('color', (color) => {
-		editor.format('color', color || false)
+		// 'user': dropped while the editor is locked
+		editor.format('color', color || false, 'user')
 		if (color && colorIndicator) {
 			colorIndicator.style.backgroundColor = color
 			_currentTextColor = color
@@ -1210,7 +1228,7 @@ function updatePairingBadges(
 	})
 
 	const backgroundPicker = createColorPicker('background', (color) => {
-		editor.format('background', color || false)
+		editor.format('background', color || false, 'user')
 		if (color && backgroundIndicator) {
 			backgroundIndicator.style.backgroundColor = color
 			_currentBackgroundColor = color

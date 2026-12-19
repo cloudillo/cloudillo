@@ -9,9 +9,10 @@
 import { checkDocSchema } from '@cloudillo/crdt'
 import * as Y from 'yjs'
 
-import { getOrCreateDocument, IDEALLO_SCHEMA } from '../crdt/document.js'
+import { getOrCreateDocument } from '../crdt/document.js'
 import { toObjectId } from '../crdt/ids.js'
 import { getAllObjects, getObject, updateObject } from '../crdt/object-ops.js'
+import { IDEALLO_SCHEMA } from '../schema.js'
 import { GOLDEN_1_0, GOLDEN_1_0_FUTURE_SCHEMA } from './golden-doc-1.0.fixture.js'
 
 /** Load a base64-encoded Yjs update into a fresh doc */

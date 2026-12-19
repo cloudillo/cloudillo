@@ -3,7 +3,8 @@
 
 import * as Y from 'yjs'
 
-import { getOrCreateDocument, IDEALLO_SCHEMA } from '../crdt/document.js'
+import { getOrCreateDocument } from '../crdt/document.js'
+import { IDEALLO_SCHEMA } from '../schema.js'
 
 describe('ideallo document schema gate', () => {
 	it('stamps a writable document with the current schema', () => {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { FetchError, fetchAll, type TenantView } from '@cloudillo/core'
+import { FetchError, fetchAll, type MemoryStatus, type TenantView } from '@cloudillo/core'
 import {
 	Alert,
 	Button,
@@ -59,6 +59,7 @@ export function AdminOverview() {
 	const [tenants, setTenants] = React.useState<TenantView[]>([])
 	const [invitations, setInvitations] = React.useState<Ref[]>([])
 	const [loading, setLoading] = React.useState(true)
+	const [memory, setMemory] = React.useState<MemoryStatus['status']>()
 
 	// Load data
 	React.useEffect(
@@ -89,6 +90,18 @@ export function AdminOverview() {
 				}
 			}
 			load()
+		},
+		[auth, api]
+	)
+
+	// On its own, so a failure costs only the memory warning
+	React.useEffect(
+		function loadMemory() {
+			if (!auth || !api) return
+			api.admin
+				.memoryStatus()
+				.then((res) => setMemory(res.status))
+				.catch((err) => console.error('Failed to load memory status:', err))
 		},
 		[auth, api]
 	)
@@ -149,6 +162,27 @@ export function AdminOverview() {
 					}
 				>
 					{t('Password resets and email notifications will not work')}
+				</Alert>
+			)}
+
+			{(memory === 'low' || memory === 'critical') && (
+				<Alert
+					color={memory === 'critical' ? 'error' : 'warning'}
+					className="animate-fade-slide-up"
+					title={
+						memory === 'critical'
+							? t('Memory is almost full')
+							: t('Memory is getting low')
+					}
+					actions={
+						<Button color="primary" href={siteAdminPath('memory')}>
+							{t('View')}
+						</Button>
+					}
+				>
+					{memory === 'critical'
+						? t('The server may slow down, or the system may stop it.')
+						: t('See what is using it and how to use less.')}
 				</Alert>
 			)}
 

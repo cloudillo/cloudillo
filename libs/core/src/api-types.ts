@@ -1696,6 +1696,43 @@ export const tDocSchemaCount = T.struct({
 })
 export type DocSchemaCount = T.TypeOf<typeof tDocSchemaCount>
 
+/** `GET /admin/memory`: what uses the server's memory, in bytes. A figure the server could
+ *  not read is absent, never 0. */
+export const tMemoryStatus = T.struct({
+	/** When the server process started */
+	startedAt: tIsoTime,
+	total: T.optional(T.number),
+	/** Highest `total` since `startedAt` */
+	peak: T.optional(T.number),
+	/** The tighter of the machine's memory and the container's limit */
+	capacity: T.optional(
+		T.struct({
+			kind: T.literal('machine', 'container').catch('unknown'),
+			bytes: T.number,
+			available: T.number
+		})
+	),
+	/** Absent when `capacity` is; `'unknown'` is treated the same */
+	status: T.optional(T.literal('ok', 'low', 'critical').catch('unknown')),
+	docCache: T.optional(T.struct({ bytes: T.number, files: T.number })),
+	/** `bytes` is an estimate, as are `mainDb` and `smallCaches` */
+	openDocs: T.struct({ bytes: T.number, count: T.number }),
+	mainDb: T.optional(T.number),
+	smallCaches: T.number,
+	/** At most 5, the largest first */
+	topAccounts: T.optional(
+		T.array(
+			T.struct({
+				idTag: T.string,
+				name: T.string,
+				cacheBytes: T.number,
+				openDocs: T.number
+			})
+		)
+	)
+})
+export type MemoryStatus = T.TypeOf<typeof tMemoryStatus>
+
 export const tAdminAuditListResult = T.array(tAuditEvent)
 export type AdminAuditListResult = T.TypeOf<typeof tAdminAuditListResult>
 

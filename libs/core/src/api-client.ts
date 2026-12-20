@@ -2089,6 +2089,9 @@ export class ApiClient {
 		docSchemaCounts: () =>
 			this.request('GET', '/admin/doc-schemas', T.array(Types.tDocSchemaCount)),
 
+		/** GET /admin/memory - What uses the server's memory, and how much is left */
+		memoryStatus: () => this.request('GET', '/admin/memory', Types.tMemoryStatus),
+
 		/** POST /admin/backup - Start a backup in the background; 202, 409 while one runs */
 		runBackup: () => this.request('POST', '/admin/backup', T.nullValue),
 

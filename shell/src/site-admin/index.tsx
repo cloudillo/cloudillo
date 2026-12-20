@@ -9,6 +9,7 @@ import { Navigate, Outlet, Route, useLocation, useMatch } from 'react-router-dom
 import { useCtx } from '../context/index.js'
 import {
 	IcDatabase,
+	IcDevice,
 	IcFiles,
 	IcHistory,
 	IcIdp,
@@ -28,6 +29,7 @@ import { DocSchemas } from './doc-schemas.js'
 import { EmailSettings } from './email.js'
 import { SuggestedProvidersSettings } from './idps.js'
 import { Invitations } from './invitations.js'
+import { Memory } from './memory.js'
 import { AdminOverview } from './overview.js'
 import { ProxySites } from './proxy-sites.js'
 import { ServerSettings } from './server.js'
@@ -113,6 +115,11 @@ export function SiteAdmin({ title, children }: { title: string; children?: React
 							icon={<IcFiles />}
 							label={t('Document formats')}
 						/>
+						<Nav.Item
+							href={siteAdminPath('memory')}
+							icon={<IcDevice />}
+							label={t('Memory')}
+						/>
 					</Nav.Section>
 				</Nav>
 			</Fcd.Filter>
@@ -157,6 +164,8 @@ function siteAdminTitle(
 			return t('Backup')
 		case 'doc-schemas':
 			return t('Document formats')
+		case 'memory':
+			return t('Memory')
 		default:
 			return t('Administration')
 	}
@@ -212,6 +221,7 @@ export function siteAdminRoutes() {
 			<Route path="audit" element={<AuditLog />} />
 			<Route path="backup" element={<Backup />} />
 			<Route path="doc-schemas" element={<DocSchemas />} />
+			<Route path="memory" element={<Memory />} />
 		</Route>
 	)
 }

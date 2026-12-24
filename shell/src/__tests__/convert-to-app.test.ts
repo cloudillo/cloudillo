@@ -6,9 +6,9 @@
  * returns the path to open it at. Text is normalised here, once: a BOM must not reach the app.
  */
 
-import { jest } from '@jest/globals'
-import type { AppManifest, ApiClient } from '@cloudillo/core'
+import type { ApiClient, AppManifest } from '@cloudillo/core'
 import { MAX_FILE_PREVIEW_BYTES } from '@cloudillo/core'
+import { jest } from '@jest/globals'
 import type { TFunction } from 'i18next'
 
 import { canConvert, convertToApp, fetchConvertSource } from '../apps/files/convert-to-app.js'

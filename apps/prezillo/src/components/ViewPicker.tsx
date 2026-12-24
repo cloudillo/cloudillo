@@ -37,8 +37,8 @@ import { IcAudience, IcOwner, IcPlay, IcStop } from '../icons'
 import { detectExternalDisplay } from '../presenter'
 import { mergeClasses } from '../utils'
 import type { SlideMenuCmds } from './SlideMenu'
-import type { ViewOccupants } from './SlideThumbnail'
 import { SlideMenu, useSlideMenu } from './SlideMenu'
+import type { ViewOccupants } from './SlideThumbnail'
 import { SlideThumbnail } from './SlideThumbnail'
 
 /** View navigation commands */

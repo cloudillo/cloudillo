@@ -11,10 +11,10 @@
  *   node download-fonts.js --force  # Re-download all fonts
  */
 
-import { execFile, execFileSync } from 'child_process'
 import { createHash } from 'node:crypto'
 import { availableParallelism } from 'node:os'
 import { promisify } from 'node:util'
+import { execFile, execFileSync } from 'child_process'
 import {
 	existsSync,
 	mkdirSync,

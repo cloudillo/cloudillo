@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import * as React from 'react'
 import { VBox } from '@cloudillo/react'
+import * as React from 'react'
 import { MasonryPhotoAlbum, RowsPhotoAlbum } from 'react-photo-album'
 import 'react-photo-album/rows.css'
 import 'react-photo-album/masonry.css'

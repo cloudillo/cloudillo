@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { FONT_METRICS } from '@cloudillo/fonts/font-metrics'
+
 import type { DLItem, FontRef, LineGeom } from '../display-list.js'
 import { type Fx, unitsToFx } from '../fixed.js'
 import type { ShapedRun } from '../shape/hb.js'

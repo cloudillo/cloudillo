@@ -32,8 +32,8 @@ import {
 	useConversationsReload
 } from './hooks/useConversations.js'
 import { useMessages } from './hooks/useMessages.js'
-import { useTypingReceiver } from './hooks/useTyping.js'
 import { usePendingInvites } from './hooks/usePendingInvites.js'
+import { useTypingReceiver } from './hooks/useTyping.js'
 import { InboxList } from './inbox/InboxList.js'
 
 // Layout host:

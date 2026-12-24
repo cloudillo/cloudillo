@@ -7,7 +7,6 @@
 // (`<case>.pdf`, `<case>-pdfa.pdf`) — `scripts/verapdf.sh` validates those.
 
 import { mkdir, writeFile } from 'node:fs/promises'
-
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals'
 
 import type { PageDL } from '../display-list.js'

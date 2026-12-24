@@ -106,6 +106,27 @@ export type {
 	GradientStop,
 	GradientType
 } from './types/gradient'
+// Keyboard access
+export { cycleIndex, selectionCycleIndex } from './utils/a11y'
+// Clipboard codec
+export {
+	CANVAS_CLIPBOARD_PREFIX,
+	type CanvasClipboardSource,
+	canvasPasteOffset,
+	clipboardFileIds,
+	clipboardImageFile,
+	clipboardSource,
+	decodeCanvasClipboard,
+	encodeCanvasClipboard,
+	hasValidFileRef,
+	isBounds,
+	isForeignClipboard,
+	linkClipboardFiles,
+	pastedImageName,
+	resolveForeignPaste,
+	uploadPastedImage,
+	withoutFileRefs
+} from './utils/clipboard'
 // Shared stored-code vocabularies (prezillo/ideallo type-converters)
 export {
 	ANCHOR_CODE,
@@ -114,6 +135,7 @@ export {
 	TEXT_ALIGN_CODE,
 	VERT_ALIGN_CODE
 } from './utils/code-maps'
+export { isEditableTarget } from './utils/editable-target'
 export type {
 	LinearGradientDef,
 	RadialGradientDef,
@@ -142,28 +164,5 @@ export {
 	findStackedObjectsForSelection,
 	zOrderTarget
 } from './utils/stacking'
-// Clipboard codec
-export {
-	CANVAS_CLIPBOARD_PREFIX,
-	type CanvasClipboardSource,
-	canvasPasteOffset,
-	clipboardFileIds,
-	clipboardImageFile,
-	clipboardSource,
-	decodeCanvasClipboard,
-	encodeCanvasClipboard,
-	hasValidFileRef,
-	isBounds,
-	isForeignClipboard,
-	linkClipboardFiles,
-	pastedImageName,
-	resolveForeignPaste,
-	uploadPastedImage,
-	withoutFileRefs
-} from './utils/clipboard'
-export { isEditableTarget } from './utils/editable-target'
-
-// Keyboard access
-export { cycleIndex, selectionCycleIndex } from './utils/a11y'
 
 // vim: ts=4

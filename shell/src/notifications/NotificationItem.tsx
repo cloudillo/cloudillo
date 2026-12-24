@@ -6,8 +6,8 @@ import {
 	Button,
 	HBox,
 	ListItem,
-	ProfilePopover,
 	ProfilePicture,
+	ProfilePopover,
 	Text,
 	TimeFormat
 } from '@cloudillo/react'

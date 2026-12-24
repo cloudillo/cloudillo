@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { FALLBACK_FACE_FAMILY } from '@cloudillo/fonts/metadata'
+
 import { ptToFx } from '../fixed.js'
 import type { CharProps, Marks, ParagraphProps, StyleDef } from '../model.js'
 

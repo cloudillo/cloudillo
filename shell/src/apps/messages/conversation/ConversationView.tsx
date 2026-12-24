@@ -12,9 +12,9 @@ import {
 	HBox,
 	IcBack,
 	IcInfo,
+	Icon,
 	IcPin,
 	IcSearch,
-	Icon,
 	LoadError,
 	MenuHeader,
 	MenuItem,
@@ -41,12 +41,12 @@ import {
 } from '../../../read-position.js'
 import { Composer } from '../composer/Composer.js'
 import { useAttachments } from '../composer/useAttachments.js'
-import { useConvPrefs } from '../hooks/useConvPrefs.js'
+import { ConvSearchField, useConvSearch } from '../details/SearchResults.js'
 import { conversationsAtom, useConversationsReload } from '../hooks/useConversations.js'
+import { useConvPrefs } from '../hooks/useConvPrefs.js'
 import type { UseMessages } from '../hooks/useMessages.js'
 import { receiptPoints, seenBy, useReceipts } from '../hooks/useReceipts.js'
 import { useTypingSender } from '../hooks/useTyping.js'
-import { ConvSearchField, useConvSearch } from '../details/SearchResults.js'
 import type { ActionEvt } from '../types.js'
 import { effectiveRole, myGroupRole } from '../types.js'
 import type { MessageMenuSlots } from './MessageActions.js'

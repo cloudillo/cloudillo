@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ApiClient } from '@cloudillo/core'
-import { jest } from '@jest/globals'
 import type { ActionView } from '@cloudillo/types'
+import { jest } from '@jest/globals'
 
 import { mergeHomeUserData } from '../apps/feed/feed-query.js'
 

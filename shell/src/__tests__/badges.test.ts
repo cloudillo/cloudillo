@@ -6,8 +6,8 @@
  * the unsigned checks on shown badge tokens.
  */
 
-import { jest } from '@jest/globals'
 import type { ActionView } from '@cloudillo/types'
+import { jest } from '@jest/globals'
 
 // The profile-page hook's imports: React context, unused here.
 jest.unstable_mockModule('../context/index.js', () => ({ useApiContext: () => {} }))

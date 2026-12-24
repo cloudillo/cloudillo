@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 
 import { retryAfterMinutes } from '../auth/utils.js'
 import { activeContextAtom, isContextLeader, useContextAwareApi, useCtx } from '../context/index.js'
+import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import {
 	IcDevice,
 	IcInstall,
@@ -35,7 +36,6 @@ import {
 	IcServer,
 	IcSync
 } from '../icons.js'
-import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import { resetAppCache, type UsePWA } from '../pwa.js'
 import { settingsPath, siteAdminPath } from '../routes.js'
 import { subscribeNotifications } from './notifications.js'

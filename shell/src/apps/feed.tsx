@@ -36,8 +36,8 @@ import {
 	MenuItem,
 	Meta,
 	Panel,
-	ProfilePopover,
 	ProfilePicture,
+	ProfilePopover,
 	parseChannel,
 	RichText,
 	RichTextInput,
@@ -76,9 +76,9 @@ import '@cloudillo/react/components.css'
 
 import {
 	useApiContext,
+	useCanModerate,
 	useCommunitiesList,
 	useContextAwareApi,
-	useCanModerate,
 	useCtx,
 	useCurrentContextIdTag,
 	useProfileTrust
@@ -107,6 +107,8 @@ import { feedViewModeAtom } from './feed/atoms.js'
 import { HatComposeStrip, useHatFor } from './feed/ComposePanel.js'
 import { type DocPostIntent, pendingDocPostAtom } from './feed/doc-post-intent.js'
 import { FeedFilterBar } from './feed/FeedFilterBar.js'
+import { FeedInfoPanel } from './feed/FeedInfoPanel.js'
+import { FeedSidebar, SOURCE_FILTERS } from './feed/FeedSidebar.js'
 import {
 	accessToQuery,
 	applyStarOverlay,
@@ -122,10 +124,6 @@ import {
 	mergeHomeUserData,
 	sourceToQuery
 } from './feed/feed-query.js'
-import { useDecideHeld } from './feed/useDecideHeld.js'
-import { useHomeApi } from './feed/useHomeApi.js'
-import { FeedInfoPanel } from './feed/FeedInfoPanel.js'
-import { FeedSidebar, SOURCE_FILTERS } from './feed/FeedSidebar.js'
 import {
 	type AudienceTarget,
 	CommentBadge,
@@ -146,18 +144,20 @@ import {
 	useUnreadPosts
 } from './feed/index.js'
 import { LiveDocCard } from './feed/LiveDocCard.js'
-import { NewPostButton } from './feed/NewPostButton.js'
 import { parseLiveDocContent } from './feed/live-doc.js'
+import { NewPostButton } from './feed/NewPostButton.js'
 import { Document, hasPlayableVariant, Images, Video } from './feed/PostMedia.js'
 import { PostThumb } from './feed/PostThumb.js'
 import { pendingQuoteAtom } from './feed/quote-intent.js'
-import { getVisibilityMeta } from './feed/VisibilitySelector.js'
 import {
 	feedSnapshotEpoch,
 	getFeedSnapshot,
 	pickSnapshot,
 	setFeedSnapshot
 } from './feed/snapshot.js'
+import { useDecideHeld } from './feed/useDecideHeld.js'
+import { useHomeApi } from './feed/useHomeApi.js'
+import { getVisibilityMeta } from './feed/VisibilitySelector.js'
 import { useEnterableRooms } from './shared/RoomPicker.js'
 
 //////////////////////

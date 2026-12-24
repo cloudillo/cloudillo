@@ -77,9 +77,9 @@ import 'yet-another-react-lightbox/styles.css'
 import type { Profile } from '@cloudillo/types'
 import Zoom from 'yet-another-react-lightbox/plugins/zoom'
 
+import { applyDecision } from '../apps/feed/feed-query.js'
 import { ComposePanel } from '../apps/feed/index.js'
 import { pendingQuoteAtom } from '../apps/feed/quote-intent.js'
-import { applyDecision } from '../apps/feed/feed-query.js'
 import { useDecideHeld } from '../apps/feed/useDecideHeld.js'
 import { ActionComp, type ActionEvt, type ActionStat, ComposeTrigger } from '../apps/feed.js'
 import { CommunityMap } from '../communities/CommunityMap.js'
@@ -138,8 +138,8 @@ import {
 } from './relationship.js'
 import { roleLabels } from './role-labels.js'
 import { TrustBanner } from './TrustBanner.js'
-import { useRelationship } from './use-relationship.js'
 import { TrustChip } from './TrustChip.js'
+import { useRelationship } from './use-relationship.js'
 
 const REFRESH_ATTEMPTS = 10
 const MAX_BACKOFF_MS = 8000

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { Font } from 'harfbuzzjs'
+
 import type { FontRef } from '../display-list.js'
 import { harfBuzz } from '../shape/hb.js'
 

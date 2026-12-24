@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import * as T from '@symbion/runtype'
+
 import { tListShareEntriesResult } from '../api-types'
 
 const row = {

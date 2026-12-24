@@ -24,6 +24,7 @@ import {
 	useCtx,
 	useCurrentContextIdTag
 } from '../context/index.js'
+import { isNativeApp } from '../native-bridge.js'
 import type { UsePWA } from '../pwa.js'
 import {
 	contextPath,
@@ -33,7 +34,6 @@ import {
 	sectionMatch,
 	settingsPath
 } from '../routes.js'
-import { isNativeApp } from '../native-bridge.js'
 import { AccessKeysSettings, KeyEdit, KeyNew } from './access-keys/index.js'
 import { AppearanceSettings } from './appearance.js'
 import { SettingsDetailsContext } from './details-slot.js'
@@ -62,8 +62,8 @@ import {
 } from '../icons.js'
 import { AppVersionSettings } from './app-versions.js'
 import { AppMenuSettings } from './apps.js'
-import { BadgeSettings } from './badges.js'
 import { AuditLogSettings } from './audit-log.js'
+import { BadgeSettings } from './badges.js'
 import { CalendarSettings } from './calendar.js'
 import { CommunityGeneralSettings } from './community-general.js'
 import { FilesSettings } from './files.js'

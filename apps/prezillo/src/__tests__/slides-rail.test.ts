@@ -6,9 +6,8 @@
  * which slide, and presentation navigation (start slide, "New slide after").
  */
 
-import * as Y from 'yjs'
-
 import type { PresenceEntry } from '@cloudillo/core'
+import * as Y from 'yjs'
 
 import { initialPresentedIndex } from '../components/PresentationMode'
 import { deleteFocusTarget, slideKeyAction } from '../components/SlidesRail'

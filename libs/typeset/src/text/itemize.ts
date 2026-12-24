@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import bidiFactory from 'bidi-js'
+
 import type { FontRef } from '../display-list.js'
 import type { Fx } from '../fixed.js'
 import { type FetchBytes, loadFace } from '../fonts/loader.js'

@@ -47,9 +47,9 @@ import { deviceName, TotpCodeField, TotpEnrollInfo } from '../auth/auth.js'
 import { useCtx } from '../context/index.js'
 import { IcApiKey, IcPasskey } from '../icons.js'
 import {
+	installToken,
 	deleteApiKey as swDeleteApiKey,
 	getApiKey as swGetApiKey,
-	installToken,
 	setApiKey as swSetApiKey
 } from '../pwa.js'
 import { settingsPath } from '../routes.js'

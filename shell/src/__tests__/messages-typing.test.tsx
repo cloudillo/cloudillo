@@ -8,8 +8,8 @@
  * `.test.tsx` so jest gives this suite the jsdom environment (see jest.config.cjs).
  */
 
-import { jest } from '@jest/globals'
 import type { ActionView } from '@cloudillo/types'
+import { jest } from '@jest/globals'
 import { act, renderHook } from '@testing-library/react'
 import { atom, createStore, Provider } from 'jotai'
 import * as React from 'react'

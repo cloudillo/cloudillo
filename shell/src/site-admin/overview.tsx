@@ -23,6 +23,7 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import {
 	IcAvailable,
 	IcDatabase,
@@ -32,7 +33,6 @@ import {
 	IcTrash,
 	IcUnavailable
 } from '../icons.js'
-import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import { HOME_BASE, settingsPath, siteAdminPath } from '../routes.js'
 import { useSettings } from '../settings/settings.js'
 

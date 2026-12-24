@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import {
-	embedLabel,
 	type EmbedRenderContext,
+	embedLabel,
 	type RenderEmbedOutcome,
 	renderEmbedMap
 } from '@cloudillo/core'

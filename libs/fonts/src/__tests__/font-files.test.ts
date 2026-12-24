@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { existsSync } from 'node:fs'
+
 import { getFontFileUrl } from '../font-files'
 import { FONTS } from '../metadata'
 

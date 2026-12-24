@@ -21,7 +21,6 @@ import {
 import { removeChildRef } from './object-ops'
 import type { ResolvedViewBackground, SnapGuide, ViewNode } from './runtime-types'
 import type { ChildRef, LegacyStoredView, StoredView, YPrezilloDocument } from './stored-types'
-import { getViewOrigin } from './view-layout'
 import { applyTemplateToView } from './template-ops'
 import {
 	compactBackgroundGradient,
@@ -29,6 +28,7 @@ import {
 	expandBackgroundGradient,
 	expandView
 } from './type-converters'
+import { getViewOrigin } from './view-layout'
 
 /**
  * Create a new view (page/slide)

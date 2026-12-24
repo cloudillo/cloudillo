@@ -3,7 +3,7 @@
 
 import type { PageDL } from '../display-list.js'
 import type { Fx } from '../fixed.js'
-import type { Box, StyleDef, Story } from '../model.js'
+import type { Box, Story, StyleDef } from '../model.js'
 import { type ItemizeEnv, itemizeParagraph } from '../text/itemize.js'
 import { fillRegion } from './fill.js'
 

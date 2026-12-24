@@ -33,8 +33,8 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { createRenewer, type Renewer } from '../auth/renewal-timer.js'
-import { installHatToken } from '../pwa.js'
 import { onSwMessage } from '../pwa/sw-rpc.js'
+import { installHatToken } from '../pwa.js'
 import {
 	activeContextAtom,
 	contextHatRoleAtom,

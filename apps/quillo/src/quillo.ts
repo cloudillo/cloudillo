@@ -42,7 +42,6 @@ import 'quill/dist/quill.snow.css'
 
 import {
 	decodeImportText,
-	readImportFile,
 	docBaseName,
 	docRef,
 	downloadBlob,
@@ -51,6 +50,7 @@ import {
 	getFileUrl,
 	idAccent,
 	parseNav,
+	readImportFile,
 	refuseImport,
 	sanitizeFilename
 } from '@cloudillo/core'

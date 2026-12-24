@@ -9,10 +9,10 @@ import {
 	EmptyState,
 	FileTile,
 	Grid,
+	Heading,
 	IcDownload,
 	Image,
 	SkeletonList,
-	Heading,
 	useApi,
 	VBox
 } from '@cloudillo/react'

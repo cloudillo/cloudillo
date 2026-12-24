@@ -10,6 +10,7 @@ export * from './doc-schema-gate.js'
 export * from './docbar.js'
 export * from './embed-source.js'
 export * from './errors.js'
+export { aboutExcerpt, useFullProfile } from './full-profile.js'
 export * from './hooks.js'
 export {
 	initAppI18n,
@@ -30,7 +31,6 @@ export {
 	useProfileBadges,
 	useProfiles
 } from './profile-cache.js'
-export { aboutExcerpt, useFullProfile } from './full-profile.js'
 export * from './useFileImage.js'
 export type { RtdbDocumentResult, UseRtdbDocumentOptions } from './useRtdbDocument.js'
 export { useRtdbDocument } from './useRtdbDocument.js'

@@ -8,10 +8,10 @@
  * `.test.tsx` so jest gives this suite the jsdom environment (see jest.config.cjs).
  */
 
-import { jest } from '@jest/globals'
 import type { ActionView, Profile } from '@cloudillo/types'
-import type { TFunction } from 'i18next'
+import { jest } from '@jest/globals'
 import { act, renderHook } from '@testing-library/react'
+import type { TFunction } from 'i18next'
 
 import { mockCloudilloReact } from './helpers/mocks.js'
 

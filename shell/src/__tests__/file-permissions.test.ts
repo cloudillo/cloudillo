@@ -7,6 +7,8 @@ import {
 	canManageShares,
 	canReadShares,
 	canWrite,
+	getVisibilityDropdownOptions,
+	getVisibilityLabel,
 	hasAdminGrant,
 	iconContentType,
 	isAdminPerm,
@@ -16,8 +18,6 @@ import {
 	resolveAccessLevel,
 	shareGrantCeiling,
 	toAppAccess,
-	getVisibilityDropdownOptions,
-	getVisibilityLabel,
 	toSharePerm,
 	visibilityRank
 } from '../apps/files/utils.js'

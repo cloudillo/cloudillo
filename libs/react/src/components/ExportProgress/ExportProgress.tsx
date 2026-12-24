@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import * as React from 'react'
+
 import { useLibTranslation } from '../../i18n.js'
 import { ActionBar } from '../ActionBar/index.js'
 import { Button } from '../Button/index.js'

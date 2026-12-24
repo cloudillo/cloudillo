@@ -12,8 +12,8 @@ import {
 	secondsToIso,
 	useReadMarker
 } from '../../../read-position.js'
-import { updateReactionCounts } from '../../feed/reactions.js'
 import { useWsBus } from '../../../ws-bus.js'
+import { updateReactionCounts } from '../../feed/reactions.js'
 import type {
 	ActionEvt,
 	ConvContent,

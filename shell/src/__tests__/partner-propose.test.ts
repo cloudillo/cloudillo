@@ -3,8 +3,8 @@
 
 import type { ActionView } from '@cloudillo/types'
 
-import { fromCommunity, fromPerson } from '../context/hooks.js'
 import { defaultFrom, type PartnershipState, proposeBlocked } from '../communities/partners.js'
+import { fromCommunity, fromPerson } from '../context/hooks.js'
 
 describe('proposeBlocked', () => {
 	it('blocks while the state is not loaded', () => {

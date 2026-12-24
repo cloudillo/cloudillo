@@ -8,7 +8,7 @@
 
 import type { DLItem, FontRef } from '../display-list.js'
 import { type Fx, unitsToFx } from '../fixed.js'
-import type { InlineEmbed, StyleDef, Story } from '../model.js'
+import type { InlineEmbed, Story, StyleDef } from '../model.js'
 import { type ItemizedParagraph, type ItemizeEnv, paragraphText } from '../text/itemize.js'
 import { resolveParagraphStyle } from '../text/styles.js'
 import { formatDate } from './locale.js'

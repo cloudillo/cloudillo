@@ -19,8 +19,8 @@ import {
 	HU,
 	loadPublication,
 	marker,
-	p,
 	PUB_CORPUS,
+	p,
 	sha256,
 	table
 } from './corpus.js'

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import * as React from 'react'
 import { Button, HBox, Tag, Text } from '@cloudillo/react'
+import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { GalleryViewMode, TimeFilter } from '../types.js'

@@ -13,8 +13,8 @@ import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { activeContextAtom, useSidebar } from '../context/index.js'
 import { useHatEntry } from '../context/hat-entry.js'
+import { activeContextAtom, useSidebar } from '../context/index.js'
 import { ContextAvatar } from '../ui/ContextChip.js'
 import { CommunityFinder } from './CommunityFinder.js'
 

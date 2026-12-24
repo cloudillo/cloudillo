@@ -14,8 +14,8 @@ import {
 	type Span,
 	wrapExclusions
 } from './exclusions.js'
-import { dropCap, emitLine, layoutParagraph, layoutParagraphAt, lineGeom } from './paragraph.js'
 import { type FnMark, type FnNote, FootnoteArea } from './footnotes.js'
+import { dropCap, emitLine, layoutParagraph, layoutParagraphAt, lineGeom } from './paragraph.js'
 import { emitRows, rowsH, tableAt, tableTagCount } from './table.js'
 import type { TocBlock, TocSlot } from './toc.js'
 

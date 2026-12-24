@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import * as React from 'react'
-
 import type { VisualShape } from '@cloudillo/types'
+import * as React from 'react'
 
 import { mergeClasses } from '../utils.js'
 import { BUILTIN_GLYPHS } from './glyphs.js'

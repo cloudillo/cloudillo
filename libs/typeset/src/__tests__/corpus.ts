@@ -20,8 +20,8 @@ import type {
 	Paragraph,
 	Publication,
 	Run,
-	StyleDef,
 	Story,
+	StyleDef,
 	TableBlock,
 	TableCell,
 	TextFrameData

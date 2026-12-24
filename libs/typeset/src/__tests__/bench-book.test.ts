@@ -9,7 +9,7 @@ import { describe, expect, it } from '@jest/globals'
 import { Engine } from '../engine.js'
 import { ptToFx } from '../fixed.js'
 import type { Master, Paragraph, Publication } from '../model.js'
-import { DE, EN, HU, loadPublication, p, PUB_STYLES } from './corpus.js'
+import { DE, EN, HU, loadPublication, PUB_STYLES, p } from './corpus.js'
 
 const PARAGRAPHS = 4000
 

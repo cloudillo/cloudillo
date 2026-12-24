@@ -37,21 +37,21 @@ i18next.use(initReactI18next).init({
 
 import { AccordionStory } from './accordion.story.js'
 import { ActionSheetStory } from './action-sheet.story.js'
+import { AlertStory } from './alert.story.js'
 // New OpalUI component stories
 import { AppIconStory } from './app-icon.story.js'
 import { AvatarStory } from './avatar.story.js'
-import { AlertStory } from './alert.story.js'
 import { BadgeStory } from './badge.story.js'
 import { BottomSheetStory, ImmersiveOverlayStory } from './bottom-sheet.story.js'
 import { BoxStory } from './box.story.js'
 // Import all story components
 import { ButtonStory, ContainerStory, PopperStory, TooltipStory } from './button.story.js'
+import { ComboboxStory, SkipLinkStory } from './combobox.story.js'
 import { DialogStory, UseDialogStory } from './dialog.story.js'
-import { DropdownStory } from './dropdown.story.js'
 import { DropZoneStory } from './drop-zone.story.js'
+import { DropdownStory } from './dropdown.story.js'
 import { EmptyStateStory } from './empty-state.story.js'
 import { FormStory } from './form.story.js'
-import { PopoverStory } from './popover.story.js'
 import { InlineEditFormStory } from './inline-edit.story.js'
 import { FcdStory, PageHeaderStory } from './layout.story.js'
 import { ListStory } from './list.story.js'
@@ -63,16 +63,6 @@ import {
 	SkeletonStory,
 	SkeletonTextStory
 } from './loading.story.js'
-import { MenuStory } from './menu.story.js'
-import { ModalStory } from './modal.story.js'
-import { NavStory } from './nav.story.js'
-import { CardStory, DividerStory, PanelStory } from './panel.story.js'
-import {
-	IdentityTagStory,
-	ProfileCardStory,
-	ProfilePictureStory,
-	VisibilitySelectStory
-} from './profile.story.js'
 import { LogoStory, StepperStory } from './logo.story.js'
 import {
 	BreadcrumbsStory,
@@ -82,11 +72,21 @@ import {
 	ThumbnailStory,
 	VideoPlayerStory
 } from './media.story.js'
-import { ChatBubbleStory, RichTextInputStory, RichTextStory } from './rich-text.story.js'
+import { MenuStory } from './menu.story.js'
+import { ModalStory } from './modal.story.js'
+import { NavStory } from './nav.story.js'
+import { CardStory, DividerStory, PanelStory } from './panel.story.js'
+import { PopoverStory } from './popover.story.js'
+import {
+	IdentityTagStory,
+	ProfileCardStory,
+	ProfilePictureStory,
+	VisibilitySelectStory
+} from './profile.story.js'
 import { ProgressStory } from './progress.story.js'
 import { PropertyPanelStory } from './property-panel.story.js'
 import { QRCodeStory } from './qr-code.story.js'
-import { ComboboxStory, SkipLinkStory } from './combobox.story.js'
+import { ChatBubbleStory, RichTextInputStory, RichTextStory } from './rich-text.story.js'
 import { SidebarStory } from './sidebar.story.js'
 import { SortableListStory } from './sortable-list.story.js'
 import { SplitButtonStory } from './split-button.story.js'

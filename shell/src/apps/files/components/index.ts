@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+export type { TagFilterProps } from '../../../ui/TagFilter.js'
+export { TagFilter } from '../../../ui/TagFilter.js'
 export type { ContextMenuPosition, ContextMenuProps } from './ContextMenu.js'
 export { ContextMenu } from './ContextMenu.js'
 export { CreateMenu } from './CreateMenu.js'
@@ -17,8 +19,6 @@ export { ItemGrid } from './ItemGrid.js'
 export type { ShareDialogProps } from './ShareDialog.js'
 export { ShareDialog } from './ShareDialog.js'
 export { Sidebar } from './Sidebar.js'
-export type { TagFilterProps } from '../../../ui/TagFilter.js'
-export { TagFilter } from '../../../ui/TagFilter.js'
 export { TagsCell } from './TagsCell.js'
 export { UploadProgress } from './UploadProgress.js'
 // vim: ts=4

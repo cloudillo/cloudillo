@@ -109,6 +109,9 @@ export { ChatBubble } from './ChatBubble/index.js'
 export type { ClampProps } from './Clamp/index.js'
 // Clamp Component
 export { Clamp } from './Clamp/index.js'
+export type { CloseCodeErrorProps } from './CloseCodeError/index.js'
+// CloseCodeError Component
+export { CloseCodeError } from './CloseCodeError/index.js'
 export type { CodeBlockProps } from './CodeBlock/index.js'
 // CodeBlock Component
 export { CodeBlock } from './CodeBlock/index.js'
@@ -174,9 +177,6 @@ export type {
 } from './DropZone/index.js'
 // DropZone Component
 export { DropZone, FileButton, pickFiles, useFilePicker } from './DropZone/index.js'
-export type { CloseCodeErrorProps } from './CloseCodeError/index.js'
-// CloseCodeError Component
-export { CloseCodeError } from './CloseCodeError/index.js'
 export type { EmptyStateProps, EmptyStateSize } from './EmptyState/index.js'
 // EmptyState Component
 export { EmptyState } from './EmptyState/index.js'

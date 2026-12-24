@@ -3,7 +3,7 @@
 
 import type { PageDL } from '../display-list.js'
 import { ptToFx } from '../fixed.js'
-import type { ListProps, Paragraph, StyleDef, Story } from '../model.js'
+import type { ListProps, Paragraph, Story, StyleDef } from '../model.js'
 import type { ItemizedParagraph, ItemizeEnv } from '../text/itemize.js'
 import { resolveParagraphStyle } from '../text/styles.js'
 import { textGlyphs } from './fields.js'

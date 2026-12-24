@@ -23,8 +23,8 @@ import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 
 import { PresentationSlide } from './components/PresentationMode'
-import { getOrCreateDocument } from './crdt/document'
 import type { YPrezilloDocument } from './crdt'
+import { getOrCreateDocument } from './crdt/document'
 import { useViews } from './hooks/useViews'
 import { type BlankMode, decode, type PresentationMsg } from './presentation-channel'
 

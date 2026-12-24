@@ -8,6 +8,7 @@ import hyphenEn from 'hyphen/en'
 // @ts-expect-error hyphen 1.14.1 ships no types
 import hyphenHu from 'hyphen/hu'
 import { LineBreaker } from 'linebreak'
+
 import type { FontRef } from '../display-list.js'
 import type { shapeRun } from '../shape/hb.js'
 

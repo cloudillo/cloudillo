@@ -9,8 +9,8 @@ import type {
 	Paragraph,
 	Publication,
 	Section,
-	StyleDef,
 	Story,
+	StyleDef,
 	TextFrameData
 } from './model.js'
 import type { ItemizeEnv } from './text/itemize.js'

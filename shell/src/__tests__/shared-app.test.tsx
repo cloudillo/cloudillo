@@ -6,8 +6,8 @@
  * app (viewillo), whatever its content type; a BLOB opens only in one.
  */
 
-import { jest } from '@jest/globals'
 import type { FileView } from '@cloudillo/core'
+import { jest } from '@jest/globals'
 import type * as React from 'react'
 
 import type { AppConfigState } from '../utils.js'

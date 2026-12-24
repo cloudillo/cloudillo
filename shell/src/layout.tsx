@@ -57,6 +57,11 @@ import { MediaPicker } from './components/MediaPicker/index.js'
 import { PairPage, QrScannerDialog } from './components/QrScanner/index.js'
 import { ShareCreate } from './components/ShareCreate/index.js'
 import {
+	contextIdpEnabledCacheAtom,
+	singleKeyShortcutsAtom,
+	unreadConversationsAtom
+} from './context/atoms.js'
+import {
 	CtxProvider,
 	contextColorsAtom,
 	contextIdpEnabledAtom,
@@ -68,11 +73,6 @@ import {
 	useProfileTrustBootstrap,
 	useSidebar
 } from './context/index.js'
-import {
-	contextIdpEnabledCacheAtom,
-	singleKeyShortcutsAtom,
-	unreadConversationsAtom
-} from './context/atoms.js'
 import { PersonActionsProvider } from './context/person-actions.js'
 import { UnknownContextBanner } from './context/unknown-context-banner.js'
 import { CommunityVerifyIdpBanner } from './context/verify-idp-banner.js'
@@ -86,8 +86,8 @@ import { UpdateBanner } from './layout/UpdateBanner.js'
 import { appConfig as APP_CONFIG } from './manifest-registry.js'
 import { getShellBus, initShellBus } from './message-bus'
 import { createShellBusConfig } from './message-bus/shell-bus-config.js'
-import { useNativeBridge } from './native-bridge.js'
 import { NotFound } from './NotFound.js'
+import { useNativeBridge } from './native-bridge.js'
 import { NotificationPopover } from './notifications/NotificationPopover.js'
 import { Notifications } from './notifications/notifications.js'
 import { resetNotifications, useNotificationOps } from './notifications/state'

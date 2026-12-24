@@ -20,12 +20,11 @@ import {
 	VBox,
 	VisuallyHidden
 } from '@cloudillo/react'
+import type { Profile } from '@cloudillo/types'
 import data from '@emoji-mart/data'
 import Picker from '@emoji-mart/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-
-import type { Profile } from '@cloudillo/types'
 
 import { IcAttached, IcEmoji } from '../../../icons.js'
 import { ImageUpload } from '../../../image.js'

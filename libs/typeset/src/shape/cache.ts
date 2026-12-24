@@ -3,7 +3,7 @@
 
 import type { FontRef } from '../display-list.js'
 import type { Fx } from '../fixed.js'
-import { type ShapeOptions, type ShapedRun, shapeRun } from './hb.js'
+import { type ShapedRun, type ShapeOptions, shapeRun } from './hb.js'
 
 /** Plain LRU: a Map re-inserted on every hit, oldest key evicted first. */
 export class LruCache<K, V> {

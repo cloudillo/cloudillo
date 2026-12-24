@@ -3,8 +3,8 @@
 
 import {
 	Button,
-	Heading,
 	HBox,
+	Heading,
 	ProfilePicture,
 	Text,
 	TimeFormat,

@@ -13,9 +13,9 @@
 import { createRichTextSVGElement, type DeltaOp } from '@cloudillo/canvas-text'
 import {
 	type EmbedRenderContext,
+	EXPORT_IMAGE_VARIANT,
 	embedLabel,
 	embedPlaceholderSvg,
-	EXPORT_IMAGE_VARIANT,
 	escapeHtml,
 	fetchAsDataUrl,
 	finiteNum,

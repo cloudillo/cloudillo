@@ -15,8 +15,8 @@ import type { Gradient } from '@cloudillo/canvas-tools'
 import { createLinearGradientDef, createRadialGradientDef } from '@cloudillo/canvas-tools'
 import {
 	docBaseName,
-	embedLabel,
 	type EmbedRenderContext,
+	embedLabel,
 	embedPlaceholderSvg,
 	nestSvg,
 	parseSvg,

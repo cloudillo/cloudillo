@@ -10,10 +10,9 @@
  * makes it a dead write: never listed, and first out under eviction.
  */
 
+import type { FileView } from '@cloudillo/core'
 // Not a global in ESM mode, unlike describe/it/expect.
 import { jest } from '@jest/globals'
-
-import type { FileView } from '@cloudillo/core'
 
 interface PutRecord {
 	indexFields: Record<string, unknown>

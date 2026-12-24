@@ -21,6 +21,8 @@ export interface InlineEditFormProps
 	saveIcon?: React.ReactNode
 	cancelIcon?: React.ReactNode
 	inputClassName?: string
+	/** Accessible name of the input. */
+	inputLabel?: string
 }
 
 export const InlineEditForm = createComponent<HTMLFormElement, InlineEditFormProps>(
@@ -38,6 +40,7 @@ export const InlineEditForm = createComponent<HTMLFormElement, InlineEditFormPro
 			saveIcon = <IcConfirm />,
 			cancelIcon = <IcCancel />,
 			inputClassName,
+			inputLabel,
 			onKeyDown,
 			onClick,
 			onDoubleClick,
@@ -113,6 +116,7 @@ export const InlineEditForm = createComponent<HTMLFormElement, InlineEditFormPro
 					value={editValue}
 					onChange={(e) => setEditValue(e.target.value)}
 					placeholder={placeholder}
+					aria-label={inputLabel}
 				/>
 				<button
 					className="c-button ghost sm icon primary"

@@ -324,9 +324,12 @@ function ListBody<T>({
 						{(state) => renderItem(item, state)}
 					</SortableItem>
 				))}
-				<span className="sr-only" role="status" aria-live="polite">
-					{status}
-				</span>
+				{/* only the handle's Move menu sets it */}
+				{handle && sortable && (
+					<span className="sr-only" role="status" aria-live="polite">
+						{status}
+					</span>
+				)}
 			</div>
 		</SortableContext>
 	)

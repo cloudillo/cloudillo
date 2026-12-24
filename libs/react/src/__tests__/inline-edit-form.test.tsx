@@ -99,6 +99,19 @@ describe('InlineEditForm', () => {
 		expect(onCancel).toHaveBeenCalledTimes(1)
 	})
 
+	it('names its input by inputLabel', () => {
+		render(
+			<InlineEditForm
+				value="Old name"
+				inputLabel="Sheet name"
+				onSave={() => {}}
+				onCancel={() => {}}
+			/>
+		)
+
+		expect(screen.getByRole('textbox', { name: 'Sheet name' })).toBeTruthy()
+	})
+
 	it('calls a consumer onKeyDown, and Esc still cancels', () => {
 		const onCancel = jest.fn()
 		const onKeyDown = jest.fn()

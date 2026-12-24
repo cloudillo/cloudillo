@@ -36,6 +36,9 @@ export type AccessConflict =
 	 * already requested — the original 401/403 is a real auth failure
 	 * (token-endpoint issue), not a permissions change. */
 	| { kind: 'unchanged' }
+	/** The file is a kept original (`FileView.keptFor`), and the app asked for more than read.
+	 * Reopen it read-only, without asking. */
+	| { kind: 'kept' }
 	/** Refresh itself threw (network error, etc). */
 	| { kind: 'error'; err: unknown }
 

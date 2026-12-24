@@ -45,6 +45,10 @@ describe('isOutdated', () => {
 		expect(isOutdated({ contentType: QUILLO }, schemas)).toBe(false)
 		expect(isOutdated({ contentType: 'image/png', docSchema: 1 }, schemas)).toBe(false)
 		expect(isOutdated({ contentType: QUILLO, docSchema: 1 }, undefined)).toBe(false)
+		// Kept by an upgrade: an original or a discarded copy
+		expect(isOutdated({ contentType: QUILLO, docSchema: 1, keptFor: 'c0' }, schemas)).toBe(
+			false
+		)
 	})
 })
 

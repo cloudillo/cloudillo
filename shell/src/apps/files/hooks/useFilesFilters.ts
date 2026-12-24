@@ -161,6 +161,8 @@ export interface FilesQueryContext {
 	ownerIdTag?: string
 	/** The whole node's old-format documents, whatever the place */
 	outdated?: boolean
+	/** The whole node's originals kept by an upgrade, whatever the place */
+	kept?: boolean
 	/** Unix seconds; defaults to the start of today (UTC) */
 	now?: number
 }
@@ -188,6 +190,9 @@ export function buildFileFilterParams(
 	if (ctx.outdated) {
 		params.include = ['parent']
 		params.outdated = true
+	} else if (ctx.kept) {
+		params.include = ['parent']
+		params.kept = true
 	} else if (scope === 'folder') {
 		params.parentId = ctx.parentId ?? '__root__'
 		if (ctx.parentId === null && ctx.channel !== undefined) params.channel = ctx.channel

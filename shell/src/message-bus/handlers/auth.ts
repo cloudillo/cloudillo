@@ -55,6 +55,7 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 		let navState: string | undefined
 		let ancestors: string[] | undefined
 		let mode: EmbedMode | undefined
+		let migrateForce: boolean | undefined
 
 		// Relayed embed init: the parent app is already initialized and the
 		// child's resId starts with "_embed:". Respond with the embed token directly.
@@ -129,7 +130,8 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 				navState: pending.navState,
 				ancestors: pending.ancestors,
 				params: pending.params,
-				mode: pending.mode
+				mode: pending.mode,
+				migrateForce: pending.migrateForce
 			})
 
 			console.log('[Auth] Relayed embed initialized:', msg.payload.appName, msg.payload.resId)
@@ -173,6 +175,7 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 			navState = pending.navState
 			ancestors = pending.ancestors
 			mode = pending.mode
+			migrateForce = pending.migrateForce
 
 			console.log(
 				'[Auth] Registering app from init.req:',
@@ -295,7 +298,8 @@ export function initAuthHandlers(bus: ShellMessageBus): void {
 				navState,
 				ancestors,
 				params: connection?.params,
-				mode
+				mode,
+				migrateForce
 			})
 
 			console.log('[Auth] App initialized:', msg.payload.appName)

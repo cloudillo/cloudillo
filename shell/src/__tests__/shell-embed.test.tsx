@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { REPLACED_RELOAD_GUARD_MS } from '@cloudillo/core'
 import { jest } from '@jest/globals'
 import { act, renderHook } from '@testing-library/react'
 
@@ -369,6 +370,36 @@ describe('useShellEmbed app lifecycle', () => {
 		act(() => stale(4403, 'Access denied'))
 		expect(result.current.stage).toBe('connecting')
 		expect(result.current.errorCode).toBeUndefined()
+	})
+
+	it('should reload a replaced document, but show the error when that repeats at once', () => {
+		jest.useFakeTimers()
+		try {
+			const opts = options()
+			const { result } = renderHook(() => useShellEmbed(opts))
+			const first = result.current.iframeSrc
+			act(() => result.current.onAppError(4410, 'Document replaced'))
+			const second = result.current.iframeSrc
+			expect(second).not.toBe(first)
+			expect(result.current).toMatchObject({ stage: 'connecting' })
+			expect(opts.release).toHaveBeenCalledWith(keyOf(first))
+
+			act(() => result.current.onAppError(4410, 'Document replaced'))
+			expect(result.current).toMatchObject({
+				stage: 'error',
+				errorCode: 4410,
+				iframeSrc: second
+			})
+
+			act(() => {
+				jest.advanceTimersByTime(REPLACED_RELOAD_GUARD_MS)
+			})
+			act(() => result.current.onAppError(4410, 'Document replaced'))
+			expect(result.current.stage).toBe('connecting')
+			expect(result.current.iframeSrc).not.toBe(second)
+		} finally {
+			jest.useRealTimers()
+		}
 	})
 
 	it('should fail the box when the app stays silent', () => {

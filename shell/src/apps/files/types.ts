@@ -39,6 +39,9 @@ export interface File {
 	fileType?: string
 	/** Document schema; absent when not a CRDT document, or not read by the server yet */
 	docSchema?: number | null
+	/** Kept by the conversion of this document (content id), opens read-only: its original, or the
+	 *  copy a restore discarded (`isKeptOriginal` tells them apart) */
+	keptFor?: string
 	/** Bytes of the original; absent for folders and live docs */
 	size?: number
 	extra?: { dim?: [number, number] }
@@ -111,6 +114,8 @@ export interface FileOps {
 	setVisibility?: (entryId: string, visibility: FileVisibility, api?: ApiClient) => void
 	doDuplicateFile?: (entryId: string) => void
 	doRefreshFile?: (entryId: string) => void
+	/** Undoes an upgrade; `entryId` is the kept original's (`isKeptOriginal`). Local node only. */
+	doRestoreOriginal?: (entryId: string) => void
 	/** Opens the file picker for a new version of a BLOB; must run inside the user's click.
 	 *  Absent while remote browsing. */
 	pickNewVersion?: (file: File) => void

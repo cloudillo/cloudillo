@@ -122,11 +122,13 @@ export function homeDocSchema(appName: string, contentType: string): number | un
 }
 
 /** Whether `file` is below the schema its node writes. A missing `docSchema` means the node has
- *  not read the document yet, so nothing is claimed about it. */
+ *  not read the document yet, so nothing is claimed about it. Never a file kept by an upgrade:
+ *  it is read-only, so nobody upgrades it. */
 export function isOutdated(
-	file: Pick<File, 'contentType' | 'docSchema'>,
+	file: Pick<File, 'contentType' | 'docSchema' | 'keptFor'>,
 	schemas: DocSchemas | undefined
 ): boolean {
+	if (file.keptFor) return false
 	const current = schemas?.[file.contentType]?.docSchema
 	return current != null && file.docSchema != null && file.docSchema < current
 }

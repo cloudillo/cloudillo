@@ -19,7 +19,7 @@
  * `buildRtdbUrl` emits `?access=read` and the backend forces guest read-only access.
  */
 
-import { appBundleUrl, type EmbedMode } from '@cloudillo/core'
+import { appBundleUrl, CLOSE_REPLACED, createReloadGuard, type EmbedMode } from '@cloudillo/core'
 import * as React from 'react'
 
 import { shellEmbedAppName } from './app-name.js'
@@ -40,6 +40,8 @@ export interface ShellEmbedRegistration {
 	navState?: string
 	/** Embed boot mode (absent = 'view'); the app reads `bus.pickView`. */
 	mode?: EmbedMode
+	/** See `PendingRegistration.migrateForce` */
+	migrateForce?: boolean
 	/** The bundle's origin, for a trusted frame only (see `AppConnection.origin`) */
 	origin?: string
 }
@@ -162,9 +164,12 @@ export function useShellEmbed(options: ShellEmbedOptions | null): ShellEmbedStat
 	const syncTimerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
 	// Callbacks and navState change identity freely; only these decide which document is
-	// being embedded — plus `retryKey`, the caller's explicit "start over".
+	// being embedded — plus `retryKey`, the caller's explicit "start over", and `reloads`, our own
+	// for a document whose content was replaced on the server.
+	const [reloads, setReloads] = React.useState(0)
+	const [mayReload] = React.useState(createReloadGuard)
 	const key = options
-		? `${options.resId}|${options.idTag}|${options.contentType}|${options.access ?? 'read'}|${options.version ?? ''}|${options.retryKey ?? ''}|${options.mode ?? ''}`
+		? `${options.resId}|${options.idTag}|${options.contentType}|${options.access ?? 'read'}|${options.version ?? ''}|${options.retryKey ?? ''}|${options.mode ?? ''}|${reloads}`
 		: null
 	const optionsRef = React.useRef(options)
 	optionsRef.current = options
@@ -172,8 +177,8 @@ export function useShellEmbed(options: ShellEmbedOptions | null): ShellEmbedStat
 	/*
 	 * Which mount a report belongs to.
 	 *
-	 * After a `retryKey` bump the previous document is still alive — the relay filters on
-	 * `iframe.contentWindow`, and the element survives a `src` change — so its late
+	 * After a `retryKey` or `reloads` bump the previous document is still alive — the relay
+	 * filters on `iframe.contentWindow`, and the element survives a `src` change — so its late
 	 * `app:ready.notify` would otherwise land on the NEW mount, clearing its boot timeout
 	 * and painting a dead retry as ready. Each mount's callbacks capture the `iframeSrc`
 	 * they were made for and drop anything reported against an older one. Callers must
@@ -215,6 +220,10 @@ export function useShellEmbed(options: ShellEmbedOptions | null): ShellEmbedStat
 	const onAppError = React.useCallback(
 		(code: number, message?: string) => {
 			if (mountSrc !== srcRef.current) return
+			if (code === CLOSE_REPLACED && mayReload()) {
+				setReloads((n) => n + 1)
+				return
+			}
 			clearTimeout(timerRef.current)
 			clearTimeout(syncTimerRef.current)
 			setState((s) => ({
@@ -224,7 +233,7 @@ export function useShellEmbed(options: ShellEmbedOptions | null): ShellEmbedStat
 				error: message || undefined
 			}))
 		},
-		[mountSrc]
+		[mountSrc, mayReload]
 	)
 
 	React.useEffect(() => {

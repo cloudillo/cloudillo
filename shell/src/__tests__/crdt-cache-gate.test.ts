@@ -61,6 +61,12 @@ beforeEach(() => {
 		access: 'read',
 		ancestors: ['f1']
 	})
+	tracker.storeEmbedToken(win, '_embed:n2', {
+		fileId: 'f2',
+		token: 't',
+		access: 'write',
+		ancestors: ['f1']
+	})
 })
 afterEach(() => {
 	jest.restoreAllMocks()
@@ -84,14 +90,16 @@ const TYPES = [
 	'crdt:clientid.req',
 	'crdt:cache.read.req',
 	'crdt:cache.append.req',
-	'crdt:cache.compact.req'
+	'crdt:cache.compact.req',
+	'crdt:cache.drop.req'
 ]
 const child = { relayed: true, relayedFrom: '_embed:n1' }
+const writingChild = { relayed: true, relayedFrom: '_embed:n2' }
 
 describe.each(TYPES)('%s', (type) => {
 	it.each([
 		['the own document', OWN, {}],
-		['the document of the embed that asks', `${HOST}:f2`, child]
+		['the document of the embed that asks', `${HOST}:f2`, writingChild]
 	])('is allowed for %s', async (_, docId, extra) => {
 		expect((await send(type, docId, extra))?.ok).toBe(true)
 		expect(refusals).not.toHaveBeenCalled()
@@ -112,6 +120,23 @@ describe.each(TYPES)('%s', (type) => {
 	})
 })
 
+describe('a read-only caller', () => {
+	const reader = { postMessage: () => {} } as unknown as Window
+	beforeEach(() => {
+		const tracker = getAppTracker()
+		tracker.registerApp({ window: reader, appName: 'quillo', resId: OWN, access: 'read' })
+		tracker.markInitialized(reader)
+	})
+
+	// Its writes go to the readers' own cache: see `crdt-cache-epoch.test.ts`
+	it.each(TYPES)('may use %s, directly and for a read-only embed', async (type) => {
+		expect((await send(type, OWN, {}, reader))?.ok).toBe(true)
+		// `_embed:n1` of the writing host has read access only
+		expect((await send(type, `${HOST}:f2`, child))?.ok).toBe(true)
+		expect(refusals).not.toHaveBeenCalled()
+	})
+})
+
 it('is refused for a window that is no app', async () => {
 	const stranger = { postMessage: () => {} } as unknown as Window
 	expect((await send('crdt:cache.append.req', OWN, {}, stranger))?.ok).toBe(false)
@@ -129,7 +154,7 @@ describe('the answer to a refused request', () => {
 		})
 	})
 
-	it.each(['crdt:cache.append.req', 'crdt:cache.compact.req'])(
+	it.each(['crdt:cache.append.req', 'crdt:cache.compact.req', 'crdt:cache.drop.req'])(
 		'is an error for %s',
 		async (type) => {
 			expect(await send(type, 'x.example:f1')).toMatchObject({

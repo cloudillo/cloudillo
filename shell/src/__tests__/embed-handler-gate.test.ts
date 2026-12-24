@@ -958,6 +958,7 @@ describe('the dispatch gate on an embed connection', () => {
 		const handler = jest.fn(async () => {})
 		bus.on('site:publish.req', handler)
 		bus.on('crdt:clientid.req', handler)
+		bus.on('crdt:cache.drop.req', handler)
 		bus.on('settings:list.req', handler)
 
 		return {
@@ -1027,6 +1028,20 @@ describe('the dispatch gate on an embed connection', () => {
 			type: 'crdt:clientid.req',
 			id: 1,
 			payload: { docId: 'f1~abc' }
+		})
+
+		expect(bus.handler).toHaveBeenCalledTimes(1)
+	})
+
+	it('lets an embed drop the cache of its replaced document', () => {
+		const bus = createBus(true)
+
+		bus.deliver({
+			cloudillo: true,
+			v: PROTOCOL_VERSION,
+			type: 'crdt:cache.drop.req',
+			id: 1,
+			payload: { docId: 'f1~abc', epoch: 'none' }
 		})
 
 		expect(bus.handler).toHaveBeenCalledTimes(1)

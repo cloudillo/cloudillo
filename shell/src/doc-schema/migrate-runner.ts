@@ -6,7 +6,13 @@
  * mode, where the app migrates it, flushes it to the server and answers `embed:migrate.res`.
  */
 
-import { type ApiClient, appBundleUrl, appSandbox, type DocSchemas } from '@cloudillo/core'
+import {
+	type ApiClient,
+	appBundleUrl,
+	appSandbox,
+	type DocSchemas,
+	type EmbedMigrateResPayload
+} from '@cloudillo/core'
 
 import { version } from '../../package.json'
 import { shellEmbedAppName } from '../app-name.js'
@@ -20,7 +26,8 @@ import { embedRegistrationKey, registerShellEmbed, releaseShellEmbed } from '../
 import { getSchemaChoice } from './choice.js'
 import { fetchHostDocSchemas, homeDocSchema, hostSchemaDiff, needsHostTrust } from './index.js'
 
-const MIGRATE_TIMEOUT_MS = 60_000
+/** More than the server's 120 s conversion lock plus the time to close the others' connections */
+const MIGRATE_TIMEOUT_MS = 180_000
 const PAGE_SIZE = 100
 /** Documents upgraded at the same time */
 const CONCURRENCY = 2
@@ -39,6 +46,10 @@ export interface MigrateOptions {
 	scopeRoles: string[]
 	/** Aborting starts no further document; the ones in flight finish */
 	signal: AbortSignal
+	/** Upgrade documents others have open too, interrupting them. Only on the user's request. */
+	force?: boolean
+	/** Entry ids to repeat a run for; the rest of the list is passed over */
+	only?: ReadonlySet<string>
 	/** Called after each document with the number handled so far */
 	onProgress: (handled: number) => void
 }
@@ -47,6 +58,10 @@ export interface MigrateResult {
 	done: number
 	/** Entry ids that failed or timed out */
 	failed: string[]
+	/** Entry ids left alone because somebody else has them open */
+	inUse: string[]
+	/** What the conversion could not carry over, per upgraded document; `file` is its name */
+	warnings: { file: string; lines: string[] }[]
 	/** Entry ids not attempted: not writable, or no bundle here may write them */
 	skipped: string[]
 	/** Entry ids not attempted because the user has not chosen an app version for this host yet */
@@ -55,6 +70,8 @@ export interface MigrateResult {
 	untrusted: string[]
 	/** A page of the list could not be read, so the run stopped before the end */
 	listError?: unknown
+	/** Every entry id the run reached, whatever the outcome: a cancelled run misses some */
+	handled: string[]
 }
 
 type MigrateTarget = { app: string; bundleIdTag?: string } | 'skipped' | 'undecided' | 'untrusted'
@@ -90,24 +107,26 @@ function migrateTarget(
 
 // The bus keeps one handler per message type, so all the open iframes share this one. An embed's
 // connection does not keep its registration key: the source window tells which document replied.
-const waiting = new Map<MessageEventSource, (ok: boolean) => void>()
+const waiting = new Map<MessageEventSource, (answer: EmbedMigrateResPayload) => void>()
 
 function onMigrateRes(
-	msg: { payload: { ok: boolean; error?: string } },
+	{ payload }: { payload: EmbedMigrateResPayload },
 	source: MessageEventSource | null
 ) {
-	if (!msg.payload.ok) console.warn('[Migrate] Document upgrade failed:', msg.payload.error)
-	if (source) waiting.get(source)?.(msg.payload.ok)
+	if (!payload.ok && !payload.inUse) {
+		console.warn('[Migrate] Document upgrade failed:', payload.error)
+	}
+	if (source) waiting.get(source)?.(payload)
 }
 
-/** Opens one document in a hidden migrate-mode iframe; whether the app reported success. */
-async function migrateFile(
+/** Opens one document in a hidden migrate-mode iframe; the app's answer. */
+async function migrateInFrame(
 	file: File,
 	{ app, bundleIdTag }: { app: string; bundleIdTag?: string },
-	{ contextIdTag, homeIdTag }: MigrateOptions
-): Promise<boolean> {
+	{ contextIdTag, homeIdTag, force }: MigrateOptions
+): Promise<EmbedMigrateResPayload> {
 	const bus = getShellBus()
-	if (!bus) return false
+	if (!bus) return { ok: false }
 
 	const { appName, trusted } = bundleIdentity(app, bundleIdTag)
 	const bundleUrl = appBundleUrl(bundleIdTag ?? homeIdTag, app)
@@ -128,6 +147,7 @@ async function migrateFile(
 		idTag: contextIdTag,
 		appName,
 		mode: 'migrate',
+		migrateForce: force,
 		origin: trusted ? new URL(bundleUrl).origin : undefined
 	})
 	bus.on('embed:migrate.res', onMigrateRes)
@@ -136,13 +156,13 @@ async function migrateFile(
 
 	let timer: ReturnType<typeof setTimeout> | undefined
 	try {
-		return await new Promise<boolean>((resolve) => {
+		return await new Promise<EmbedMigrateResPayload>((resolve) => {
 			timer = setTimeout(() => {
 				console.warn('[Migrate] Document upgrade timed out:', resId)
-				resolve(false)
+				resolve({ ok: false })
 			}, MIGRATE_TIMEOUT_MS)
 			if (win) waiting.set(win, resolve)
-			else resolve(false)
+			else resolve({ ok: false })
 		})
 	} finally {
 		clearTimeout(timer)
@@ -157,9 +177,16 @@ async function migrateFile(
 	}
 }
 
+/** Upgrades one document. `replaced`: the local cache was of an earlier version of the document,
+ *  and that frame only dropped it. A fresh frame loads the current one, so try once more. */
+async function migrateFile(...args: Parameters<typeof migrateInFrame>) {
+	const answer = await migrateInFrame(...args)
+	return !answer.ok && answer.replaced ? migrateInFrame(...args) : answer
+}
+
 /** Every outdated document once. Follows the cursor instead of re-reading the first page: the
  *  server re-reads a document's schema with a delay, so upgraded ones stay listed for a while. */
-async function* outdatedFiles({ api, signal }: MigrateOptions): AsyncGenerator<File> {
+async function* outdatedFiles({ api, signal, only }: MigrateOptions): AsyncGenerator<File> {
 	const seen = new Set<string>()
 	let cursor: string | undefined
 	do {
@@ -171,7 +198,7 @@ async function* outdatedFiles({ api, signal }: MigrateOptions): AsyncGenerator<F
 		for (const view of data) {
 			if (signal.aborted) return
 			const file = convertFileView(view)
-			if (seen.has(file.id)) continue
+			if (seen.has(file.id) || (only && !only.has(file.id))) continue
 			seen.add(file.id)
 			yield file
 		}
@@ -180,21 +207,23 @@ async function* outdatedFiles({ api, signal }: MigrateOptions): AsyncGenerator<F
 }
 
 /**
- * Upgrades every outdated document of `contextIdTag` the user can write. A failed document is
- * recorded and the run goes on. Never rejects: when the list cannot be read to the end, the
- * documents in flight finish and `listError` is set.
+ * Upgrades every outdated document of `contextIdTag` the user can write, or those in `only`. A
+ * failed document is recorded and the run goes on. Never rejects: when the list cannot be read to
+ * the end, the documents in flight finish and `listError` is set.
  */
 export async function runMigrations(opts: MigrateOptions): Promise<MigrateResult> {
 	const result: MigrateResult = {
 		done: 0,
 		failed: [],
+		inUse: [],
+		warnings: [],
 		skipped: [],
 		undecided: [],
-		untrusted: []
+		untrusted: [],
+		handled: []
 	}
 	const homeSchemas =
 		opts.contextIdTag === opts.homeIdTag ? undefined : await fetchHostDocSchemas(opts.homeIdTag)
-	let handled = 0
 	// Shared by the workers: a generator serves concurrent `next()` calls one at a time
 	const files = outdatedFiles(opts)
 
@@ -211,10 +240,21 @@ export async function runMigrations(opts: MigrateOptions): Promise<MigrateResult
 			if (next.done || opts.signal.aborted) return
 			const file = next.value
 			const target = migrateTarget(file, opts, homeSchemas)
-			if (typeof target === 'string') result[target].push(file.id)
-			else if (await migrateFile(file, target, opts)) result.done++
-			else result.failed.push(file.id)
-			opts.onProgress(++handled)
+			if (typeof target === 'string') {
+				result[target].push(file.id)
+			} else {
+				const { ok, inUse, warnings } = await migrateFile(file, target, opts)
+				if (ok) {
+					result.done++
+					if (warnings?.length) {
+						result.warnings.push({ file: file.fileName, lines: warnings })
+					}
+				} else {
+					result[inUse ? 'inUse' : 'failed'].push(file.id)
+				}
+			}
+			result.handled.push(file.id)
+			opts.onProgress(result.handled.length)
 		}
 	}
 

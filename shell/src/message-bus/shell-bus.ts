@@ -103,7 +103,8 @@ const EMBED_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
 	'crdt:clientid.req',
 	'crdt:cache.append.req',
 	'crdt:cache.read.req',
-	'crdt:cache.compact.req'
+	'crdt:cache.compact.req',
+	'crdt:cache.drop.req'
 ])
 
 /**

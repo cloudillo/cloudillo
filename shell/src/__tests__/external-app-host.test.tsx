@@ -16,8 +16,10 @@ import { mockCloudilloReact, mockI18n, mockRealCore } from './helpers/mocks.js'
 const HOME = 'home.example'
 
 const auth = { idTag: HOME }
+let listFiles: () => Promise<unknown[]>
 const api = {
 	idTag: HOME,
+	files: { list: () => listFiles() },
 	settings: { update: async () => ({}) },
 	// The token never arrives, and does not matter here
 	auth: { getAccessToken: () => new Promise(() => {}) }
@@ -43,6 +45,15 @@ jest.unstable_mockModule('../message-bus/shell-bus.js', () => ({
 		initApp: () => {},
 		sendNotify: () => {}
 	})
+}))
+
+let reportError: ((win: Window, code: number, message: string) => void) | undefined
+const realIndex = await import('../message-bus/index.js')
+jest.unstable_mockModule('../message-bus/index.js', () => ({
+	...realIndex,
+	onAppError: (_win: Window, callback: typeof reportError) => {
+		reportError = callback
+	}
 }))
 
 const { ExternalApp } = await import('../apps/index.js')
@@ -83,6 +94,7 @@ beforeEach(() => {
 	applySchemaChoices([])
 	host = `ext${++nr}.example`
 	registered = []
+	listFiles = async () => [{ contentId: 'f1' }]
 })
 afterEach(() => {
 	cleanup()
@@ -126,6 +138,21 @@ it("starts the host's bundle trusted when it is trusted in the prompt", async ()
 	await act(() => jest.advanceTimersByTimeAsync(300))
 	expect(opened()).toEqual([{ appName: `quillo@${host}`, access: 'write' }])
 	expect(iframe()?.getAttribute('sandbox')).toContain('allow-same-origin')
+})
+
+it('reopens a kept original read-only, without asking, when the server denies the write', async () => {
+	listFiles = async () => [{ id: 'e1', contentId: 'f1', keptFor: 'f2' }]
+	await open(0, HOME)
+	expect(opened()).toEqual([{ appName: 'quillo', access: 'write' }])
+
+	fireEvent.load(iframe() as HTMLIFrameElement)
+	act(() => reportError?.(window, 4403, 'Write access denied'))
+	await act(() => jest.advanceTimersByTimeAsync(0))
+	expect(opened()).toEqual([
+		{ appName: 'quillo', access: 'write' },
+		{ appName: 'quillo', access: 'read' }
+	])
+	expect(screen.queryByText('Open in read-only mode?')).toBeNull()
 })
 
 describe('before the settings are loaded', () => {

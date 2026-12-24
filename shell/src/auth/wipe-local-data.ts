@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { APP_STORAGE_DB, CRDT_DB, DATA_CACHE_DB, deleteDatabase } from '../../shared/idb.js'
+import {
+	APP_STORAGE_DB,
+	CRDT_DB,
+	DATA_CACHE_DB,
+	deleteDatabase,
+	LEGACY_CRDT_DB
+} from '../../shared/idb.js'
 import { DRAFT_PREFIX } from '../apps/messages/composer/drafts.js'
 import { clearCache, getCachedFileByFileId, resetKeyErrorState } from '../cache/index.js'
 import { clearRefTokens } from '../context/guest-document.js'
@@ -23,7 +29,8 @@ function clearLocalStorageKeys(): void {
 /**
  * Delete every piece of account-bound state from this device:
  * - SW-managed encrypted credential stores (authToken, apiKey, blob metadata)
- * - The `cloudillo-crdt` and `cloudillo-data-cache` IndexedDB databases
+ * - The `cloudillo-crdt-2`, `cloudillo-crdt` (legacy) and `cloudillo-data-cache` IndexedDB
+ *   databases
  * - The blob CacheStorage
  * - The `cloudillo-app-storage` IndexedDB (apps' sandboxed storage)
  * - Account-bound localStorage keys
@@ -64,7 +71,8 @@ export async function wipeLocalData(): Promise<void> {
 	// connection defers `deleteDatabase` — close it first or the wipe below reports
 	// `'blocked'` on the one database this page itself is holding.
 	closeAppStorage()
-	for (const name of [CRDT_DB, DATA_CACHE_DB, APP_STORAGE_DB]) {
+	// Legacy first: a reopen without the new database would copy it back.
+	for (const name of [LEGACY_CRDT_DB, CRDT_DB, DATA_CACHE_DB, APP_STORAGE_DB]) {
 		if ((await deleteDatabase(name)) === 'blocked') {
 			console.warn(`[Logout] Delete of ${name} was blocked by another open connection`)
 		}

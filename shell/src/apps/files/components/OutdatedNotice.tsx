@@ -3,8 +3,12 @@
 
 import type { ApiClient, DocSchemas } from '@cloudillo/core'
 import {
+	ActionBar,
 	Alert,
 	Button,
+	Checkbox,
+	Dialog,
+	Disclosure,
 	friendlyError,
 	Progress,
 	Text,
@@ -33,8 +37,43 @@ export interface OutdatedNoticeProps {
 	/** The list shows only outdated documents */
 	showing: boolean
 	onShow: (show: boolean) => void
+	/** Opens the list of the originals kept by upgrades */
+	onShowKept: () => void
+	/** Changes when an original was restored: the count is stale */
+	restoreVersion: number
 	/** Documents were upgraded: the list is stale */
 	onUpgraded: () => void
+}
+
+/**
+ * The outcome of `prev` and of its repetition `res` over `retried`, for the documents `res`
+ * reached. When the run was `complete`, a retried id it did not reach has left the outdated list
+ * (it was upgraded after all, e.g. past a timeout), so it is dropped from every list.
+ */
+export function mergeResults(
+	prev: MigrateResult,
+	res: MigrateResult,
+	retried: ReadonlySet<string>,
+	complete: boolean
+): MigrateResult {
+	const reached = new Set(res.handled)
+	const gone = (id: string) => reached.has(id) || (complete && retried.has(id))
+	const merge = (key: 'failed' | 'inUse' | 'skipped' | 'undecided' | 'untrusted') => [
+		...prev[key].filter((id) => !gone(id)),
+		...res[key]
+	]
+	return {
+		done: prev.done + res.done,
+		failed: merge('failed'),
+		inUse: merge('inUse'),
+		skipped: merge('skipped'),
+		undecided: merge('undecided'),
+		untrusted: merge('untrusted'),
+		warnings: [...prev.warnings, ...res.warnings],
+		// The repetition is the list as it is now
+		listError: res.listError,
+		handled: [...prev.handled, ...res.handled]
+	}
 }
 
 /** "N documents use an old format", with the mass upgrade. Only for those who can upgrade. */
@@ -45,6 +84,8 @@ export function OutdatedNotice({
 	roles,
 	showing,
 	onShow,
+	onShowKept,
+	restoreVersion,
 	onUpgraded
 }: OutdatedNoticeProps) {
 	const { t } = useTranslation()
@@ -57,6 +98,10 @@ export function OutdatedNotice({
 	const [handled, setHandled] = React.useState<number>()
 	const [cancelling, setCancelling] = React.useState(false)
 	const [result, setResult] = React.useState<MigrateResult>()
+	/** Documents of the running repetition; undefined when all are upgraded */
+	const [only, setOnly] = React.useState<ReadonlySet<string>>()
+	/** The dialog before a run is open, with its switch on or off */
+	const [confirm, setConfirm] = React.useState<{ force: boolean }>()
 
 	// Progress is component state, so leaving Files cancels the run; a rerun resumes
 	// from the server's list. Move it to an atom if runs get long enough to matter.
@@ -78,13 +123,17 @@ export function OutdatedNotice({
 			}
 		},
 		// `ready`, not `api`: a renewed token is no reason to count again
-		[host, hostSchemas, ready, countVersion]
+		[host, hostSchemas, ready, countVersion, restoreVersion]
 	)
 
-	async function upgradeAll() {
+	/** Upgrades all the documents, or repeats the last run for those in `ids` */
+	async function upgrade(force: boolean, ids?: string[]) {
 		if (!api || !homeIdTag || !hostSchemas || runRef.current) return
 		const run = new AbortController()
 		runRef.current = run
+		const retried = ids && new Set(ids)
+		setOnly(retried)
+		setConfirm(undefined)
 		setHandled(0)
 		try {
 			const res = await runMigrations({
@@ -95,16 +144,22 @@ export function OutdatedNotice({
 				authIdTag: auth?.idTag,
 				scopeRoles: roles,
 				signal: run.signal,
+				force,
+				only: retried,
 				onProgress: setHandled
 			})
-			const { done, failed, skipped, undecided, untrusted, listError } = res
-			const notDone = [failed, skipped, undecided, untrusted].flat().length
+			const { done, failed, inUse, skipped, undecided, untrusted, listError } = res
+			const notDone = [failed, inUse, skipped, undecided, untrusted].flat().length
 			if (listError) {
 				// Nothing to report about: show it as the failure it is
 				if (!(done + notDone)) throw listError
 				console.error('[Files] upgrade list could not be read to the end', listError)
 			}
-			setResult(res)
+			setResult(
+				result && retried
+					? mergeResults(result, res, retried, !run.signal.aborted && !listError)
+					: res
+			)
 			if (done > 0) onUpgraded()
 		} catch (err) {
 			console.error('[Files] document upgrade failed', err)
@@ -118,7 +173,8 @@ export function OutdatedNotice({
 	}
 
 	if (handled !== undefined) {
-		const total = Math.max(found?.files.length ?? 0, handled)
+		const total = Math.max(only?.size ?? found?.files.length ?? 0, handled)
+		const more = !only && found?.more
 		return (
 			<Alert
 				compact
@@ -141,10 +197,10 @@ export function OutdatedNotice({
 							? t('Finishing the documents in progress…')
 							: t('Upgrading documents: {{done}} of {{total}}', {
 									done: handled,
-									total: found?.more ? `${total}+` : total
+									total: more ? `${total}+` : total
 								})}
 					</Text>
-					{found?.more ? (
+					{more ? (
 						<Progress indeterminate aria-label={t('Upgrading documents')} />
 					) : (
 						<Progress
@@ -158,12 +214,32 @@ export function OutdatedNotice({
 	}
 
 	if (result) {
-		const { done, failed, skipped, undecided, untrusted, listError } = result
-		const warn = failed.length || undecided.length || untrusted.length || listError
+		const { done, failed, inUse, skipped, undecided, untrusted, warnings, listError } = result
+		const warn = [failed, inUse, undecided, untrusted, warnings].flat().length || listError
+		const left = [...failed, ...inUse]
 		return (
 			<Alert
 				compact
 				color={warn ? 'warning' : 'success'}
+				actions={
+					<>
+						{left.length > 0 && (
+							<Button size="sm" onClick={() => upgrade(false, left)}>
+								{t('Try again')}
+							</Button>
+						)}
+						{inUse.length > 0 && (
+							<Button size="sm" onClick={() => upgrade(true, inUse)}>
+								{t('Upgrade them anyway')}
+							</Button>
+						)}
+						{done > 0 && (
+							<Button size="sm" onClick={onShowKept}>
+								{t('Show originals')}
+							</Button>
+						)}
+					</>
+				}
 				onDismiss={() => {
 					setResult(undefined)
 					setFound(undefined)
@@ -174,6 +250,14 @@ export function OutdatedNotice({
 				<VBox gap={1}>
 					<Text>{t('Documents upgraded: {{n}}', { n: done })}</Text>
 					{failed.length > 0 && <Text>{t('Failed: {{n}}', { n: failed.length })}</Text>}
+					{inUse.length > 0 && (
+						<Text>
+							{t(
+								'In use by others: {{n}}. If you upgrade them anyway, those people are interrupted for a moment and may lose unsent changes.',
+								{ n: inUse.length }
+							)}
+						</Text>
+					)}
 					{skipped.length > 0 && (
 						<Text>
 							{t('Skipped, cannot be upgraded by you: {{n}}', { n: skipped.length })}
@@ -200,6 +284,25 @@ export function OutdatedNotice({
 							{t('The list could not be read to the end. Upgrade again to continue.')}
 						</Text>
 					)}
+					{warnings.length > 0 && (
+						<Disclosure
+							summary={t('Documents with content that could not be kept: {{n}}', {
+								n: warnings.length
+							})}
+						>
+							<VBox gap={2}>
+								{warnings.map(({ file, lines }, i) => (
+									// Names repeat, and the list only grows at its end
+									<VBox key={i}>
+										<Text weight="semibold">{file}</Text>
+										{lines.map((line, j) => (
+											<Text key={j}>{line}</Text>
+										))}
+									</VBox>
+								))}
+							</VBox>
+						</Disclosure>
+					)}
 				</VBox>
 			</Alert>
 		)
@@ -214,27 +317,62 @@ export function OutdatedNotice({
 	if (!canUpgrade && !showing) return null
 
 	return (
-		<Alert
-			compact
-			actions={
-				<>
-					{canUpgrade && (
-						<Button size="sm" color="primary" onClick={upgradeAll}>
-							{t('Upgrade all')}
+		<>
+			<Alert
+				compact
+				actions={
+					<>
+						{canUpgrade && (
+							<Button
+								size="sm"
+								color="primary"
+								onClick={() => setConfirm({ force: false })}
+							>
+								{t('Upgrade all')}
+							</Button>
+						)}
+						<Button size="sm" onClick={() => onShow(!showing)}>
+							{showing ? t('Show all files') : t('Show')}
 						</Button>
+					</>
+				}
+			>
+				{count === 0
+					? t('Showing documents in an old format')
+					: found?.more
+						? t('More than {{count}} documents use an old format', { count })
+						: t('{{count}} documents use an old format', { count })}
+			</Alert>
+			{confirm && (
+				<Dialog
+					open
+					size="sm"
+					title={t('Upgrade all documents?')}
+					description={t(
+						'The documents are converted to the current format. The original is kept only for some document types, such as spreadsheets. The upgrade of other documents cannot be undone.'
 					)}
-					<Button size="sm" onClick={() => onShow(!showing)}>
-						{showing ? t('Show all files') : t('Show')}
-					</Button>
-				</>
-			}
-		>
-			{count === 0
-				? t('Showing documents in an old format')
-				: found?.more
-					? t('More than {{count}} documents use an old format', { count })
-					: t('{{count}} documents use an old format', { count })}
-		</Alert>
+					onClose={() => setConfirm(undefined)}
+					onSubmit={() => upgrade(confirm.force)}
+					footer={
+						<ActionBar>
+							<Button onClick={() => setConfirm(undefined)}>{t('Cancel')}</Button>
+							<Button type="submit" color="primary">
+								{t('Upgrade')}
+							</Button>
+						</ActionBar>
+					}
+				>
+					<Checkbox
+						label={t('Also upgrade documents that others have open')}
+						description={t(
+							'Those people are interrupted for a moment and may lose unsent changes.'
+						)}
+						checked={confirm.force}
+						onChange={(evt) => setConfirm({ force: evt.target.checked })}
+					/>
+				</Dialog>
+			)}
+		</>
 	)
 }
 

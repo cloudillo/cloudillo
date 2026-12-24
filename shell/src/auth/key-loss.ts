@@ -14,7 +14,13 @@
  * API view is `null` on Firefox and Safari regardless of whether the cookie exists.
  */
 
-import { CRDT_DB, DATA_CACHE_DB, databaseExists, deleteDatabase } from '../../shared/idb.js'
+import {
+	CRDT_DB,
+	DATA_CACHE_DB,
+	databaseExists,
+	deleteDatabase,
+	LEGACY_CRDT_DB
+} from '../../shared/idb.js'
 import { generateSwKey } from '../../shared/sw-key.js'
 import { readSwKeyCookie, writeSwKeyCookie } from '../pwa/cookie.js'
 import { hadEncryptedData } from '../pwa/encrypted-data-flag.js'
@@ -43,7 +49,8 @@ export async function recoverFromKeyLoss(): Promise<void> {
 	} else if (ack.status !== 'ok') {
 		console.warn(`[KeyLoss] sw:key.reset was not acknowledged (${ack.status})`)
 	}
-	for (const name of [CRDT_DB, DATA_CACHE_DB]) {
+	// Legacy first: a reopen without the new database would copy it back.
+	for (const name of [LEGACY_CRDT_DB, CRDT_DB, DATA_CACHE_DB]) {
 		// A blocked delete leaves data encrypted under the key being replaced — recovery is
 		// incomplete, and the next boot sees the leftovers as key loss all over again.
 		if ((await deleteDatabase(name)) === 'blocked') {
@@ -69,7 +76,7 @@ export async function recoverFromKeyLoss(): Promise<void> {
  * careful not to do).
  */
 async function hasEncryptedData(): Promise<boolean> {
-	for (const name of [CRDT_DB, DATA_CACHE_DB]) {
+	for (const name of [CRDT_DB, LEGACY_CRDT_DB, DATA_CACHE_DB]) {
 		const exists = await databaseExists(name)
 		// No `indexedDB.databases()` on this browser — the localStorage flag is the only
 		// remaining evidence.
@@ -83,8 +90,8 @@ async function hasEncryptedData(): Promise<boolean> {
  * Is the key gone, and if so is anything irreplaceable riding on it? Returns null when the key
  * is fine *or* when nothing unsynced would be lost.
  *
- * The dirty-doc markers are stored unencrypted (`<docId>:dirty` in `cloudillo-crdt`, see
- * message-bus/handlers/crdt.ts), so enumerating them works precisely when the key is gone.
+ * The dirty-doc markers are stored unencrypted (`<docId>|<epoch>:dirty` in
+ * `cloudillo-crdt-2`, see message-bus/handlers/crdt.ts), so enumerating them works precisely when the key is gone.
  */
 async function checkKeyLoss(): Promise<KeyLossState | null> {
 	if (readSwKeyCookie()) return null

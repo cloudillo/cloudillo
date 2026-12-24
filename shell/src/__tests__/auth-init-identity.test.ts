@@ -24,6 +24,9 @@ interface PendingRegistration {
 	displayName?: string
 	resId?: string
 	relayed?: boolean
+	embed?: boolean
+	mode?: 'migrate'
+	migrateForce?: boolean
 }
 
 interface EmbedToken {
@@ -398,6 +401,22 @@ describe('auth:init.res identity — normal mount', () => {
 
 		expect(bus.getAccessTokenCalls).toEqual(['home.w9.hu:BcY5'])
 		expect(bus.responses[0].data).toMatchObject({ token: 'minted-token' })
+	})
+
+	it('forwards migrateForce of a shell-mounted embed', async () => {
+		const bus = createBus({
+			pending: new Map<string, PendingRegistration>([
+				[
+					'_embed:shell-1',
+					{ resId: 'home.w9.hu:BcY5', embed: true, mode: 'migrate', migrateForce: true }
+				]
+			]),
+			authState: SIGNED_IN
+		})
+
+		await bus.init('_embed:shell-1')
+
+		expect(bus.responses[0].data).toMatchObject({ mode: 'migrate', migrateForce: true })
 	})
 })
 

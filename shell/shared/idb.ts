@@ -8,7 +8,16 @@
  */
 
 /** Yjs document persistence + offline update log (see message-bus/handlers/crdt.ts). */
-export const CRDT_DB = 'cloudillo-crdt'
+export const CRDT_DB = 'cloudillo-crdt-2'
+
+/**
+ * The CRDT database of shells up to 0.8.23, which know no document epochs. Its rows are copied once,
+ * when the new database is created, and it stays in place: a rolled-back shell still uses it. Only
+ * logout (auth/wipe-local-data.ts), key-loss recovery (auth/key-loss.ts) and the ServiceWorker's
+ * reset (sw/index.ts) delete it. Delete this, and the copy in crdt.ts, once no supported rollback
+ * target uses it.
+ */
+export const LEGACY_CRDT_DB = 'cloudillo-crdt'
 
 /** Encrypted file/action metadata cache (see cache/encrypted-store.ts). */
 export const DATA_CACHE_DB = 'cloudillo-data-cache'

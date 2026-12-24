@@ -74,12 +74,17 @@ export function useAppToken({
 		try {
 			// Refresh takes the entry id: the content id may name several placements here.
 			// Reconcile the reference to the context the app runs in, if the user holds one.
+			const rows = await currentApi.files.list({ contentId: fileId })
+			// A kept original is read-only for everyone: no refresh can grant more
+			if (accessSuffix !== 'R' && rows.some((f) => f.keptFor)) {
+				onAccessConflictRef.current?.({ kind: 'kept' })
+				return
+			}
 			const host = idTagFromResId(resId)
 			if (!host) {
 				onAccessConflictRef.current?.({ kind: 'unsupported' })
 				return
 			}
-			const rows = await currentApi.files.list({ contentId: fileId })
 			const ref = rows.find((f) => f.upstream?.idTag === host)
 			if (!ref) {
 				onAccessConflictRef.current?.({ kind: 'unsupported' })

@@ -38,6 +38,7 @@ import {
 	SheetGroup,
 	useNarrow
 } from '../../../ui/filter-bar.js'
+import { TagFilter } from '../../../ui/TagFilter.js'
 import { displayModeAtom, type FilesSortField, nextSort, sortAtom } from '../atoms.js'
 import {
 	countActiveFilters,
@@ -50,7 +51,6 @@ import {
 	useFilesFilters
 } from '../hooks/useFilesFilters.js'
 import type { DisplayMode } from './FilesBar.js'
-import { TagFilter } from '../../../ui/TagFilter.js'
 
 type TFn = ReturnType<typeof useTranslation>['t']
 
@@ -99,7 +99,19 @@ function extraOptions(t: TFn): Record<Extra, { label: string; values: Record<str
  * collapses to `[Filters · n] [Tags]`, the rest moving into a Filters sheet, plus a scrolling row of
  * the active filters. Hide-on-scroll (`autoHide`) follows `isMobile`.
  */
-export function FilterBar({ roomName, folderName }: { roomName: string; folderName?: string }) {
+export function FilterBar({
+	roomName,
+	folderName,
+	showKept = false,
+	onShowKept
+}: {
+	roomName: string
+	folderName?: string
+	/** The list shows the originals kept by upgrades (not a URL filter: the caller's view state) */
+	showKept?: boolean
+	/** Absent: "Show originals" is not offered */
+	onShowKept?: (show: boolean) => void
+}) {
 	const { t } = useTranslation()
 	const { filters, effectiveScope, activeCount, setFilter, clearAll } = useFilesFilters()
 	const [sort, setSort] = useAtom(sortAtom)
@@ -123,7 +135,11 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 				: t('Back to {{place}}', { place: folderName ?? roomName })
 		)
 	}, [effectiveScope, filters.scope, roomName, folderName, t])
-	const canClear = activeCount > 0 || !!filters.scope
+	const canClear = activeCount > 0 || !!filters.scope || showKept
+	function clear() {
+		if (showKept) onShowKept?.(false)
+		clearAll()
+	}
 
 	const types = typeLabels(t)
 	const accesses = accessLabels(t)
@@ -138,7 +154,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 	const sorts = sortLabels(t)
 	const unpinned = EXTRA_KEYS.filter((key) => !filters[key])
 	// The sheet's own filters: everything but the name search and the Tags button
-	const sheetCount = countActiveFilters({ ...filters, q: '', tags: [] })
+	const sheetCount = countActiveFilters({ ...filters, q: '', tags: [] }) + (showKept ? 1 : 0)
 
 	function nextAccess(value: FilesAccess): FilesAccess[] {
 		return filters.access.includes(value)
@@ -246,6 +262,10 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 		)
 	})
 
+	const keptChip = showKept && (
+		<RemovableChip label={t('Originals')} onRemove={() => onShowKept?.(false)} />
+	)
+
 	// Collapsed: the active sheet filters as a scrolling row of removable chips
 	const activeRow = narrow && sheetCount > 0 && (
 		<Toolbar className="scroll" aria-label={t('Active filters')}>
@@ -269,13 +289,21 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 				/>
 			))}
 			{extraChips}
+			{keptChip}
 		</Toolbar>
 	)
 
 	const sheet = (
 		<ActionSheet isOpen={sheetOpen} onClose={() => setSheetOpen(false)} title={t('Filters')}>
 			<VBox gap={3} padding={2}>
-				<SheetGroup label={t('Filters')}>{finderToggles}</SheetGroup>
+				<SheetGroup label={t('Filters')}>
+					{finderToggles}
+					{onShowKept && (
+						<Tag pressed={showKept} onClick={() => onShowKept(!showKept)}>
+							{t('Show originals')}
+						</Tag>
+					)}
+				</SheetGroup>
 				<FilterSheetGroup {...typeProps} />
 				<SheetGroup label={t('Access')}>
 					{(Object.keys(accesses) as FilesAccess[]).map((access) => (
@@ -306,7 +334,7 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 					</SheetGroup>
 				))}
 				{canClear && (
-					<Button variant="ghost" onClick={clearAll}>
+					<Button variant="ghost" onClick={clear}>
 						{t('Clear filters')}
 					</Button>
 				)}
@@ -364,7 +392,8 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 								))}
 							</Menu>
 							{extraChips}
-							{unpinned.length > 0 && (
+							{keptChip}
+							{(unpinned.length > 0 || onShowKept) && (
 								<Menu
 									trigger={
 										<Button
@@ -392,12 +421,20 @@ export function FilterBar({ roomName, folderName }: { roomName: string; folderNa
 											)}
 										</SubMenuItem>
 									))}
+									{onShowKept && unpinned.length > 0 && <MenuDivider />}
+									{onShowKept && (
+										<MenuItem
+											label={t('Show originals')}
+											checked={showKept}
+											onClick={() => onShowKept(!showKept)}
+										/>
+									)}
 								</Menu>
 							)}
 							<ToolbarDivider />
 							{tagFilter}
 							{canClear && (
-								<Button variant="ghost" size="sm" onClick={clearAll}>
+								<Button variant="ghost" size="sm" onClick={clear}>
 									{t('Clear')}
 								</Button>
 							)}

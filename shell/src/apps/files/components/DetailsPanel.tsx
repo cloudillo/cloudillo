@@ -14,9 +14,9 @@ import {
 	IcMore,
 	IconText,
 	IcPin,
-	Image,
 	IcShare,
 	IcView,
+	Image,
 	Menu,
 	MenuItem,
 	Panel,
@@ -33,6 +33,7 @@ import { useFileAccess } from '../hooks/useFileAccess.js'
 import { type FileOwnerScopeOverride, useFileOwnerScope } from '../hooks/useFileOwnerScope.js'
 import type { File, FileOps } from '../types.js'
 import {
+	canRestoreOriginal,
 	canWrite,
 	contentTypeLabel,
 	formatRelativeTime,
@@ -119,6 +120,10 @@ export function DetailsPanel({
 	const scopeReady = !scope.resolving && !!scope.api
 	// Off the scope, i.e. from whichever node `api` points at - never the active context.
 	const canManage = scopeReady && scope.canManageFile
+	// Same cross-owner exclusion as Visibility below: a placed row's file_id names a row on two
+	// nodes, so we do not offer a write we cannot route.
+	const canRename = canManage && !isCrossOwner
+	const canRestore = canRestoreOriginal(file, { remote: !!ownerScope })
 	// Who has access, shaped by the backend to our own level - the same list the bar's access
 	// popover shows. Copy/QR per link and "Used in N documents" live in ShareDialog only.
 	const { access, error: accessError } = useFileAccess(file, ownerScope)
@@ -350,9 +355,7 @@ export function DetailsPanel({
 						aria-label={file.userData?.pinned ? t('Pinned') : t('Pin')}
 						onClick={() => fileOps.togglePinned?.(file.id)}
 					/>
-					{/* Same cross-owner exclusion as Visibility below: a placed row's file_id names
-					    a row on two nodes, so we do not offer a write we cannot route. */}
-					{canManage && !isCrossOwner && (
+					{(canRename || canRestore) && (
 						<Menu
 							trigger={
 								<Button
@@ -363,10 +366,18 @@ export function DetailsPanel({
 								/>
 							}
 						>
-							<MenuItem
-								label={t('Rename...')}
-								onClick={() => fileOps.renameFile(file.id)}
-							/>
+							{canRename && (
+								<MenuItem
+									label={t('Rename...')}
+									onClick={() => fileOps.renameFile(file.id)}
+								/>
+							)}
+							{canRestore && (
+								<MenuItem
+									label={t('Restore original')}
+									onClick={() => fileOps.doRestoreOriginal?.(file.id)}
+								/>
+							)}
 						</Menu>
 					)}
 				</HBox>

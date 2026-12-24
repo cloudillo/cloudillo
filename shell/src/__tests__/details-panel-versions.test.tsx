@@ -157,6 +157,23 @@ afterEach(() => {
 	jest.useRealTimers()
 })
 
+describe('DetailsPanel kept original', () => {
+	const kept: File = { ...blob, fileType: 'CRDT', keptFor: 'c0', tags: ['pre-upgrade'] }
+
+	it('offers "Restore original" to a writer', async () => {
+		const doRestoreOriginal = jest.fn()
+		await renderPanel(kept, { ...makeOps(), doRestoreOriginal } as ReturnType<typeof makeOps>)
+		await click('More actions')
+		await clickEl(screen.getByRole('menuitem', { name: 'Restore original' }))
+		expect(doRestoreOriginal).toHaveBeenCalledWith('e1')
+	})
+
+	it('does not offer it for a reader', async () => {
+		await renderPanel({ ...kept, accessLevel: 'read' })
+		expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
+	})
+})
+
 describe('DetailsPanel versions', () => {
 	it('lists earlier versions with the current row', async () => {
 		await renderPanel()

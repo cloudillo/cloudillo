@@ -77,6 +77,19 @@ p {
 .files-col-owner {
 	width: 10rem;
 }
+/* Above the stretched name link, so its tooltip opens on hover */
+.files-format-icon {
+	position: relative;
+	z-index: 1;
+}
+/* The grid's badge pill is its own stacking context: lift it, but let clicks through to the tile */
+.c-file-tile-badges:has(.files-format-icon) {
+	z-index: 1;
+	pointer-events: none;
+	& .files-format-icon {
+		pointer-events: auto;
+	}
+}
 /* Same trailing width on every row and the header, so the columns line up */
 .files-list .c-list-item-trailing {
 	min-width: 8rem;

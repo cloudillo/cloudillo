@@ -3,8 +3,10 @@
 
 import {
 	CLOSE_DENIED,
+	CLOSE_REPLACED,
 	CLOSE_UNAUTHORIZED,
 	closeCodeError,
+	createReloadGuard,
 	delay,
 	resolveAppUrl
 } from '@cloudillo/core'
@@ -36,7 +38,7 @@ import {
 	appRequiresTrusted,
 	disabledApps
 } from '../manifest-registry.js'
-import { releaseClientIdsForWindow } from '../message-bus/handlers/crdt.js'
+import { releaseClientIdsForWindow, takeLostDrop } from '../message-bus/handlers/crdt.js'
 import { fileIdFromResId, idTagFromResId } from '../message-bus/handlers/resId.js'
 import { offAppTitle, onAppError, onAppReady, onAppTitle } from '../message-bus/index.js'
 import { getShellBus, type InitAppData } from '../message-bus/shell-bus.js'
@@ -93,6 +95,7 @@ export function MicrofrontendContainer({
 	// A refresh by refId would mint the full share token: dropped with it
 	const appRef = appRefId(app, refId, tokenReadOnly)
 	const { t } = useTranslation()
+	const toast = useToast()
 	const ref = React.useRef<HTMLIFrameElement>(null)
 	const { api } = useApi()
 	const [auth] = useAuth()
@@ -143,6 +146,8 @@ export function MicrofrontendContainer({
 	const subscribedRef = React.useRef(false)
 	// Track whether initial setup is complete (prevents re-running on auth changes)
 	const initializedRef = React.useRef(false)
+	// Limits reloads of the frame because its document was replaced
+	const [mayReload] = React.useState(createReloadGuard)
 	// Refs for values that change but shouldn't trigger effect re-runs
 	// Initialize with current values, updated in effect below
 	const contextIdTagRef = React.useRef(contextIdTag)
@@ -349,7 +354,23 @@ export function MicrofrontendContainer({
 							}
 							// Don't unsubscribe - keep subscription active for potential reconnection scenarios
 						})
-						onAppError(currentAppWindow, (_window, code, message) => {
+						onAppError(currentAppWindow, (_window, code, message, relayed) => {
+							// Shown whether or not the frame reloads: the edits are gone either way.
+							// An embed's lost edits are recorded against this window too.
+							// Trusts the shell's own drop record, not the app's message: the app
+							// awaits its cache drop before it reports the replacement.
+							if (
+								code === CLOSE_REPLACED &&
+								takeLostDrop(ref.current?.contentWindow)
+							) {
+								toast.warning(
+									t(
+										'This document was replaced while you had unsynced changes. Those changes could not be kept.'
+									)
+								)
+							}
+							// The embed shows its own error; this app goes on
+							if (relayed) return
 							// Clear timeout since we have a definitive error
 							if (timeoutRef.current) {
 								clearTimeout(timeoutRef.current)
@@ -368,6 +389,12 @@ export function MicrofrontendContainer({
 							if (isAuthError && fileId) {
 								// Fire-and-forget — handler will show toast/dialog/navigate.
 								void triggerAccessRefresh()
+								return
+							}
+							// The app has dropped its obsolete copy by now; a fresh frame
+							// loads the new content.
+							if (code === CLOSE_REPLACED && mayReload()) {
+								handleRetry()
 								return
 							}
 							setErrorCode(code)
@@ -512,7 +539,7 @@ export function MicrofrontendContainer({
 	)
 
 	// clipboard-read/clipboard-write are required for in-app context-menu
-	// copy/paste (Fortune Sheet and others use the async Clipboard API for menu actions)
+	// copy/paste (calcillo's menu actions use the async Clipboard API)
 	// Bundles load from the API domain, so shell storage is already out of reach:
 	// `swKey` is a host-only cookie (`../pwa/cookie.ts` writes no `Domain=`) and the
 	// ServiceWorker registration is scoped to the shell host. Untrusted apps also run in
@@ -682,6 +709,10 @@ export function ExternalApp({ className }: { className?: string }) {
 				}
 				// Re-mount the container with the lower access via state.
 				setForced({ resId, access: outcome.granted })
+				return
+			}
+			if (outcome.kind === 'kept') {
+				setForced({ resId, access: 'read' })
 				return
 			}
 			if (outcome.kind === 'unsupported' || outcome.kind === 'unchanged') {

@@ -8,6 +8,7 @@ import {
 	EmptyState,
 	Fcd,
 	FileButton,
+	friendlyError,
 	Grid,
 	IcOffline,
 	Icon,
@@ -17,7 +18,6 @@ import {
 	LoadingSpinner,
 	LoadMoreTrigger,
 	Text,
-	friendlyError,
 	useAuth,
 	useDebouncedValue,
 	useDialog,
@@ -72,7 +72,6 @@ import {
 	useListColumns
 } from './components/index.js'
 import { OutdatedNotice } from './components/OutdatedNotice.js'
-import { useCurrentFolder } from './hooks/useCurrentFolder.js'
 import {
 	convertFileView,
 	useFileList,
@@ -81,10 +80,12 @@ import {
 	useMultiSelect,
 	useSmartUpload
 } from './hooks/index.js'
+import { useCurrentFolder } from './hooks/useCurrentFolder.js'
 import { useFilesFilters } from './hooks/useFilesFilters.js'
+import { restoreOriginal } from './restore-original.js'
 import type { File, FileOps, ViewMode } from './types.js'
 import { isFileProcessing } from './types.js'
-import { canWrite, type FileDateField, fileAppName, fileSrcIdTag } from './utils.js'
+import { canWrite, type FileDateField, fileAppName, fileSrcIdTag, filterKept } from './utils.js'
 import { fileExt } from './version-format.js'
 
 export function FilesApp() {
@@ -173,14 +174,17 @@ export function FilesApp() {
 	// Filter state lives in the URL
 	const { filters, effectiveScope, activeCount, setFilter, setScope, clearAll, toListQuery } =
 		useFilesFilters()
-	// "Show" on the old-format notice. Tied to the place it was pressed in, so any navigation or
-	// filter change ends it.
-	const [outdatedAt, setOutdatedAt] = React.useState<string>()
-	const showOutdated = viewMode === 'browse' && outdatedAt === location.pathname + location.search
-	const searchActive = activeCount > 0 || showOutdated
+	// A list of the whole node: "Show" on the old-format notice, or "Show originals" in the filter
+	// menu. Tied to the place it was opened in, so any navigation or filter change ends it.
+	const here = location.pathname + location.search
+	const [nodeList, setNodeList] = React.useState<{ kind: 'outdated' | 'kept'; at: string }>()
+	const shownNodeList = viewMode === 'browse' && nodeList?.at === here ? nodeList.kind : undefined
+	const showOutdated = shownNodeList === 'outdated'
+	const showKept = shownNodeList === 'kept'
+	const searchActive = activeCount > 0 || !!shownNodeList
 	// Parent-folder chip only adds info when rows can escape the current folder: Trash/Managed,
 	// or a room/all-scope listing. In folder scope every row shares the crumb's parent.
-	const showParentChip = viewMode !== 'browse' || effectiveScope !== 'folder' || showOutdated
+	const showParentChip = viewMode !== 'browse' || effectiveScope !== 'folder' || !!shownNodeList
 
 	// File list (with all filters)
 	const listQuery = toListQuery({
@@ -190,7 +194,8 @@ export function FilesApp() {
 		shareRoot,
 		ownerIdTag: contextIdTag,
 		// The notice counts the whole node, so its list is not limited to the current place either
-		outdated: showOutdated
+		outdated: showOutdated,
+		kept: showKept
 	})
 	const fileListData = useFileList({
 		query: listQuery,
@@ -201,6 +206,7 @@ export function FilesApp() {
 
 	// Bumped on every star toggle or rename/trash/restore so the sidebar refetches its starred folders
 	const [starVersion, setStarVersion] = React.useState(0)
+	const [restoreVersion, setRestoreVersion] = React.useState(0)
 
 	// The remote node, the tenant it belongs to, and our roles there — derived once and handed to
 	// both the details panel and the share dialog it opens, so the affordance one offers and what
@@ -281,7 +287,8 @@ export function FilesApp() {
 
 	// Sort files: pinned first (except in Recent/Trash), then folders, then regular files
 	const files = React.useMemo(() => {
-		const data = fileListData.getData()
+		const all = fileListData.getData()
+		const data = filterKept(all, showKept)
 		const skipPinSort = filters.recent || viewMode === 'trash' || viewMode === 'managed'
 		return [...data].sort((a, b) => {
 			// Pinned files first (not in Recent or Trash views)
@@ -299,7 +306,7 @@ export function FilesApp() {
 			// Default: keep original order (from API)
 			return 0
 		})
-	}, [fileListData, viewMode, filters.recent])
+	}, [fileListData, viewMode, filters.recent, showKept])
 
 	// A metadata edit changes a row that is already loaded, so patch it. refresh() resets
 	// useInfiniteScroll: it blanks the list, drops every page past the first and the scroll
@@ -330,7 +337,7 @@ export function FilesApp() {
 		files: files,
 		// Place and filters (all in the URL): `pruneOnFilesChange` bails on an empty list, so
 		// filtering down to zero results would otherwise preserve the old selection invisibly.
-		resetKey: `${location.search}|${showOutdated}`
+		resetKey: `${location.search}|${shownNodeList ?? ''}`
 	})
 
 	// Back from a doc opened here: reselect it and bring it into view.
@@ -620,6 +627,8 @@ export function FilesApp() {
 				contextIdTag,
 				authIdTag: auth?.idTag
 			})
+			// The server refuses anything but reading a kept original
+			if (file.keptFor) access = 'read'
 			const query: QueryInit = {}
 			if (access && access !== 'write') query.access = access
 			if (params) {
@@ -982,6 +991,17 @@ export function FilesApp() {
 				}
 			},
 
+			doRestoreOriginal: async function doRestoreOriginal(entryId: string) {
+				if (!api) return
+				if (!(await restoreOriginal(api, entryId, { confirm: dialog.confirm, toast, t })))
+					return
+				setRestoreVersion((v) => v + 1)
+				// The row is the upgraded version now, and in the trash
+				if (multiSelect.isSelected(entryId)) multiSelect.clearSelection()
+				setStarVersion((v) => v + 1)
+				fileListData.refresh()
+			},
+
 			doRefreshFile: async function doRefreshFile(entryId: string) {
 				if (!api) return
 				try {
@@ -1225,12 +1245,12 @@ export function FilesApp() {
 										roles={(isRemoteBrowsing ? remoteRoles : ctxRoles) ?? []}
 										showing={showOutdated}
 										onShow={(show) =>
-											setOutdatedAt(
-												show
-													? location.pathname + location.search
-													: undefined
+											setNodeList(
+												show ? { kind: 'outdated', at: here } : undefined
 											)
 										}
+										onShowKept={() => setNodeList({ kind: 'kept', at: here })}
+										restoreVersion={restoreVersion}
 										onUpgraded={fileListData.refresh}
 									/>
 								)}
@@ -1243,6 +1263,17 @@ export function FilesApp() {
 									folderName={
 										breadcrumbs.length > 1
 											? breadcrumbs[breadcrumbs.length - 1].name
+											: undefined
+									}
+									showKept={showKept}
+									onShowKept={
+										auth
+											? (show) =>
+													setNodeList(
+														show
+															? { kind: 'kept', at: here }
+															: undefined
+													)
 											: undefined
 									}
 								/>
@@ -1287,12 +1318,16 @@ export function FilesApp() {
 						) : files.length === 0 && searchActive && !fileListData.permCapped ? (
 							<EmptyState
 								icon={<Icon as={IcCloud} size="xl" />}
-								title={t('No files match these filters')}
+								title={
+									showKept
+										? t('No originals are kept')
+										: t('No files match these filters')
+								}
 								actions={
 									<>
 										<Button
 											onClick={() => {
-												setOutdatedAt(undefined)
+												setNodeList(undefined)
 												clearAll()
 											}}
 										>
@@ -1300,7 +1335,7 @@ export function FilesApp() {
 										</Button>
 										{viewMode === 'browse' &&
 											effectiveScope === 'folder' &&
-											!showOutdated && (
+											!shownNodeList && (
 												<Button onClick={() => setScope('room')}>
 													{t('Search {{place}}', { place: scopeRoot })}
 												</Button>

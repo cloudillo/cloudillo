@@ -14,7 +14,7 @@
  * builds; `console.warn`/`console.error` survive minification and reach real users' consoles.
  */
 
-import { CRDT_DB, DATA_CACHE_DB, deleteDatabase } from '../shared/idb.js'
+import { CRDT_DB, DATA_CACHE_DB, deleteDatabase, LEGACY_CRDT_DB } from '../shared/idb.js'
 import { decodeSwMessage, PROTOCOL_VERSION, type SwMessage } from '../shared/sw-protocol.js'
 import {
 	BLOB_CACHE_NAME,
@@ -462,7 +462,8 @@ async function dispatchSwMessage(msg: SwMessage, source: ExtendableMessageEvent[
 			// Legacy cleanup, see 'sw:token.clear'.
 			await deleteItem('authToken')
 			await clearBlobCache()
-			for (const name of [CRDT_DB, DATA_CACHE_DB]) {
+			// Legacy first: a reopen without the new database would copy it back.
+			for (const name of [LEGACY_CRDT_DB, CRDT_DB, DATA_CACHE_DB]) {
 				// Blocked means the page still has it open, so the encrypted leftovers
 				// outlive the key being reset here.
 				if ((await deleteDatabase(name)) === 'blocked') {

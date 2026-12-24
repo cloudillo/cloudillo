@@ -6,7 +6,13 @@
 import type { ApiClient } from '@cloudillo/core'
 import { jest } from '@jest/globals'
 
-type Reply = { ok: boolean; error?: string }
+type Reply = {
+	ok: boolean
+	error?: string
+	inUse?: boolean
+	replaced?: boolean
+	warnings?: string[]
+}
 type Handler = (msg: { payload: Reply }, source: unknown) => void
 
 /** Registrations made, by key; a consumed or released one stays in `registered` */
@@ -46,6 +52,7 @@ const HOST = 'host.example'
 const file = (id: string, app = 'quillo', extra = {}) => ({
 	fileId: id,
 	id,
+	fileName: `${id}.doc`,
 	contentId: `c-${id}`,
 	contentType: `cloudillo/${app}`,
 	accessLevel: 'write',
@@ -72,7 +79,9 @@ function run(
 		offset = 0,
 		reply = (): Reply | undefined => ({ ok: true }),
 		signal = new AbortController().signal,
-		onProgress = () => {}
+		onProgress = () => {},
+		force = undefined as boolean | undefined,
+		only = undefined as Set<string> | undefined
 	} = {}
 ) {
 	const queue = [...pages]
@@ -97,7 +106,9 @@ function run(
 		authIdTag: 'me.example',
 		scopeRoles: [],
 		signal,
-		onProgress
+		onProgress,
+		force,
+		only
 	})
 	return { done, listPaginated }
 }
@@ -220,13 +231,66 @@ describe('a run', () => {
 		expect(res).toMatchObject({ done: 1, failed: ['f1'] })
 	})
 
-	it('gives up on a silent app after a minute', async () => {
+	it('gives up on a silent app after three minutes', async () => {
 		jest.useFakeTimers()
 		const { done } = run([{ data: [file('f1')] }], { reply: () => undefined })
-		await jest.advanceTimersByTimeAsync(59_000)
+		await jest.advanceTimersByTimeAsync(179_000)
 		expect(document.querySelectorAll('iframe')).toHaveLength(1)
 		await jest.advanceTimersByTimeAsync(2000)
 		expect((await done).failed).toEqual(['f1'])
+	})
+
+	it('tells documents in use from failures, and lists the losses', async () => {
+		const replies: Reply[] = [
+			{ ok: false, inUse: true },
+			{ ok: true, warnings: ['A chart was dropped'] },
+			{ ok: false }
+		]
+		const res = await run([{ data: [file('f1'), file('f2'), file('f3')] }], {
+			reply: () => replies.shift()
+		}).done
+		expect(res).toMatchObject({
+			done: 1,
+			inUse: ['f1'],
+			failed: ['f3'],
+			warnings: [{ file: 'f2.doc', lines: ['A chart was dropped'] }]
+		})
+		expect(regs()[0].migrateForce).toBeFalsy()
+	})
+
+	it('forces only when asked, and only the documents asked for', async () => {
+		const res = await run([{ data: [file('f1'), file('f2')] }], {
+			force: true,
+			only: new Set(['f2'])
+		}).done
+		expect(res.done).toBe(1)
+		expect(regs()).toEqual([
+			expect.objectContaining({ resId: `${HOST}:c-f2`, migrateForce: true })
+		])
+	})
+
+	it('retries a replaced document in a fresh frame', async () => {
+		const replies: Reply[] = [{ ok: false, error: 'x', replaced: true }, { ok: true }]
+		const onProgress = jest.fn()
+		const res = await run([{ data: [file('f1')] }], {
+			reply: () => replies.shift(),
+			onProgress,
+			force: true
+		}).done
+		expect(res).toMatchObject({ done: 1, failed: [] })
+		expect(frames).toHaveLength(2)
+		expect(frames[1]).not.toBe(frames[0])
+		expect(registered.size).toBe(2)
+		expect(regs()[1].migrateForce).toBe(true)
+		expect(onProgress).toHaveBeenCalledTimes(1)
+	})
+
+	it('retries a replaced document only once', async () => {
+		const res = await run([{ data: [file('f1')] }], {
+			reply: () => ({ ok: false, error: 'x', replaced: true })
+		}).done
+		expect(res).toMatchObject({ done: 0, failed: ['f1'] })
+		expect(frames).toHaveLength(2)
 	})
 
 	it('finishes the documents in flight when aborted, and starts no other', async () => {

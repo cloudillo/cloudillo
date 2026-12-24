@@ -8,7 +8,7 @@ import type { TFunction } from 'i18next'
 import type { IconType } from 'react-icons'
 
 import { IcDirect, IcFeed, IcVerified } from '../../icons.js'
-import type { File, FileVisibility } from './types.js'
+import { type File, type FileVisibility, TRASH_FOLDER_ID } from './types.js'
 
 /**
  * Format a date/timestamp as a relative time string
@@ -656,6 +656,32 @@ export function deriveFileOwnerScope({
 /** Folders carry no MIME type; FileTypeIcon knows them as `cloudillo/folder`. */
 export function iconContentType(contentType: string | undefined, fileType: string | undefined) {
 	return fileType === 'FLDR' ? 'cloudillo/folder' : contentType
+}
+
+/** Whether `file` is the original an upgrade kept. A restore removes the tag: what stays is a
+ *  discarded copy, which still has `keptFor` and opens read-only. */
+export function isKeptOriginal(file: Pick<File, 'keptFor' | 'tags'>): boolean {
+	return !!file.keptFor && !!file.tags?.includes('pre-upgrade')
+}
+
+/**
+ * Whether "Restore original" is offered for `file`, a kept original. `fileOps` writes to the local
+ * node, so not for a row of a remote one (`remote`) or one mirrored from another owner.
+ */
+export function canRestoreOriginal(file: File, { remote }: { remote: boolean }): boolean {
+	return (
+		isKeptOriginal(file) &&
+		canWrite(file.accessLevel) &&
+		!remote &&
+		!isCrossOwnerFile(file.upstream?.idTag, false) &&
+		file.parentId !== TRASH_FOLDER_ID
+	)
+}
+
+/** With `showKept`, only the originals kept by upgrades. A node that does not know `kept` lists
+ *  every file, and that list invites deleting it all. */
+export function filterKept(files: File[], showKept: boolean): File[] {
+	return showKept ? files.filter((f) => f.keptFor) : files
 }
 
 // vim: ts=4

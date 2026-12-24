@@ -5,7 +5,6 @@ import { getFileUrl } from '@cloudillo/core'
 import {
 	Button,
 	FileTile,
-	HBox,
 	IcInfo,
 	IcNoAccess,
 	Icon,
@@ -17,7 +16,6 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
-import { formatBytes } from '../../../utils.js'
 import {
 	IcLive,
 	IcPinned,
@@ -27,6 +25,7 @@ import {
 	IcUnstar,
 	IcUnsynced
 } from '../../../icons.js'
+import { formatBytes } from '../../../utils.js'
 import {
 	type File,
 	type FileOps,
@@ -41,10 +40,11 @@ import {
 	getVisibilityIcon,
 	getVisibilityLabel,
 	iconContentType,
+	isKeptOriginal,
 	toAppAccess
 } from '../utils.js'
+import { FormatTag } from './FormatTag.js'
 import { LocationChip } from './LocationChip.js'
-import { OutdatedTag } from './OutdatedTag.js'
 
 interface ItemGridProps {
 	className?: string
@@ -140,11 +140,6 @@ export const ItemGrid = React.memo(function ItemGrid({
 			<Text size="sm" truncate>
 				{file.size != null ? `${formatBytes(file.size)} · ${timeLabel}` : timeLabel}
 			</Text>
-			{outdated && (
-				<HBox>
-					<OutdatedTag />
-				</HBox>
-			)}
 			{/* Parent folder context — shown only in hierarchy-agnostic views
 			    or during cross-folder search. */}
 			{showParentChip && <LocationChip file={file} roomOnly={isInTrash || isManagedView} />}
@@ -168,6 +163,9 @@ export const ItemGrid = React.memo(function ItemGrid({
 				color="warning"
 				label={t('Has unsynced local edits')}
 			/>
+		),
+		(isKeptOriginal(file) || outdated) && (
+			<FormatTag key="format" kept={isKeptOriginal(file)} />
 		),
 		!isFolder &&
 			file.accessLevel &&

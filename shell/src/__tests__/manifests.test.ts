@@ -90,6 +90,13 @@ test("isEmbeddable follows the content type's embed declaration", () => {
 	expect(isEmbeddable('cloudillo/mapillo')).toBe(false)
 })
 
+test('calcillo writes schema 2 and still opens every older document', () => {
+	// Without these the platform never runs the upgrade of old spreadsheets
+	const ct = contentTypes.find(([, ct]) => ct.mimeType === 'cloudillo/calcillo')?.[1]
+	expect(ct?.docSchema).toBe(2)
+	expect(ct?.minDocSchema).toBe(0)
+})
+
 describe.each(contentTypes)('%s', (_label, ct, manifest) => {
 	if (ct.formatVersion != null) {
 		test('declares an encodable format version, distinct from the app version', () => {

@@ -49,10 +49,11 @@ import {
 	getVisibilityIcon,
 	getVisibilityLabel,
 	iconContentType,
+	isKeptOriginal,
 	toAppAccess
 } from '../utils.js'
+import { FormatTag } from './FormatTag.js'
 import { LocationChip } from './LocationChip.js'
-import { OutdatedTag } from './OutdatedTag.js'
 
 interface ItemCardProps {
 	className?: string
@@ -76,8 +77,9 @@ interface ItemCardProps {
 	cols?: number
 }
 
-// List width (rem) from which each column shows: Date, + Size, + Owner, + Type
-const COL_REM = [32, 40, 48, 56]
+// List width (rem) from which each column shows: Date, + Size, + Owner, + Type.
+// Each leaves the name roughly 10rem or more beside the columns and status icons.
+const COL_REM = [32, 40, 50, 60]
 
 /**
  * How many list columns fit `el`'s width (0–4). Measured in JS rather than by container queries
@@ -372,7 +374,9 @@ export const ItemCard = React.memo(function ItemCard({
 								label={t('Has unsynced local edits')}
 							/>
 						)}
-						{outdated && <OutdatedTag />}
+						{(isKeptOriginal(file) || outdated) && (
+							<FormatTag kept={isKeptOriginal(file)} />
+						)}
 					</HBox>
 					{/* Columns come after the variable-width status icons, so they stay aligned */}
 					{cols >= 1 && (

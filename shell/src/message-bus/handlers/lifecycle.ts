@@ -19,9 +19,15 @@ import { deliverPendingImport } from './import.js'
 export type AppReadyCallback = (appWindow: Window, stage: 'auth' | 'synced' | 'ready') => void
 
 /**
- * Callback for app error notifications
+ * Callback for app error notifications. `relayed`: the error is that of an embed inside the app,
+ * which shows it itself
  */
-export type AppErrorCallback = (appWindow: Window, code: number, message: string) => void
+export type AppErrorCallback = (
+	appWindow: Window,
+	code: number,
+	message: string,
+	relayed: boolean
+) => void
 
 /**
  * Callback for app title notifications
@@ -188,11 +194,18 @@ export function initLifecycleHandlers(bus: ShellMessageBus): void {
 			return
 		}
 
-		console.log('[Lifecycle] App error:', msg.payload.code, msg.payload.message)
+		// A nested embed's error comes relayed through the host. The callback must not act on the
+		// host app for it (a 4410 would reload it), only report edits the embed lost.
+		const relayed = !!msg.relayed
+		console.log(
+			relayed ? '[Lifecycle] Embed error:' : '[Lifecycle] App error:',
+			msg.payload.code,
+			msg.payload.message
+		)
 
 		const callback = errorCallbacks.get(appWindow)
 		if (callback) {
-			callback(appWindow, msg.payload.code, msg.payload.message)
+			callback(appWindow, msg.payload.code, msg.payload.message, relayed)
 		}
 	})
 

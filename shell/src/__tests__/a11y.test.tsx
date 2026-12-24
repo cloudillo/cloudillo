@@ -13,8 +13,8 @@
 
 import { jest } from '@jest/globals'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { atom, Provider } from 'jotai'
 import { configureAxe, toHaveNoViolations } from 'jest-axe'
+import { atom, Provider } from 'jotai'
 import * as React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -200,7 +200,7 @@ describe('accessibility (axe)', () => {
 		expect(await axe(container)).toHaveNoViolations()
 	})
 
-	it('file list row', async () => {
+	it.each([false, true])('file list row (outdated: %s)', async (outdated) => {
 		const file = {
 			id: 'e1',
 			contentId: 'f1',
@@ -221,10 +221,11 @@ describe('accessibility (axe)', () => {
 		}
 		const { container } = renderScreen(
 			<List variant="divided">
-				<ItemCard file={file} fileOps={fileOps} />
+				<ItemCard file={file} fileOps={fileOps} outdated={outdated} />
 			</List>
 		)
 		await settle()
+		expect(screen.queryAllByRole('img', { name: 'Old format' })).toHaveLength(outdated ? 1 : 0)
 		expect(await axe(container)).toHaveNoViolations()
 	})
 })

@@ -67,6 +67,7 @@ import { isFileProcessing, MANAGED_FOLDER_ID } from '../types.js'
 import {
 	canManageFile,
 	canManageShares,
+	canRestoreOriginal,
 	canWrite,
 	getVisibilityDropdownOptions,
 	getVisibilityIcon,
@@ -658,6 +659,17 @@ export function ContextMenu({
 						icon={<IcDuplicate />}
 						label={t('Duplicate')}
 						onClick={handleAction(() => fileOps.doDuplicateFile?.(file.id))}
+					/>
+				)}
+
+			{/* Undo an upgrade, from the original it kept */}
+			{!isManagedView &&
+				isSingleSelect &&
+				canRestoreOriginal(file, { remote: !!isRemoteBrowsing }) && (
+					<Item
+						icon={<IcRestore />}
+						label={t('Restore original')}
+						onClick={handleAction(() => fileOps.doRestoreOriginal?.(file.id))}
 					/>
 				)}
 

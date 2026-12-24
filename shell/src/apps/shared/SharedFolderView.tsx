@@ -485,7 +485,8 @@ export function SharedFolderView({
 			const appEl = renderSharedApp(openFile, {
 				token: scopedToken,
 				idTag,
-				access: accessLevel,
+				// The server refuses anything but reading a kept original
+				access: openFile.keptFor ? 'read' : accessLevel,
 				refId,
 				appConfig,
 				guestName: folderGuestName

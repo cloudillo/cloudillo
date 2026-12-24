@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import * as React from 'react'
-import ReactCrop, { type Crop } from 'react-image-crop'
+import { type Crop, ReactCrop } from 'react-image-crop'
 
 import { useLibTranslation } from '../../i18n.js'
 import { IcCropCircle, IcCropRect } from '../../icons.js'

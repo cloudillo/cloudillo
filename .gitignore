@@ -16,3 +16,4 @@ node_modules_docker
 *\.log
 *\.ldb
 .env
+*.cpuprofile

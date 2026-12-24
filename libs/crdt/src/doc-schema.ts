@@ -15,7 +15,7 @@ import { errorMessage, getAppBus } from '@cloudillo/core'
 import type { WebsocketProvider } from 'y-websocket'
 import type * as Y from 'yjs'
 
-import { waitStoredOnServer } from './crdt.js'
+import { docEvents, waitStoredOnServer } from './crdt.js'
 
 /** Highest schema treated as real; anything above (or not a small non-negative integer) is corrupt */
 const MAX_SCHEMA = 1000
@@ -55,6 +55,14 @@ export function docSchemaAtLeast(m: Y.Map<unknown>, n: number): boolean {
 	return isValidSchema(v) && v >= n
 }
 
+/**
+ * The stored schema is below `swapBelow`, the first one reached by `convertDocument` instead of in
+ * place. Also true for a new, empty document, so test for old content too.
+ */
+export function needsSwap(m: Y.Map<unknown>, swapBelow: number): boolean {
+	return checkDocSchema(m, MAX_SCHEMA, swapBelow) === 'old'
+}
+
 /** Raise the stored schema to `n`; never lowers a valid one, overwrites an invalid one. */
 export function stampDocSchema(m: Y.Map<unknown>, n: number): void {
 	const v = m.get('schema')
@@ -64,20 +72,29 @@ export function stampDocSchema(m: Y.Map<unknown>, n: number): void {
 /**
  * Finish a headless `migrate` run: wait until the server holds the migrated document, then report
  * the stamped schema to the shell. Call after the app's on-open migration has run. Never
- * rejects; a failure is reported as `ok: false`.
+ * rejects; a failure is reported as `ok: false`. For a document replaced meanwhile, `openYDoc`
+ * answers itself, after it dropped the cache.
  */
 export async function finishMigrate(
 	provider: WebsocketProvider | undefined,
 	m: Y.Map<unknown>
 ): Promise<void> {
 	const bus = getAppBus()
+	let replaced = false
+	const onReplaced = () => {
+		replaced = true
+	}
 	try {
 		if (!provider) throw new Error('no provider')
+		docEvents(provider).on('replaced', onReplaced)
 		await waitStoredOnServer(provider, provider.doc)
 		const schema = m.get('schema')
 		bus.answerMigrate({ ok: true, schema: isValidSchema(schema) ? schema : undefined })
 	} catch (err) {
+		if (replaced) return
 		bus.answerMigrate({ ok: false, error: errorMessage(err) })
+	} finally {
+		if (provider) docEvents(provider).off('replaced', onReplaced)
 	}
 }
 

@@ -78,7 +78,7 @@ beforeEach(() => {
 	refreshes = 0
 	refreshImpl = async () => true
 	timers = []
-	params = { mode: 'write', token: 'T1' }
+	params = { mode: 'write', token: 'T1', epoch: 'none' }
 	failures = { n: 0 }
 	globalThis.WebSocket = StubSocket as unknown as typeof WebSocket
 	globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -132,7 +132,9 @@ describe('largeUpdateSocket POST path', () => {
 		s.send(big)
 		await flush()
 		expect(s.sent).toHaveLength(0)
-		expect(fetchCalls[0][0]).toBe('https://cl-o.a/api/files/r/crdt-update?mode=write')
+		expect(fetchCalls[0][0]).toBe(
+			'https://cl-o.a/api/files/r/crdt-update?mode=write&epoch=none'
+		)
 		expect(fetchCalls[0][1]?.method).toBe('POST')
 		expect(auth(0)).toBe('Bearer T1')
 		expect(failures.n).toBe(0)

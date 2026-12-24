@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { type ApiClient, getApiClient, getAppBus, hasApiToken } from '@cloudillo/core'
-import { type CrdtPersistence, openYDoc } from '@cloudillo/crdt'
+import { type CrdtPersistence, docEvents, openYDoc } from '@cloudillo/crdt'
 import { atom, useAtom } from 'jotai'
 import * as React from 'react'
 import { getI18n } from 'react-i18next'
@@ -320,6 +320,8 @@ export function useCloudilloEditor(appName: string) {
 	const yDoc = docEntry.doc
 	const [provider, setProvider] = React.useState<WebsocketProvider | undefined>(undefined)
 	const [synced, setSynced] = React.useState(false)
+	// The server is converting the document: what is typed before the next sync may be lost
+	const [converting, setConverting] = React.useState(false)
 	const [error, setError] = React.useState<{ code: number; reason?: string } | null>(null)
 
 	React.useEffect(
@@ -331,6 +333,7 @@ export function useCloudilloEditor(appName: string) {
 			// consumers writing to a dead socket whenever the new document fails to open.
 			setError(null)
 			setSynced(false)
+			setConverting(false)
 			setProvider(undefined)
 
 			// Track if cleanup has run to prevent state updates after unmount
@@ -355,6 +358,12 @@ export function useCloudilloEditor(appName: string) {
 					setProvider(provider)
 
 					const bus = getAppBus()
+
+					// Both stay until `provider.destroy()`: a conversion can come at any time
+					docEvents(provider).on('converting', () => setConverting(true))
+					provider.on('sync', (isSynced: boolean) => {
+						if (isSynced) setConverting(false)
+					})
 
 					// Listen for connection-close events (440x errors from CRDT server)
 					const handleConnectionClose = (event: CloseEvent | null) => {
@@ -448,6 +457,7 @@ export function useCloudilloEditor(appName: string) {
 		yDoc,
 		provider,
 		synced,
+		converting,
 		error
 	}
 }

@@ -159,7 +159,9 @@ export const tAuthInitRes = msg('auth:init.res', {
 			ancestors: T.optional(T.array(T.string)),
 			params: T.optional(T.string),
 			// Open: an unknown mode boots as a plain (non-embedded) app
-			mode: T.optional(tEmbedMode.catch('unknown'))
+			mode: T.optional(tEmbedMode.catch('unknown')),
+			/** Migrate mode: convert even if the document is in use */
+			migrateForce: T.optional(T.boolean)
 		})
 	),
 	error: T.optional(T.string)
@@ -918,6 +920,10 @@ export const tEmbedRenderRes = msg('embed:render.res', {
 export type EmbedRenderRes = T.TypeOf<typeof tEmbedRenderRes>
 export type EmbedRenderResPayload = EmbedRenderRes['payload']
 
+/** `embed:migrate.res` limits: warning lines, and characters in each */
+export const MAX_MIGRATE_WARNINGS = 20
+export const MAX_MIGRATE_WARNING_LENGTH = 200
+
 /**
  * Migrate-mode embed is done: the migrated document is stored on the server, or the migration has
  * failed. There is no request message; the app starts on its own once synced.
@@ -928,7 +934,15 @@ export const tEmbedMigrateRes = msg('embed:migrate.res', {
 		ok: T.boolean,
 		/** Stamped `m.schema`, read back after the migration */
 		schema: T.optional(T.number),
-		error: T.optional(T.string.maxLength(1024))
+		error: T.optional(T.string.maxLength(1024)),
+		/** Failed because somebody else has the document open; a forced run may succeed */
+		inUse: T.optional(T.boolean),
+		/** Failed because the document was replaced meanwhile; retry in a fresh frame */
+		replaced: T.optional(T.boolean),
+		/** What the conversion could not carry over */
+		warnings: T.optional(
+			T.array(T.string.maxLength(MAX_MIGRATE_WARNING_LENGTH)).maxLength(MAX_MIGRATE_WARNINGS)
+		)
 	})
 })
 export type EmbedMigrateRes = T.TypeOf<typeof tEmbedMigrateRes>
@@ -1128,7 +1142,9 @@ export const tCrdtCacheAppendReq = msg('crdt:cache.append.req', {
 		update: T.unknown, // Uint8Array (structured clone)
 		clientId: T.number,
 		clock: T.number,
-		offline: T.optional(T.boolean)
+		offline: T.optional(T.boolean),
+		/** Epoch (`m.epoch`) of the caller's document; absent = `none` */
+		epoch: T.optional(T.string)
 	})
 })
 export type CrdtCacheAppendReq = T.TypeOf<typeof tCrdtCacheAppendReq>
@@ -1141,7 +1157,9 @@ export const tCrdtCacheReadReq = msg('crdt:cache.read.req', {
 	...tRelayed,
 	id: T.number,
 	payload: T.struct({
-		docId: T.string
+		docId: T.string,
+		/** Return the cache of this epoch; absent = of the one a cold open reads */
+		epoch: T.optional(T.string)
 	})
 })
 export type CrdtCacheReadReq = T.TypeOf<typeof tCrdtCacheReadReq>
@@ -1156,10 +1174,29 @@ export const tCrdtCacheCompactReq = msg('crdt:cache.compact.req', {
 	payload: T.struct({
 		docId: T.string,
 		state: T.unknown, // Uint8Array (structured clone)
-		clearDirty: T.optional(T.boolean) // Clear dirty flag after post-sync recompact
+		clearDirty: T.optional(T.boolean), // Clear dirty flag after post-sync recompact
+		/** Epoch (`m.epoch`) of the caller's document; absent = `none` */
+		epoch: T.optional(T.string),
+		/** The first compact after this tab's server sync: a cold open reads this epoch from now on */
+		synced: T.optional(T.boolean)
 	})
 })
 export type CrdtCacheCompactReq = T.TypeOf<typeof tCrdtCacheCompactReq>
+
+/**
+ * App drops the cache of a replaced document
+ * Direction: app -> shell
+ */
+export const tCrdtCacheDropReq = msg('crdt:cache.drop.req', {
+	...tRelayed,
+	id: T.number,
+	payload: T.struct({
+		docId: T.string,
+		/** The caller's own old epoch, the only one dropped; absent = `none` */
+		epoch: T.optional(T.string)
+	})
+})
+export type CrdtCacheDropReq = T.TypeOf<typeof tCrdtCacheDropReq>
 
 /**
  * Generic CRDT cache response
@@ -1636,6 +1673,7 @@ export const tCloudilloMessage = T.taggedUnion('type')({
 	'crdt:cache.append.req': tCrdtCacheAppendReq,
 	'crdt:cache.read.req': tCrdtCacheReadReq,
 	'crdt:cache.compact.req': tCrdtCacheCompactReq,
+	'crdt:cache.drop.req': tCrdtCacheDropReq,
 	'crdt:cache.res': tCrdtCacheRes,
 
 	// Sensor messages

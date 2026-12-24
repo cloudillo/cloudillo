@@ -146,6 +146,21 @@ describe('DocViewEmbed', () => {
 		expect(mounts).toBe(before + 1)
 	})
 
+	it('reloads a replaced document, but shows the error when that repeats at once', () => {
+		embedState = { status: 'ready', iframeSrc: 'about:blank#h:f2:_embed:n1' }
+		const { container } = renderDoc()
+		const replaced = { code: 4410, message: 'Document replaced' }
+		expect(mounts).toBe(1)
+
+		fromChild(iframe(container), 'app:error.notify', replaced)
+		expect(mounts).toBe(2)
+		expect(screen.queryByText(STALLED)).toBeNull()
+
+		fromChild(iframe(container), 'app:error.notify', replaced)
+		expect(mounts).toBe(2)
+		expect(screen.getByText(STALLED)).toBeTruthy()
+	})
+
 	it('re-requests the embed on Retry', async () => {
 		embedState = { status: 'error', error: 'x' }
 		renderDoc()

@@ -22,6 +22,8 @@
  */
 
 import {
+	CLOSE_CONVERTING,
+	CLOSE_REPLACED,
 	CLOSE_TOO_LARGE,
 	CLOSE_UNAUTHORIZED,
 	CLOSE_UPDATE_REFUSED,
@@ -38,12 +40,34 @@ import {
 	WS_MESSAGE_TOO_BIG,
 	WS_UNSUPPORTED_DATA
 } from './close-policy.js'
-import { CrdtPersistence } from './crdt-persistence.js'
+import { CrdtPersistence, docEpoch } from './crdt-persistence.js'
 import { largeUpdateSocket } from './large-update-socket.js'
 
 // ============================================
 // CRDT DOCUMENT FUNCTIONS
 // ============================================
+
+/**
+ * What `openYDoc` emits on the provider besides y-websocket's own events; cast the provider to use
+ * it. `converting`: the server is converting the document and closed the connection; the provider
+ * keeps reconnecting, and edits made before the next `sync` may be lost. `replaced`: another
+ * document took this one's place; the shell is told once the cached copy is dropped.
+ */
+export interface DocEvents {
+	on(name: 'converting' | 'replaced', cb: () => void): unknown
+	off(name: 'converting' | 'replaced', cb: () => void): unknown
+	emit(name: 'converting' | 'replaced', args: []): unknown
+	/**
+	 * Run the teardown of a replaced document, as a 4410 does: drop the cached copy, then tell the
+	 * shell. Silent in a headless migration, whose caller answers itself.
+	 */
+	markReplaced(reason?: string): Promise<void>
+}
+
+/** The `DocEvents` side of a provider from `openYDoc` */
+export function docEvents(provider: WebsocketProvider): DocEvents {
+	return provider as unknown as DocEvents
+}
 
 /**
  * Open a Yjs document with WebSocket synchronization
@@ -116,7 +140,17 @@ export async function openYDoc(
 
 	// Build WebSocket params: token is optional (guest/read-only access)
 	// access= kept for pre-rename servers; drop once all nodes run the new backend
-	const params: Record<string, string> = { mode, access: mode }
+	const params: Record<string, string> = {
+		mode,
+		access: mode,
+		// Which document our copy comes from: the server refuses one from before a replacement.
+		// A getter, as y-websocket serialises `params` on every connect. Updates that wait for
+		// missing ones are content too: a sync would send them.
+		get epoch() {
+			const { clients, pendingStructs, pendingDs } = yDoc.store
+			return clients.size === 0 && !pendingStructs && !pendingDs ? 'new' : docEpoch(yDoc)
+		}
+	}
 	if (token) params.token = token
 
 	// Detect offline-with-cache: no token but we have locally cached data. Not for a headless
@@ -138,6 +172,26 @@ export async function openYDoc(
 		// Emit connection-close event for React hooks to observe
 		const closeEvent = event ?? new CloseEvent('close', { code, reason, wasClean: false })
 		wsProvider.emit('connection-close', [closeEvent, wsProvider])
+	}
+
+	// The document was replaced: our copy must reach neither the server nor the cache again. The
+	// shell remounts the frame, so it is told only once the cached copy is gone.
+	let gone = false
+	async function replaced(reason?: string, { quiet = false } = {}) {
+		stopped = true
+		wsProvider.shouldConnect = false
+		wsProvider.disconnect()
+		if (gone) return
+		gone = true
+		console.log('[CRDT] Document replaced, dropping the local copy')
+		docEvents(wsProvider).emit('replaced', [])
+		await persistence.discard()
+		if (quiet) return
+		reason ||= 'document replaced'
+		bus.notifyError(CLOSE_REPLACED, reason)
+		// Last: a hook answers a headless migration on this event, without the `replaced` flag
+		const event = new CloseEvent('close', { code: CLOSE_REPLACED, reason, wasClean: true })
+		wsProvider.emit('connection-close', [event, wsProvider])
 	}
 
 	let refreshing: Promise<boolean> | null = null
@@ -168,7 +222,14 @@ export async function openYDoc(
 			onRefresh: refreshToken,
 			// Lives here, not in the socket: y-websocket makes a new socket per reconnect
 			failures: { n: 0 }
-		})
+		}),
+		// Tabs would sync through a BroadcastChannel, which knows no epochs: one still holding a
+		// replaced document would merge it into the new one. For every app, not only converted
+		// ones: a restore gives any document a new epoch too
+		disableBc: true
+	})
+	Object.assign(wsProvider, {
+		markReplaced: (reason?: string) => replaced(reason, { quiet: bus.embedMode === 'migrate' })
 	})
 
 	// Intercept WebSocket close to handle auth errors and prevent infinite reconnection
@@ -201,6 +262,12 @@ export async function openYDoc(
 					})
 					return
 				}
+				if (event.code === CLOSE_REPLACED) {
+					void replaced(event.reason)
+					return
+				}
+				// y-websocket reconnects below, until the conversion is over
+				if (event.code === CLOSE_CONVERTING) docEvents(wsProvider).emit('converting', [])
 				// 1009 + this reason: the server's pending queue overflowed, fatal for the update
 				if (event.code === WS_MESSAGE_TOO_BIG && event.reason === PENDING_OVERFLOW_REASON) {
 					quick1009 = false

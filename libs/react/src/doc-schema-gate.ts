@@ -12,9 +12,10 @@ type Editor = ReturnType<typeof useCloudilloEditor>
 
 /**
  * Lock a Yjs document read-only while its schema is unknown (not yet synced), newer than
- * `supported` or older than `min`. The returned editor reports `access: 'read'`; once synced
- * and out of range, the bus is also capped to `'comment'` so the doc bar, comments and every
- * other `getAppBus().access` reader agree — comments live in RTDB and never rewrite the document.
+ * `supported` or older than `min`, or while the server converts the document. The returned
+ * editor reports `access: 'read'`; once synced and out of range, the bus is also capped to
+ * `'comment'` so the doc bar, comments and every other `getAppBus().access` reader agree —
+ * comments live in RTDB and never rewrite the document.
  */
 export function useDocSchemaGate(
 	editor: Editor,
@@ -30,7 +31,7 @@ export function useDocSchemaGate(
 		[m]
 	)
 	const schema = React.useSyncExternalStore(subscribe, () => checkDocSchema(m, supported, min))
-	const ro = !editor.synced || schema !== 'rw'
+	const ro = !editor.synced || editor.converting || schema !== 'rw'
 	// The bus cap drives the doc bar's read-only badge, so it waits for the sync: an
 	// unsynced doc is read-only too, but showing that badge on every open would be a lie.
 	const capReason = editor.synced ? docSchemaCapReason(schema) : undefined

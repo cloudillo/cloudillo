@@ -63,6 +63,18 @@ describe('useDocSchemaGate', () => {
 		expect(bus.capAccess).toHaveBeenLastCalledWith('comment', reason)
 	})
 
+	it('is read-only while the server converts the document', () => {
+		m.set('schema', 3)
+		const { result, rerender } = renderHook(
+			({ ed }) => useDocSchemaGate(ed, m, SUPPORTED, MIN),
+			{ initialProps: { ed: { ...editor(true), converting: true } } }
+		)
+		expect(result.current.access).toBe('read')
+		expect(bus.capAccess).not.toHaveBeenCalled()
+		rerender({ ed: { ...editor(true), converting: false } })
+		expect(result.current.access).toBe('write')
+	})
+
 	it('leaves a document in range writable, until a newer client upgrades it', () => {
 		const result = gate(true, 3)
 		expect(result.current.access).toBe('write')

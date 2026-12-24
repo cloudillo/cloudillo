@@ -9,7 +9,9 @@
 import {
 	CLOSE_DENIED,
 	CLOSE_NOT_FOUND,
+	CLOSE_REPLACED,
 	CLOSE_UNAUTHORIZED,
+	createReloadGuard,
 	docRef,
 	type EmbedReadOnlyReason,
 	type EmbedViewReportPayload,
@@ -250,13 +252,20 @@ export const EMBED_BOOT_TIMEOUT = 15000
  * Requests the embed for a document (initial `nav` goes as `navState`) and renders it.
  * "Open source" and "Copy embed link" default to the stored view's `cl:` ref when `owner` is
  * known. A refused request, an app error, a silent app and being offline each get their own
- * placeholder; reconnecting retries.
+ * placeholder; reconnecting retries. A document whose content was replaced is reloaded silently.
  */
 export function DocViewEmbed(props: DocViewEmbedProps) {
 	const [attempt, setAttempt] = React.useState(0)
 	const retry = React.useCallback(() => setAttempt((a) => a + 1), [])
+	// Here, as the inner component does not survive the reload
+	const [mayReload] = React.useState(createReloadGuard)
+	const reload = React.useCallback(() => {
+		if (!mayReload()) return false
+		retry()
+		return true
+	}, [retry, mayReload])
 	// A new key remounts the request hook, which is how Retry re-requests the embed
-	return <DocViewEmbedInner key={attempt} {...props} onRetry={retry} />
+	return <DocViewEmbedInner key={attempt} {...props} onRetry={retry} onReplaced={reload} />
 }
 
 function DocViewEmbedInner({
@@ -268,8 +277,13 @@ function DocViewEmbedInner({
 	onAppReady,
 	onAppError,
 	onFrameLoad,
+	onReplaced,
 	...props
-}: DocViewEmbedProps & { onRetry: () => void }) {
+}: DocViewEmbedProps & {
+	onRetry: () => void
+	/** Reloads the embed; false when it was just reloaded for the same reason */
+	onReplaced: () => boolean
+}) {
 	const copyLink = useCopyEmbedLink()
 	const [appStatus, setAppStatus] = React.useState<EmbedStatus>()
 	const [stalled, setStalled] = React.useState(false)
@@ -348,6 +362,7 @@ function DocViewEmbedInner({
 	)
 	const handleAppError = React.useCallback(
 		(code: number, message?: string) => {
+			if (code === CLOSE_REPLACED && onReplaced()) return
 			settledRef.current = true
 			clearTimeout(bootTimer.current)
 			setStalled(false)
@@ -360,7 +375,7 @@ function DocViewEmbedInner({
 			)
 			onAppError?.(code, message)
 		},
-		[onAppError]
+		[onAppError, onReplaced]
 	)
 
 	const { owner } = props

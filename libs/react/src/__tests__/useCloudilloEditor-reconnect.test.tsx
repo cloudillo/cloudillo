@@ -30,7 +30,10 @@ const openYDoc = jest.fn(async () => ({
 	offlineCached: false
 }))
 
-jest.unstable_mockModule('@cloudillo/crdt', () => ({ openYDoc }))
+jest.unstable_mockModule('@cloudillo/crdt', () => ({
+	openYDoc,
+	docEvents: (p: unknown) => p
+}))
 
 const { PROTOCOL_VERSION, resetAppBus } = await import('@cloudillo/core')
 const { useCloudilloEditor } = await import('../hooks.js')
@@ -125,6 +128,43 @@ describe('useCloudilloEditor across an identity change', () => {
 		// A different user must not keep editing on the previous one's connection.
 		await waitFor(() => expect(openYDoc).toHaveBeenCalledTimes(2))
 		expect(destroyProvider).toHaveBeenCalled()
+	})
+})
+
+describe('useCloudilloEditor while the server converts the document', () => {
+	it('is `converting` until the next sync, every time', async () => {
+		const listeners: [string, (arg?: boolean) => void][] = []
+		const emit = (type: string, arg?: boolean) =>
+			act(() => {
+				for (const [t, cb] of [...listeners]) if (t === type) cb(arg)
+			})
+		const persistence = { destroy: destroyPersistence }
+		openYDoc.mockImplementationOnce(async () => ({
+			provider: {
+				synced: true,
+				on: (type: string, cb: (arg?: boolean) => void) => listeners.push([type, cb]),
+				off: () => {},
+				destroy: destroyProvider
+			} as unknown as Awaited<ReturnType<typeof openYDoc>>['provider'],
+			persistence,
+			offlineCached: false
+		}))
+		const stopShell = actAsShell({ idTag: '@alice.example', theme: 'default' })
+		const { result } = renderHook(() => useCloudilloEditor('testapp'), { wrapper })
+		await waitFor(() => expect(result.current.synced).toBe(true))
+		expect(result.current.converting).toBe(false)
+
+		for (let i = 0; i < 2; i++) {
+			emit('converting')
+			expect(result.current.converting).toBe(true)
+			// y-websocket also reports the loss of the sync
+			emit('sync', false)
+			expect(result.current.converting).toBe(true)
+			emit('sync', true)
+			expect(result.current.converting).toBe(false)
+		}
+		stopShell()
+		resetAppBus()
 	})
 })
 

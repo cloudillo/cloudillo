@@ -16,8 +16,9 @@ import { isIdTag } from '@cloudillo/types'
 import * as T from '@symbion/runtype'
 
 import { setApiToken } from '../api-registry.js'
-import { sanitizeAppVisuals, setAppVisuals } from '../app-visuals.js'
 import type { FileVisibility } from '../api-types.js'
+import { sanitizeAppVisuals, setAppVisuals } from '../app-visuals.js'
+import { CLOSE_REPLACED } from '../close-codes.js'
 import { clampNatural } from '../embed-view.js'
 import { MAX_RENDER_PAGES, MAX_RENDER_SVG_SIZE, MAX_RENDER_TOTAL_SIZE } from '../render-limits.js'
 import { parseDocRef } from '../urls.js'
@@ -55,6 +56,8 @@ import {
 	type EmbedViewReportPayload,
 	type EmbedViewSet,
 	type ImportDataPush,
+	MAX_MIGRATE_WARNING_LENGTH,
+	MAX_MIGRATE_WARNINGS,
 	type MediaPickAck,
 	type MediaPickResultPush,
 	PROTOCOL_VERSION,
@@ -134,6 +137,8 @@ export interface AppState {
 	params?: string
 	/** Embed boot mode (absent = 'view'). Read via `bus.pickView`. */
 	mode?: EmbedMode
+	/** Migrate mode: convert even if the document is in use. Read via `bus.migrateForce`. */
+	migrateForce?: boolean
 }
 
 // ============================================
@@ -723,6 +728,11 @@ export class AppMessageBus extends MessageBusBase {
 		return this.embedMode === 'render' || this.embedMode === 'migrate'
 	}
 
+	/** This migration must convert the document even if somebody else has it open */
+	get migrateForce(): boolean {
+		return this.embedMode === 'migrate' && !!this.state.migrateForce
+	}
+
 	/** Resource this app was launched for, as '<ownerTag>:<fileId>' */
 	get resId(): string | undefined {
 		return this.state.resId
@@ -850,7 +860,8 @@ export class AppMessageBus extends MessageBusBase {
 				navState: initData.navState,
 				ancestors: initData.ancestors,
 				params: initData.params,
-				mode: toEmbedMode(initData.mode)
+				mode: toEmbedMode(initData.mode),
+				migrateForce: initData.migrateForce
 			}
 
 			// Apply theme to document
@@ -893,8 +904,9 @@ export class AppMessageBus extends MessageBusBase {
 				navState: msg.payload.navState,
 				ancestors: msg.payload.ancestors,
 				params: msg.payload.params,
-				// Only auth:init.res carries it — carry it over
-				mode: this.state.mode
+				// Only auth:init.res carries these — carry them over
+				mode: this.state.mode,
+				migrateForce: this.state.migrateForce
 			}
 			this.applyTheme()
 			this.syncApiToken()
@@ -1207,7 +1219,11 @@ export class AppMessageBus extends MessageBusBase {
 		})
 		// Nobody looks at a headless migration: end it now instead of at the shell's timeout
 		if (this.embedMode === 'migrate') {
-			this.answerMigrate({ ok: false, error: `${code} ${message}` })
+			this.answerMigrate({
+				ok: false,
+				error: `${code} ${message}`,
+				replaced: code === CLOSE_REPLACED || undefined
+			})
 		}
 	}
 
@@ -1444,14 +1460,16 @@ export class AppMessageBus extends MessageBusBase {
 	// ============================================
 
 	/**
-	 * Append a CRDT update to the shell cache and update the clock
+	 * Append a CRDT update to the shell cache and update the clock.
+	 * `epoch` is the document's `m.epoch`.
 	 */
 	async crdtCacheAppend(
 		docId: string,
 		update: Uint8Array,
 		clientId: number,
 		clock: number,
-		offline: boolean
+		offline: boolean,
+		epoch?: string
 	): Promise<void> {
 		await this.sendRequest<void>((id) => {
 			this.sendToShell(
@@ -1460,33 +1478,58 @@ export class AppMessageBus extends MessageBusBase {
 					update,
 					clientId,
 					clock,
-					offline
+					offline,
+					epoch
 				})
 			)
 		})
 	}
 
 	/**
-	 * Read cached CRDT state for a document
+	 * Read cached CRDT state for a document: that of `epoch`, or without one that of the epoch
+	 * a tab synced last.
 	 */
-	async crdtCacheRead(docId: string): Promise<Uint8Array[]> {
+	async crdtCacheRead(docId: string, epoch?: string): Promise<Uint8Array[]> {
 		const data = await this.sendRequest<Uint8Array[]>((id) => {
-			this.sendToShell(this.createRequestWithPayload('crdt:cache.read.req', id, { docId }))
+			this.sendToShell(
+				this.createRequestWithPayload('crdt:cache.read.req', id, { docId, epoch })
+			)
 		})
 		return data ?? []
 	}
 
 	/**
-	 * Compact the CRDT cache for a document
+	 * Compact the CRDT cache for a document. `epoch` as in `crdtCacheAppend`; `synced` = the
+	 * first compact after this tab's server sync, from which on a cold open reads this epoch.
 	 */
-	async crdtCacheCompact(docId: string, state: Uint8Array, clearDirty?: boolean): Promise<void> {
+	async crdtCacheCompact(
+		docId: string,
+		state: Uint8Array,
+		clearDirty?: boolean,
+		epoch?: string,
+		synced?: boolean
+	): Promise<void> {
 		await this.sendRequest<void>((id) => {
 			this.sendToShell(
 				this.createRequestWithPayload('crdt:cache.compact.req', id, {
 					docId,
 					state,
-					clearDirty
+					clearDirty,
+					epoch,
+					synced
 				})
+			)
+		})
+	}
+
+	/**
+	 * Drop the CRDT cache of a replaced document. `epoch` is the caller's own old epoch (`none`
+	 * if it has none): the caches of other epochs stay.
+	 */
+	async crdtCacheDrop(docId: string, epoch: string): Promise<void> {
+		await this.sendRequest<void>((id) => {
+			this.sendToShell(
+				this.createRequestWithPayload('crdt:cache.drop.req', id, { docId, epoch })
 			)
 		})
 	}
@@ -2037,8 +2080,14 @@ export class AppMessageBus extends MessageBusBase {
 			cloudillo: true,
 			v: PROTOCOL_VERSION,
 			type: 'embed:migrate.res',
-			// The message validator (`tEmbedMigrateRes`) allows 1024 characters
-			payload: { ...payload, error: payload.error?.slice(0, 1024) }
+			// The message validator (`tEmbedMigrateRes`) drops the whole message over these limits
+			payload: {
+				...payload,
+				error: payload.error?.slice(0, 1024),
+				warnings: payload.warnings
+					?.slice(0, MAX_MIGRATE_WARNINGS)
+					.map((w) => w.slice(0, MAX_MIGRATE_WARNING_LENGTH))
+			}
 		})
 	}
 

@@ -82,6 +82,7 @@ const RELAY_UP_TYPES = new Set([
 	'crdt:cache.read.req',
 	'crdt:cache.append.req',
 	'crdt:cache.compact.req',
+	'crdt:cache.drop.req',
 	'doc:pick.req',
 	'media:pick.req'
 ])

@@ -7,6 +7,7 @@ import {
 	checkDocSchema,
 	docSchemaAtLeast,
 	docSchemaCapReason,
+	needsSwap,
 	stampDocSchema
 } from '../doc-schema.js'
 
@@ -85,6 +86,16 @@ describe('docSchemaAtLeast', () => {
 	it.each([1e9, 1.5, -1])('treats an invalid schema %p as missing', (v) => {
 		expect(docSchemaAtLeast(meta(v), 1)).toBe(false)
 	})
+})
+
+it.each([
+	[undefined, true],
+	['9', true],
+	[1, true],
+	[2, false],
+	[3, false]
+])('needsSwap below 2 for schema %p: %p', (schema, swap) => {
+	expect(needsSwap(meta(schema), 2)).toBe(swap)
 })
 
 // vim: ts=4

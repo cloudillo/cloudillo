@@ -65,7 +65,9 @@ export function largeUpdateSocket({
 				return
 			}
 			const post = (refreshed: boolean) => {
-				fetch(`${postUrl}?mode=${encodeURIComponent(params.mode)}`, {
+				// 409 = the document was replaced: the reconnect below then meets the 4410
+				const query = new URLSearchParams({ mode: params.mode, epoch: params.epoch })
+				fetch(`${postUrl}?${query}`, {
 					method: 'POST',
 					headers: {
 						'Content-Type': 'application/octet-stream',

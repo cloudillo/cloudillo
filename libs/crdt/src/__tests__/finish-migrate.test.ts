@@ -63,12 +63,18 @@ const { finishMigrate } = await import('../doc-schema.js')
 let doc: Y.Doc
 /** The document before its migration, as the server has it */
 let before: Uint8Array
+/** The provider reports that the document was replaced */
+let replace: () => void
 const provider = () =>
 	({
 		serverUrl: 'wss://x/ws/crdt',
 		roomname: 'f1',
 		params: { mode: 'write', access: 'write', token: 't' },
-		doc
+		doc,
+		on: (type: string, cb: () => void) => {
+			if (type === 'replaced') replace = cb
+		},
+		off: () => {}
 	}) as unknown as WebsocketProvider
 
 beforeEach(() => {
@@ -163,6 +169,14 @@ describe('finishMigrate', () => {
 		readers[0].sync(Y.encodeStateAsUpdate(doc))
 		await done
 		expect(answerMigrate).toHaveBeenCalledWith({ ok: true, schema: 2 })
+	})
+
+	it('leaves the answer for a replaced document to openYDoc', async () => {
+		const done = finishMigrate(provider(), doc.getMap('m'))
+		replace()
+		await jest.advanceTimersByTimeAsync(30_000)
+		await done
+		expect(answerMigrate).not.toHaveBeenCalled()
 	})
 
 	it('reports a failure', async () => {

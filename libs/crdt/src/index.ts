@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+export * from './convert-doc.js'
 export * from './crdt.js'
 export * from './crdt-persistence.js'
 export * from './doc-schema.js'

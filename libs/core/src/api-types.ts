@@ -731,6 +731,7 @@ export interface ListFilesQuery {
 	pinned?: boolean // Filter by pinned status (user-specific)
 	starred?: boolean // Filter by starred status (user-specific)
 	outdated?: boolean // Only CRDT documents below the document schema the node writes
+	kept?: boolean // Only originals kept by a document conversion
 	sort?: 'name' | 'created' | 'modified' | 'recent' | 'size' // Sort field
 	foldersFirst?: boolean // Folders ahead of files (paging-safe, server-side)
 	sortDir?: 'asc' | 'desc' // Sort direction
@@ -769,6 +770,7 @@ export const tFileView = T.struct({
 	size: T.optional(T.number), // Bytes of the `orig` variant; absent for folders and live docs
 	fileType: T.optional(T.string), // 'BLOB', 'CRDT', 'RTDB', 'FLDR'
 	docSchema: T.optional(T.nullable(T.number)), // Document schema; absent = not CRDT, or not read yet
+	keptFor: T.optional(T.string), // Read-only file kept by a conversion of this document: its original (tag `pre-upgrade`), or the discarded copy of a restore
 	createdAt: tIsoTime,
 	accessedAt: T.optional(tIsoTime), // Global access timestamp
 	modifiedAt: T.optional(tIsoTime), // Global modification timestamp

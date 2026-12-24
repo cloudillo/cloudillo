@@ -3,9 +3,12 @@
 
 /**
  * Close codes a CRDT connection stops on, reported to the shell via `notifyError`.
- * 4401/4403/4404 come from the server; 4422, 4413 and 4429 are raised by the client. Those
- * three are a public contract: `@cloudillo/react` `CloseCodeError` renders them via
- * `closeCodeError`, so do not renumber them.
+ * 4401/4403/4404/4410/4423-4425/4503 come from the server; 4422, 4413 and 4429 are raised by the
+ * client. Those three are a public contract (`@cloudillo/react` `CloseCodeError` renders them
+ * via `closeCodeError`), so do not renumber them.
+ * 4423-4425 and 4503 never reach `notifyError`: the conversion and the provider handle them.
+ * 4425 (conversion lock lost, it was held for too long) has no constant: like any code without a
+ * case of its own, it ends the conversion as `failed`.
  */
 
 /** The server, or the large-update POST, refused the update as malformed. */
@@ -16,10 +19,34 @@ export const CLOSE_UNAUTHORIZED = 4401
 export const CLOSE_DENIED = 4403
 /** Document not found. */
 export const CLOSE_NOT_FOUND = 4404
+/** The document's content was replaced (converted or restored); the local copy is obsolete. */
+export const CLOSE_REPLACED = 4410
 /** An update the server refused as too large. */
 export const CLOSE_TOO_LARGE = 4413
+/** Conversion lock refused: other people have the document open; `force` overrides it. */
+export const CLOSE_IN_USE = 4423
+/** Conversion lock refused: another conversion holds it; `force` does not help. */
+export const CLOSE_LOCK_BUSY = 4424
 /** The large-update POST kept failing transiently; a reload resyncs and resends. */
 export const CLOSE_UPDATE_UNSENT = 4429
+/** The document is being converted; reconnect until it is done. */
+export const CLOSE_CONVERTING = 4503
+
+/** A document replaced again this soon after its frame or embed was reloaded for that shows the
+ *  error instead, so a reload can never loop. */
+export const REPLACED_RELOAD_GUARD_MS = 30000
+
+/** Whether a frame or embed may reload for a replaced document now. Each `true` counts as a reload,
+ *  so ask last. Keep one guard per component. */
+export function createReloadGuard(): () => boolean {
+	let last = Number.NEGATIVE_INFINITY
+	return () => {
+		const now = Date.now()
+		if (now - last < REPLACED_RELOAD_GUARD_MS) return false
+		last = now
+		return true
+	}
+}
 
 /** English title (an i18n key) for a stopped CRDT connection, and whether a reload can help. */
 export function closeCodeError(
@@ -39,6 +66,8 @@ export function closeCodeError(
 			return { title: "Couldn't save your changes", retry: false }
 		case CLOSE_UPDATE_UNSENT:
 			return { title: "Couldn't save your changes", retry: true }
+		case CLOSE_REPLACED:
+			return { title: 'Document was replaced', retry: true }
 		default:
 			return { title: fallback, retry: true }
 	}

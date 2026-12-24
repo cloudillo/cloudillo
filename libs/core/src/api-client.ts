@@ -1111,6 +1111,19 @@ export class ApiClient {
 				data: { parentId }
 			}),
 
+		/**
+		 * POST /files/:entryId/restore-original - Put a kept original's content back into its
+		 * document. `entryId` is the original's; the returned file is the document. 409 when the
+		 * document is in use (`force` overrides that) or being converted.
+		 */
+		restoreOriginal: (entryId: string, opts?: { force?: boolean }) =>
+			this.request(
+				'POST',
+				`/files/${encodeURIComponent(entryId)}/restore-original`,
+				Types.tFileView,
+				{ data: { force: opts?.force } }
+			),
+
 		/** POST /files/:entryId/duplicate - Duplicate a file */
 		duplicate: (entryId: string, data?: Types.DuplicateFileRequest) =>
 			this.request('POST', `/files/${entryId}/duplicate`, Types.tFileView, {

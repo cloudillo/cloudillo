@@ -39,6 +39,19 @@ describe('a headless migration', () => {
 		expect(migrations()).toMatchObject([{ payload: { ok: false, error: 'x'.repeat(1024) } }])
 	})
 
+	it('says that the document was replaced', () => {
+		bus('migrate').notifyError(4410, 'replaced')
+		expect(migrations()).toMatchObject([{ payload: { ok: false, replaced: true } }])
+	})
+
+	it('cuts the warnings to what the message validator allows', () => {
+		const warnings = Array.from({ length: 30 }, () => 'x'.repeat(500))
+		bus('migrate').answerMigrate({ ok: true, schema: 1, warnings })
+		expect(migrations()).toMatchObject([
+			{ payload: { ok: true, warnings: Array(20).fill('x'.repeat(200)) } }
+		])
+	})
+
 	it('is not answered by an error in another mode', () => {
 		bus().notifyError(4403, 'denied')
 		expect(sent.map((m) => m.type)).toEqual(['app:error.notify'])

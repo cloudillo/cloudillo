@@ -1,1035 +1,417 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-const APP_NAME = 'Calcillo'
-
-declare const __APP_VERSION__: string
-
-import type { Sheet as FortuneSheet, Op } from '@fortune-sheet/core'
-import { Workbook, type WorkbookInstance } from '@fortune-sheet/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import type * as Y from 'yjs'
 
 import '@symbion/opalui'
 import '@symbion/opalui/themes/glass.css'
 import '@cloudillo/fonts/fonts.css'
 import '@cloudillo/react/components.css'
-import '@fortune-sheet/react/dist/index.css'
 import './style.css'
 
-import { docRef, type EmbedViewReportPayload, getAppBus } from '@cloudillo/core'
+import { delay, errorMessage, getAppBus } from '@cloudillo/core'
+import { initPresence } from '@cloudillo/crdt'
 import {
 	Alert,
 	AppDocBar,
 	Button,
 	CloseCodeError,
 	DialogContainer,
-	DocBarMenu,
-	IcCopyLink,
-	IcExport,
-	IcList,
-	IcTag,
 	LoadError,
 	LoadingSpinner,
-	MenuDivider,
-	MenuHeader,
-	MenuItem,
+	PresenceProvider,
 	Toasts,
 	useCloudilloEditor,
-	useCopyEmbedLink,
-	useDebouncedValue,
 	useDialog,
 	useDocSchemaGate,
-	useEmbedLayout,
-	useMigrateMode,
-	useToast,
-	useViewReport
+	useMigrateMode
 } from '@cloudillo/react'
 
-import { setupAwareness } from './awareness'
-import {
-	FORMULA_RECALC_DEBOUNCE_MS,
-	FORMULA_RECALC_MAX_DELAY_MS,
-	FROZEN_PANE_APPLY_DELAY_MS
-} from './constants'
-import {
-	buildEmbedReport,
-	clampSelection,
-	type EmbedTarget,
-	isEmbedEditOp,
-	naturalSize,
-	resolveEmbedNav,
-	sameRange
-} from './embed-view'
-import { downloadExport } from './export.js'
-import { downloadXlsxExport } from './export-xlsx.js'
-import { installCalcFonts, loadCalcFonts } from './fonts'
-import type { FreezeType } from './fortune-sheet-types'
-import { freezeSheet } from './fortune-sheet-types'
-import { generateSheetId } from './id-generator'
-import { importXlsx } from './import-xlsx.js'
-import { NamedRangesPanel, nameErrorText } from './NamedRangesPanel'
-import {
-	anchorFromIndices,
-	createNamedRange,
-	formatNameNav,
-	formatRangeNav,
-	getNamesMap,
-	type RangeAnchor,
-	type ResolvedRange
-} from './named-ranges'
-import { mayImport, needsReopen, openSheets, readSheets, schemaOk } from './open-document'
-import { PdfExportDialog, type PdfExportDialogProps } from './PdfExportDialog'
-import { renderRangeSvg } from './render-svg'
-import { CALCILLO_MIN_SCHEMA, CALCILLO_SCHEMA } from './schema'
-import { deleteSheet, transformOp } from './transform-ops'
-import {
-	createDebouncedThrottle,
-	createLocalEchoGuard,
-	isValidSheetIdValue,
-	showUserError
-} from './utils'
-import { getOrCreateSheet, pruneInvalidMerges, readSheet } from './ydoc-helpers'
-import { applySheetYEvent } from './yjs-events'
-// Import modules
-import type { SheetId } from './yjs-types'
+import { isLegacy, mayImport, openWorkbook } from './crdt/open'
+import { EmbedApp } from './embed/EmbedApp'
+import { embedEditable } from './embed/edit'
+import { registerRender } from './embed/render'
+import type { AwarenessLike } from './grid/presence'
+import { importXlsx, NOT_SYNCED } from './io/xlsx-import'
+import type { SheetId } from './model/ids'
+import { APP_NAME, CALCILLO_MIN_SCHEMA, CALCILLO_SCHEMA } from './schema'
+import { createSheetSession, type Scheduler, type SheetSession } from './session/session'
+import { useViewDoc } from './session/view-doc'
+import { DocMenu } from './ui/DocMenu'
+import { type ImportMessage, importFailure, importWarnings } from './ui/import-message'
+import { escapeMarkdown } from './ui/markdown'
+import { SheetTabs } from './ui/SheetTabs'
+import { Toolbar } from './ui/Toolbar'
+import { Workbook } from './ui/Workbook'
+import { answerUpgrade, runUpgrade, upgradeDocument } from './upgrade'
 
-// Read-only viewers keep copy; every other context-menu entry is inert under allowEdit=false.
-// This MUST be a module constant, not inline props: FortuneSheet memoises its merged
-// settings on prop *values* (`useMemo(..., _.values(props))`), so a fresh array each
-// render rebuilds them, re-fires `useImperativeHandle`, and bounces our ref callback
-// into an endless setState loop.
-const READONLY_WORKBOOK_PROPS = {
-	showToolbar: false,
-	showFormulaBar: false,
-	cellContextMenu: ['copy'],
-	headerContextMenu: ['copy'],
-	sheetTabContextMenu: []
-}
-
-// Embed mode shows the bare grid. Module constants for the same reason as above.
-const EMBED_WORKBOOK_PROPS = {
-	showToolbar: false,
-	showFormulaBar: false,
-	showSheetTabs: false,
-	rowHeaderWidth: 0,
-	columnHeaderHeight: 0
-}
-const EMBED_READONLY_WORKBOOK_PROPS = { ...READONLY_WORKBOOK_PROPS, ...EMBED_WORKBOOK_PROPS }
-
-// A zero header size moves the grid to the origin, but Fortune still renders the header
-// elements (their `size - 1.5` style goes negative and is dropped), so hide them. The
-// scrollbars stay laid out: `scroll()` drives their scroll offsets. The stat bar renders
-// even without sheet tabs; its 22px would come off the canvas and blank the last row.
-// Fortune sets `display: block` inline on the focus box, hence `!important`.
-const EMBED_CSS = `.calcillo-embed .fortune-row-header,
-.calcillo-embed .fortune-col-header-wrap,
-.calcillo-embed .fortune-stat-area { display: none }
-.calcillo-embed .luckysheet-scrollbars { opacity: 0; pointer-events: none }
-.calcillo-embed-static #luckysheet-cell-selected-boxs,
-.calcillo-embed-static .luckysheet-cell-selected-focus { display: none !important }`
-
-// FortuneSheet 1.0.4 seeds a sheet with no saved selection as `{ row: [0], column: [0] }`,
-// which its name box renders as "A1:NaN". Complete the range once it has been seeded.
-function fixSeededSelection(wb: WorkbookInstance | null) {
-	const sel = wb?.getSelection()
-	if (sel?.some((r) => r.row.length < 2 || r.column.length < 2)) {
-		wb?.setSelection([{ row: [0, 0], column: [0, 0] }])
-	}
-}
-
-installCalcFonts()
-
-/** Without the document after this long, the sheet area swaps its spinner for a load error. */
+/** Without the document after this long, the spinner gives way to a load error */
 const LOAD_TIMEOUT_MS = 10_000
+/** No sheet: matches nothing (session.axis → undefined) */
+const NO_SHEET = '' as SheetId
 
-const reload = () => window.location.reload()
+const timer: Scheduler = (fn) => {
+	const h = setTimeout(fn, 0)
+	return () => clearTimeout(h)
+}
 
 export function CalcilloApp() {
-	const { t } = useTranslation()
+	const { i18n } = useTranslation()
 	const editor = useCloudilloEditor(APP_NAME)
-	// Holds only `schema`; the older app metadata stays in `meta`
-	const m = editor.yDoc.getMap('m')
-	// Read-only until synced, and for good when the doc's schema is out of range
+	const m = React.useMemo(() => editor.yDoc.getMap<unknown>('m'), [editor.yDoc])
+	// Read-only until synced, and for good when the doc's schema is out of our range
 	const cloudillo = useDocSchemaGate(editor, m, CALCILLO_SCHEMA, CALCILLO_MIN_SCHEMA)
-	const isReadOnly = cloudillo.access !== 'write'
-	const meta = cloudillo.yDoc.getMap('meta')
-	// Pick-view (the shell's view picker) runs the normal read-only UI and reports the live
-	// selection, so `embedded` below means view mode only
-	const pickView = getAppBus().pickView
-	// Render mode (a host's headless `renderEmbed`): no Fortune, no presence, only render answers
-	const renderMode = getAppBus().embedMode === 'render'
-	// Headless migration (the shell's hidden iframe) behaves as a full writer, not an embed
-	const migrateMode = getAppBus().embedMode === 'migrate'
-	const { headless } = getAppBus()
-	const embedded = getAppBus().embedded && !pickView && !headless
-	const [loaded, setLoaded] = React.useState(false)
-	const [initialized, setInitialized] = React.useState(false)
-	const [origCellData, setOrigCellData] = React.useState<FortuneSheet[] | undefined>()
-	const [loadTimedOut, setLoadTimedOut] = React.useState(false)
-	const [syncBroken, setSyncBroken] = React.useState(false)
-	const [fontsReady, setFontsReady] = React.useState(false)
-	const [workbookKey, setWorkbookKey] = React.useState(0)
-	const workbookRef = React.useRef<WorkbookInstance>(null)
-	// Fortune hands out a new handle on every context change, so state tracks mount only
-	// (storing the handle looped: effect → addPresences → new handle → effect). Read workbookRef.
-	const [workbookReady, setWorkbookReady] = React.useState(false)
-
-	// Create local echo guard to prevent feedback loops
-	const localEchoGuard = React.useMemo(() => createLocalEchoGuard(), [])
-
-	// Embed mode: the host's nav picks a range; layout carries scale and interactivity
-	const layout = useEmbedLayout()
-	const [embedNav, setEmbedNav] = React.useState<string | undefined>()
-	React.useEffect(() => {
-		if (!embedded) return
-		setEmbedNav(getAppBus().getState().navState)
-		return getAppBus().onViewSet(setEmbedNav)
-	}, [cloudillo.synced])
-
-	// Bumped on any document change while embedded, to re-resolve and re-measure the range
-	const [docVersion, setDocVersion] = React.useState(0)
-	React.useEffect(() => {
-		if (!embedded || !loaded) return
-		const bump = () => setDocVersion((v) => v + 1)
-		const sheets = cloudillo.yDoc.getMap('sheets')
-		const names = getNamesMap(cloudillo.yDoc)
-		const sheetOrder = cloudillo.yDoc.getArray('sheetOrder')
-		sheets.observeDeep(bump)
-		names.observe(bump)
-		sheetOrder.observe(bump)
-		return () => {
-			sheets.unobserveDeep(bump)
-			names.unobserve(bump)
-			sheetOrder.unobserve(bump)
-		}
-	}, [loaded])
-
-	// A nav that no longer resolves keeps showing the last good range, reported missing
-	const lastEmbedTarget = React.useRef<EmbedTarget | null>(null)
-	const embedView = React.useMemo(() => {
-		if (!embedded || !initialized) return null
-		const target = resolveEmbedNav(cloudillo.yDoc, embedNav)
-		if (target) lastEmbedTarget.current = target
-		const shown =
-			target ?? lastEmbedTarget.current ?? resolveEmbedNav(cloudillo.yDoc, undefined)
-		return (
-			shown && {
-				range: shown.range,
-				report: buildEmbedReport(t, cloudillo.yDoc, embedNav, shown, !target)
-			}
-		)
-	}, [initialized, embedNav, docVersion, t])
-
-	// Pick-view: the live selection is the view. A named range clicked in the panel reports
-	// by name for as long as the selection stays exactly on it.
-	const pickedNameRef = React.useRef<{ id: string; name: string; range: ResolvedRange } | null>(
-		null
-	)
-	const [pickReport, setPickReport] = React.useState<EmbedViewReportPayload | null>(null)
-	const onPickSelectionRef = React.useRef<
-		(sheetId: string, sel: { row: number[]; column: number[] }) => void
-	>(() => {})
-	onPickSelectionRef.current = (sheetId, sel) => {
-		if (!pickView || sel.row.length < 2 || sel.column.length < 2) return
-		const range: ResolvedRange = {
-			sheetId: sheetId as SheetId,
-			top: Math.min(sel.row[0], sel.row[1]),
-			left: Math.min(sel.column[0], sel.column[1]),
-			bottom: Math.max(sel.row[0], sel.row[1]),
-			right: Math.max(sel.column[0], sel.column[1])
-		}
-		const picked = pickedNameRef.current
-		const named = picked && sameRange(picked.range, range) ? picked : null
-		let nav: string
-		try {
-			nav = named
-				? formatNameNav(named.id)
-				: formatRangeNav(
-						anchorFromIndices(
-							cloudillo.yDoc,
-							range.sheetId,
-							range.top,
-							range.left,
-							range.bottom,
-							range.right
-						)
-					)
-		} catch {
-			return
-		}
-		const target = named ? { range, nameId: named.id, name: named.name } : { range }
-		setPickReport(buildEmbedReport(t, cloudillo.yDoc, nav, target, false))
-	}
-
-	useViewReport(embedView?.report ?? pickReport)
-
-	const embedRange = embedView?.range
-	const embedRangeRef = React.useRef(embedRange)
-	embedRangeRef.current = embedRange
-	const embedEditable = embedded && !!layout?.interactive && !isReadOnly
-	// Debounced: a zoom change remounts the Workbook, so only once a resize drag settles
-	const embedZoom = useDebouncedValue(Math.round((layout?.scale ?? 1) * 100) / 100, 200)
-	const embedSheetId = embedRange?.sheetId
-
-	// Fortune reads the active sheet (`status`) and `zoomRatio` from `data` only on mount, and
-	// has no zoom API. The embed Workbook is re-keyed on both, so take a fresh snapshot too.
-	const workbookData = React.useMemo(() => {
-		if (!embedded || !origCellData) return origCellData
-		return readSheets(cloudillo.yDoc, true).map((s) =>
-			s.id === embedSheetId ? { ...s, status: 1, zoomRatio: embedZoom } : s
-		)
-	}, [origCellData, embedSheetId, embedZoom])
-	const fortuneKey = embedded ? `${workbookKey}:${embedSheetId}:${embedZoom}` : workbookKey
-
-	// Stable identity: FortuneSheet memoises its settings on prop values (see READONLY_WORKBOOK_PROPS).
-	// afterActivateSheet fires in a setTimeout, after the library has seeded the new sheet.
-	// afterSelectionChange keeps an embed's selection inside its range, and reports it in
-	// pick-view (no-op otherwise). Fortune fires it for programmatic selections too.
-	const workbookHooks = React.useMemo(
-		() => ({
-			afterActivateSheet: () => fixSeededSelection(workbookRef.current),
-			afterSelectionChange: (
-				sheetId: string,
-				sel: { row: number[]; column: number[] } | undefined
-			) => {
-				if (sel) onPickSelectionRef.current(sheetId, sel)
-				const r = embedRangeRef.current
-				const clamped = r && sel && clampSelection(sel, r)
-				if (clamped) workbookRef.current?.setSelection([clamped])
-			}
-		}),
-		[]
-	)
-	React.useEffect(() => {
-		fixSeededSelection(workbookRef.current)
-	}, [workbookReady, fortuneKey])
-
-	// Embed: bring the range's top-left to the origin (Fortune lays out rows after mount)
-	React.useEffect(() => {
-		if (!workbookReady || !embedRange) return
-		const timerId = setTimeout(() => {
-			const wb = workbookRef.current
-			if (!wb) return
-			localEchoGuard.withGuard(() => {
-				wb.calculateFormula()
-				wb.scroll({
-					targetRow: embedRange.top,
-					targetColumn: embedRange.left
-				})
-			})
-		}, FROZEN_PANE_APPLY_DELAY_MS)
-		return () => clearTimeout(timerId)
-	}, [workbookReady, fortuneKey, embedRange?.top, embedRange?.left])
-
+	const { yDoc, access } = cloudillo
+	const { provider, idTag, displayName, authenticated } = editor
 	const dialog = useDialog()
-	const toast = useToast()
-	// one per-op error toast per 10 s, so a failing batch does not stack dozens;
-	// each op still logs. A persistent banner if users report repeated failures.
-	const lastOpErrorAt = React.useRef(0)
-	const throttledToast = React.useCallback(
-		(m: string) => {
-			const now = Date.now()
-			if (now - lastOpErrorAt.current < 10_000) return
-			lastOpErrorAt.current = now
-			toast.error(m)
-		},
-		[toast]
-	)
-	const copyLink = useCopyEmbedLink()
-	const [showNames, setShowNames] = React.useState(false)
-	const [pdfExport, setPdfExport] = React.useState<Pick<
-		PdfExportDialogProps,
-		'sheetId' | 'selection'
-	> | null>(null)
+	// When the document id changes, the hook reports the previous provider and its `synced` for one
+	// more render: opening the new, still empty document then would stamp it
+	const synced = editor.synced && provider?.doc === yDoc
+	const [session, setSession] = React.useState<SheetSession>()
+	const [sheets, setSheets] = React.useState<SheetId[]>([])
+	const [active, setActive] = React.useState<SheetId>()
+	const [importing, setImporting] = React.useState(false)
+	// Pick-view (the host's view picker) runs the normal UI read-only and reports the selection;
+	// view mode paints the nav's range bare and may edit cell values in it (`embedEditable`);
+	// render and migrate show nothing
+	const bus = getAppBus()
+	const pickView = bus.pickView
+	const renderMode = bus.embedMode === 'render'
+	const viewMode = bus.embedded && !pickView && !bus.headless
+	// May upgrade, import into and edit the whole document: no embed does, except the headless
+	// migration. Value edits in a view embed are gated by `embedEditable` instead
+	const writer = access === 'write' && (!bus.embedded || bus.embedMode === 'migrate')
 
-	// Guarded: selecting a range must never write to the doc
-	function selectRange(r: ResolvedRange) {
-		const wb = workbookRef.current
-		if (!wb) return
-		const switching = wb.getSheet()?.id !== r.sheetId
-		// Fortune's setSelection mutates the range it is given, so it must not share a tick with
-		// activateSheet (React re-runs the queued updater on an immer-frozen copy), and it needs
-		// the new sheet's row/column layout, which Fortune computes asynchronously.
-		const select = () =>
-			localEchoGuard.withGuard(() => {
-				const w = workbookRef.current
-				w?.setSelection([{ row: [r.top, r.bottom], column: [r.left, r.right] }], {
-					id: r.sheetId
-				})
-				w?.scroll({ targetRow: r.top, targetColumn: r.left })
-			})
-		if (switching) {
-			localEchoGuard.withGuard(() => wb.activateSheet({ id: r.sheetId }))
-			setTimeout(select, FROZEN_PANE_APPLY_DELAY_MS)
-		} else select()
-	}
-
-	function getSelectionAnchor(): RangeAnchor | null {
-		const wb = workbookRef.current
-		const sel = wb?.getSelection()?.[0]
-		const sheetId = wb?.getSheet()?.id
-		if (!sel || !sheetId || sel.row.length < 2 || sel.column.length < 2) return null
-		try {
-			return anchorFromIndices(
-				cloudillo.yDoc,
-				sheetId as SheetId,
-				sel.row[0],
-				sel.column[0],
-				sel.row[1],
-				sel.column[1]
-			)
-		} catch {
-			return null
-		}
-	}
-
-	// Synchronous inside the click: the clipboard write needs the user-activation window
-	function copyEmbedLink(nav: string) {
-		const resId = getAppBus().resId
-		if (resId) copyLink(docRef('calcillo', resId, nav))
-	}
-
-	function selectNamedRange(r: ResolvedRange, named: { id: string; name: string }) {
-		pickedNameRef.current = pickView ? { ...named, range: r } : null
-		selectRange(r)
-	}
-
-	// Pick-view: the initial nav only positions the UI, once; the names panel is the way to
-	// pick a named range there, as the DocBar (and its menu) is hidden in any embed
-	const pickPositionedRef = React.useRef(false)
+	// `synced` is also true for an offline open from the local cache. This latch is not: it holds
+	// the provider that has received the server's state, and survives a later disconnect
+	const [syncedProvider, setSyncedProvider] = React.useState<typeof provider>()
+	// Connected and up to date now; false again after a disconnect the socket has noticed
+	const [online, setOnline] = React.useState(false)
 	React.useEffect(() => {
-		if (!pickView) return
-		setShowNames(true)
-		if (!workbookReady || pickPositionedRef.current) return
-		const timerId = setTimeout(() => {
-			pickPositionedRef.current = true
-			const nav = getAppBus().getState().navState
-			const target = nav ? resolveEmbedNav(cloudillo.yDoc, nav) : null
-			if (!target) {
-				// Nothing to position: report the default selection so confirm is enabled
-				const wb = workbookRef.current
-				const sel = wb?.getSelection()?.[0]
-				const sheetId = wb?.getSheet()?.id
-				if (sel && sheetId) onPickSelectionRef.current(sheetId, sel)
-				return
-			}
-			if (target.nameId) {
-				pickedNameRef.current = {
-					id: target.nameId,
-					name: target.name ?? target.nameId,
-					range: target.range
-				}
-			}
-			selectRange(target.range)
-		}, FROZEN_PANE_APPLY_DELAY_MS)
-		return () => clearTimeout(timerId)
-	}, [pickView, workbookReady])
-
-	function openPdfExport() {
-		const wb = workbookRef.current
-		const sheetId = wb?.getSheet()?.id as SheetId | undefined
-		const sel = wb?.getSelection()?.[0]
-		const selection: ResolvedRange | null =
-			sheetId && sel && sel.row.length >= 2 && sel.column.length >= 2
-				? {
-						sheetId,
-						top: sel.row[0],
-						left: sel.column[0],
-						bottom: sel.row[1],
-						right: sel.column[1]
-					}
-				: null
-		setPdfExport({ sheetId, selection })
-	}
-
-	function copySelectionLink() {
-		const anchor = getSelectionAnchor()
-		if (anchor) copyEmbedLink(formatRangeNav(anchor))
-		else toast.error(t('Select a range first'))
-	}
-
-	async function nameSelection() {
-		const anchor = getSelectionAnchor()
-		if (!anchor) {
-			toast.error(t('Select a range first'))
-			return
+		if (!provider) return setOnline(false)
+		const onSync = (isSynced: boolean) => {
+			setOnline(isSynced)
+			if (isSynced) setSyncedProvider(provider)
 		}
-		const name = (await dialog.askText(t('Name selection'), t('Range name')))?.trim()
-		if (!name) return
+		onSync(provider.synced)
+		provider.on('sync', onSync)
+		return () => provider.off('sync', onSync)
+	}, [provider])
+	const serverSynced = !!provider && (provider.synced || syncedProvider === provider)
+	// For handlers that outlive a render. Not `serverSynced`: after a disconnect the local copy may
+	// be behind again
+	const providerRef = React.useRef(provider)
+	providerRef.current = provider
+	const isSynced = () => providerRef.current?.doc === yDoc && providerRef.current.synced
+	const migrateMode = bus.embedMode === 'migrate'
+	const [upgrading, setUpgrading] = React.useState(false)
+
+	// The bus keeps the UI language private; useCloudillo applies it to i18next
+	const locale = i18n.resolvedLanguage || i18n.language || 'en'
+
+	// Load-time writes. Keep this effect above `useViewDoc`: the view must see the opened workbook.
+	// It runs again when write access or the server sync comes late; only the server's state can
+	// tell a blank duplicate sheet from one that others have filled
+	const [opened, setOpened] = React.useState(false)
+	const [openError, setOpenError] = React.useState<Error>()
+	React.useEffect(() => {
+		setOpened(false)
+		setOpenError(undefined)
+		if (!synced || !writer || isLegacy(yDoc, m)) return
 		try {
-			createNamedRange(cloudillo.yDoc, name, anchor)
-			setShowNames(true)
+			openWorkbook(yDoc, m, locale, { dropBlank: !!provider?.synced })
+			setOpened(true)
 		} catch (err) {
-			toast.error(nameErrorText(t, err, t('Failed to name range')))
+			console.error('[Load] opening the workbook failed:', err)
+			setOpenError(err instanceof Error ? err : new Error(String(err)))
+			const bus = getAppBus()
+			if (bus.embedMode === 'migrate') {
+				bus.answerMigrate({ ok: false, error: errorMessage(err) })
+			}
+		}
+	}, [yDoc, m, synced, serverSynced, writer])
+	useMigrateMode(cloudillo, opened, m)
+
+	// "Upgrade all" of a legacy document, once; `useMigrateMode` answers for every other one
+	const migrated = React.useRef(false)
+	React.useEffect(() => {
+		if (!migrateMode || migrated.current || !synced || !serverSynced || !writer) return
+		if (!provider || !isLegacy(yDoc, m)) return
+		migrated.current = true
+		const bus = getAppBus()
+		const run = upgradeDocument({ provider, force: bus.migrateForce }, locale)
+		void answerUpgrade(run, provider, bus, i18n.t)
+	}, [yDoc, m, synced, serverSynced, writer, provider, migrateMode])
+
+	// Nobody looks at a migration, so it needs no preview
+	const view = useViewDoc(yDoc, m, synced && !migrateMode, locale)
+	const loadError = openError ?? view.error
+	// An in-memory copy of an old document is on screen. The session follows `view` one effect
+	// later, so check both
+	const legacy = view.legacy || (!!session && session.yDoc !== yDoc)
+	const readOnly = !writer || bus.embedded || legacy
+
+	// `locale` only seeds a workbook without one; a language switch must not recreate the session
+	const viewDoc = loadError ? undefined : view.doc
+	React.useEffect(() => {
+		if (!viewDoc) return
+		// An offscreen iframe may get no animation frames: a timer runs the slices. They are longer
+		// than usual, as background tabs throttle timers too
+		const s = createSheetSession(
+			viewDoc,
+			renderMode ? { locale, engine: { sliceMs: 250 }, schedule: timer } : { locale }
+		)
+		setSession(s)
+		return () => {
+			s.dispose()
+			setSession(undefined)
+		}
+	}, [viewDoc])
+
+	// Render mode: answer the host's render requests once the session exists (the bus buffers
+	// requests that arrive earlier)
+	React.useEffect(() => {
+		if (!renderMode) return
+		if (loadError) {
+			return getAppBus().onRenderRequest(async () => {
+				throw loadError
+			})
+		}
+		if (!session) return
+		return registerRender(session)
+	}, [renderMode, session, loadError])
+
+	// Shell-initiated import (Import → Excel Spreadsheet). Registered on mount, not after `synced`
+	// re-renders: the shell pushes once, right at the synced signal, and an unhandled push is
+	// dropped. The importer refuses a non-empty doc and replaces the default sheet itself
+	React.useEffect(() => {
+		const bus = getAppBus()
+		return bus.onImportData(async (payload) => {
+			// The shell only logs the outcome
+			let message: ImportMessage | undefined
+			try {
+				// bus.access, not the hook's `access`: that one lags until React re-renders
+				const writer = bus.access === 'write' && !bus.embedded
+				if (!writer) throw new Error('Import failed')
+				// hides the default sheet load-time setup creates while the file is still parsing
+				setImporting(true)
+				// The push may come before the provider or its first sync
+				const deadline = Date.now() + LOAD_TIMEOUT_MS
+				while (!isSynced()) {
+					if (Date.now() >= deadline) throw new Error(NOT_SYNCED)
+					await delay(100)
+				}
+				// after the sync, which may bring an old document
+				if (!mayImport({ writer, yDoc, m })) throw new Error('Import failed')
+				const bytes = Uint8Array.from(atob(payload.data), (c) => c.charCodeAt(0))
+				const locale = i18n.resolvedLanguage || i18n.language || 'en'
+				// The load effect may not have run yet
+				openWorkbook(yDoc, m, locale)
+				const { warnings } = await importXlsx(yDoc, bytes.buffer, { locale, isSynced })
+				message = importWarnings(i18n.t, warnings)
+				bus.notifyImportComplete(true)
+			} catch (err) {
+				console.error('[Import] xlsx import failed:', err)
+				message = importFailure(i18n.t, err)
+				bus.notifyImportComplete(false, message[1])
+			} finally {
+				setImporting(false)
+			}
+			if (message) await dialog.tell(...message)
+		})
+	}, [yDoc, m, i18n])
+
+	React.useEffect(() => {
+		if (!session) return
+		const update = () => setSheets(session.sheetIds())
+		update()
+		return session.subscribe((dirty) => {
+			if (dirty.structure) update()
+		})
+	}, [session])
+
+	const { headless } = bus
+	React.useEffect(() => {
+		if (!provider || headless) return
+		initPresence(provider.awareness, { idTag, displayName, authenticated })
+	}, [provider, headless, idTag, displayName, authenticated])
+
+	// Off in an embed, where the host watches the load. A session that arrives late wins
+	const [timedOut, setTimedOut] = React.useState(false)
+	const waitingForDoc = !session && !importing && !bus.embedded
+	React.useEffect(() => {
+		setTimedOut(false)
+		if (!waitingForDoc) return
+		const timer = setTimeout(() => setTimedOut(true), LOAD_TIMEOUT_MS)
+		return () => clearTimeout(timer)
+	}, [waitingForDoc])
+
+	const sheetId = active && sheets.includes(active) ? active : sheets[0]
+
+	// The connection stopped for good (no such document, no access): nothing more will load
+	if (editor.error && !headless) return <CloseCodeError code={editor.error.code} />
+
+	if (importing) {
+		return (
+			<div className="c-vbox h-100 justify-content-center align-items-center">
+				<LoadingSpinner size="lg" label={i18n.t('Importing spreadsheet…')} />
+			</div>
+		)
+	}
+	// nobody looks at it; without a <Workbook> no cell presence is published either
+	if (headless) return null
+	if (loadError || (!session && timedOut)) {
+		return (
+			<div className="c-vbox h-100 justify-content-center align-items-center">
+				<LoadError
+					error={loadError ?? new Error('Spreadsheet load timed out')}
+					title={i18n.t("Couldn't open this spreadsheet")}
+					onRetry={() => window.location.reload()}
+				/>
+			</div>
+		)
+	}
+	if (!session) {
+		return (
+			<div className="c-vbox h-100 justify-content-center align-items-center">
+				<LoadingSpinner size="lg" label={i18n.t('Loading spreadsheet…')} />
+			</div>
+		)
+	}
+	const lossList = (view.warnings ?? []).map((w) => i18n.t(w))
+	const upgrade = async (force: boolean) => {
+		if (!provider) return
+		setUpgrading(true)
+		try {
+			await upgradeDocument({ provider, force }, locale)
+		} finally {
+			setUpgrading(false)
 		}
 	}
-
-	// Setup awareness on provider ready - use state instead of ref for dependency
-	React.useEffect(() => {
-		if (!cloudillo.provider || !workbookReady || headless) return
-
-		// The idTag goes on the wire as-is; two tabs of the same user share a
-		// colour by design, and FortuneSheet already keys its presences by
-		// awareness clientId, so they stay separate cursors.
-		const cleanup = setupAwareness(
-			cloudillo.provider.awareness,
-			() => workbookRef.current,
-			{
-				idTag: cloudillo.idTag,
-				displayName: cloudillo.displayName,
-				// A share-link guest carries the owner's idTag; this is what keeps it
-				// off the wire. Listed in the deps below, so a late sign-in re-publishes.
-				authenticated: cloudillo.authenticated
-			},
-			cloudillo.darkMode
-		)
-
-		return cleanup
-		// `darkMode` is a dep on purpose: tearing down and re-seeding is what
-		// re-colours the cursors already on screen after a theme flip. `fortuneKey`
-		// re-seeds a remounted Workbook (the ready flag doesn't flip across a re-key).
-	}, [
-		cloudillo.provider,
-		workbookReady,
-		fortuneKey,
-		cloudillo.idTag,
-		cloudillo.displayName,
-		cloudillo.authenticated,
-		cloudillo.darkMode
-	])
-
-	// Load initial data and setup observers
-	React.useEffect(() => {
-		if (!cloudillo.provider) return
-
-		// Guards the deferred merge prune below against firing after unmount
-		let cancelled = false
-
-		const ySheets = cloudillo.yDoc.getMap('sheets')
-		const sheetOrder = cloudillo.yDoc.getArray<SheetId>('sheetOrder')
-
-		// Create debounced+throttled formula recalculation
-		const formulaRecalc = createDebouncedThrottle(
-			() => {
-				workbookRef.current?.calculateFormula()
-			},
-			FORMULA_RECALC_DEBOUNCE_MS,
-			FORMULA_RECALC_MAX_DELAY_MS
-		)
-
-		// Helper to update sheet order in FortuneSheet
-		const syncSheetOrder = () => {
-			const orderedSheetIds = sheetOrder.toArray()
-			const orderMap: Record<string, number> = {}
-			orderedSheetIds.forEach((id, index) => {
-				orderMap[id] = index
-			})
-			if (workbookRef.current && Object.keys(orderMap).length > 0) {
-				workbookRef.current.setSheetOrder(orderMap)
-			}
+	const askUpgrade = async () => {
+		const name = getAppBus().docInfo?.fileName
+		const text = [
+			name
+				? i18n.t(
+						'The original stays in the same folder as {{name}}, and you can restore it.',
+						{ name: escapeMarkdown(`${name}.original`) }
+					)
+				: i18n.t(
+						'The original stays in the same folder with “.original” added to its name, and you can restore it.'
+					),
+			i18n.t('Changes made in older versions that have not synced yet will be lost.')
+		]
+		if (lossList.length) {
+			text.push(
+				i18n.t('Some content cannot be converted:'),
+				lossList.map((w) => `- ${escapeMarkdown(w)}`).join('\n')
+			)
 		}
-
-		// Observe sheet order changes (FIX: was missing!)
-		const sheetOrderObserver = (evt: Y.YArrayEvent<SheetId>) => {
-			if (evt.transaction.local) return
-			if (evt.transaction.origin === 'load') return
-
-			syncSheetOrder()
-		}
-		sheetOrder.observe(sheetOrderObserver)
-
-		// Observe top-level sheets map changes (sheet additions/deletions)
-		const sheetsObserver = (evt: Y.YMapEvent<unknown>) => {
-			// Only handle remote changes (not local ones)
-			if (evt.transaction.local) return
-
-			// Skip if this is from a load transaction
-			if (evt.transaction.origin === 'load') return
-
-			// Check if any sheets were added or deleted
-			for (const [sheetId, change] of evt.changes.keys.entries()) {
-				switch (change.action) {
-					case 'add': {
-						// Add the sheet to Fortune Sheet with the correct ID
-						workbookRef.current?.addSheet(sheetId)
-
-						// Load sheet data and set the name
-						const sheetName = readSheet(
-							cloudillo.yDoc,
-							sheetId as SheetId
-						)?.name.toString()
-						if (sheetName) {
-							workbookRef.current?.setSheetName(sheetName, { id: sheetId })
-						}
-
-						// Update sheet order to match CRDT sheetOrder array
-						syncSheetOrder()
-						break
-					}
-					case 'delete':
-						workbookRef.current?.deleteSheet({ id: sheetId })
-						break
-				}
-			}
-		}
-		ySheets.observe(sheetsObserver)
-
-		// Observe sheet data changes (deep observer for cell/config changes)
-		const sheetsDeepObserver = (evts: Y.YEvent<Y.AbstractType<unknown>>[]) => {
-			const txn = evts[0]?.transaction
-			if (!workbookRef.current) return
-
-			// Skip if this is from a load transaction
-			if (txn?.origin === 'load') return
-
-			// Skip local changes
-			if (txn?.local) return
-			let needsRecalc = false
-			const structurallyChanged = new Set<SheetId>()
-
-			// Set flag to prevent onOp from writing back to Yjs
-			localEchoGuard.withGuard(() => {
-				for (const evt of evts) {
-					// Skip top-level sheets map changes (handled by ySheets.observe above)
-					if (!evt.path[0]) continue
-
-					const sheetId = String(evt.path[0]) as SheetId
-					// evt.path is [sheetId, ...], so path[1] is the sheet-level key
-					if (
-						evt.path.length === 2 &&
-						(evt.path[1] === 'rowOrder' || evt.path[1] === 'colOrder')
-					) {
-						structurallyChanged.add(sheetId)
-					}
-					try {
-						// Never fill in a missing part here: this also runs for a reader and in a
-						// document locked by its schema
-						const sheet = readSheet(cloudillo.yDoc, sheetId)
-						if (!sheet) continue
-						needsRecalc ||= applySheetYEvent(sheetId, sheet, workbookRef.current!, evt)
-					} catch (error) {
-						showUserError(
-							throttledToast,
-							t("Couldn't apply a change from another user"),
-							{
-								sheetId,
-								error
-							}
-						)
-					}
-				}
-			})
-
-			if (needsRecalc) {
-				formulaRecalc.trigger()
-			}
-
-			// A remote row/column deletion can strand a merge this client repaired locally
-			// (each side keeps the boundary the other removed). Pruning only deletes, so it is
-			// idempotent and every client converges on the same merge map. It does NOT rescue
-			// the merge itself: concurrent deletions of opposite boundaries still lose it —
-			// as they did before repair existed. Deferred to a microtask because Yjs forbids
-			// modifying a document from inside its own event dispatch.
-			//
-			// Safe against pruning a merge that is merely mid-repair: onOp wraps transformOp —
-			// and therefore deleteRows/deleteColumns — in a single yDoc.transact, so a peer's
-			// order deletion and its merge repair always arrive as one atomic update.
-			if (structurallyChanged.size > 0) {
-				queueMicrotask(() => {
-					if (cancelled || cloudillo.yDoc.isDestroyed || !schemaOk(m)) return
-					cloudillo.yDoc.transact(() => {
-						for (const sheetId of structurallyChanged) {
-							pruneInvalidMerges(getOrCreateSheet(cloudillo.yDoc, sheetId))
-						}
-					}, 'prune')
-				})
-			}
-		}
-		ySheets.observeDeep(sheetsDeepObserver)
-
-		// Wait for initialization flag from server
-		const handleMetaChange = () => {
-			if (meta.get('i')) {
-				setLoaded(true)
-			}
-		}
-
-		meta.observe(handleMetaChange)
-
-		// Check immediately in case flag already set
-		if (meta.get('i')) {
-			setLoaded(true)
-		}
-
-		return () => {
-			cancelled = true
-			meta.unobserve(handleMetaChange)
-			ySheets.unobserve(sheetsObserver)
-			ySheets.unobserveDeep(sheetsDeepObserver)
-			sheetOrder.unobserve(sheetOrderObserver)
-			formulaRecalc.cancel()
-		}
-	}, [cloudillo.provider])
-
-	// Handle import data from shell (xlsx → calcillo conversion)
-	// Registered unconditionally — import data may arrive after init already ran,
-	// so we clear any auto-created sheets and re-initialize the workbook.
-	React.useEffect(() => {
-		if (!cloudillo.synced) return
-
-		const bus = getAppBus()
-		const cleanup = bus.onImportData(async (payload) => {
-			if (!mayImport(bus.access, m)) {
-				const reason = t('Read-only document')
-				bus.notifyImportComplete(false, reason)
-				// The shell only logs it
-				toast.error(reason)
-				return
-			}
-			try {
-				// Decode base64 to ArrayBuffer
-				const binary = atob(payload.data)
-				const bytes = new Uint8Array(binary.length)
-				for (let i = 0; i < binary.length; i++) {
-					bytes[i] = binary.charCodeAt(i)
-				}
-
-				// Clear any auto-created sheets before importing
-				const sheetOrder = cloudillo.yDoc.getArray<SheetId>('sheetOrder')
-				const sheets = cloudillo.yDoc.getMap('sheets')
-				cloudillo.yDoc.transact(() => {
-					while (sheetOrder.length > 0) {
-						const id = sheetOrder.get(0)
-						sheetOrder.delete(0, 1)
-						sheets.delete(id)
-					}
-				})
-
-				await importXlsx(cloudillo.yDoc, bytes.buffer)
-				bus.notifyImportComplete(true)
-
-				// Force re-initialization of the workbook UI
-				setOrigCellData(undefined)
-				setInitialized(false)
-				setWorkbookKey((k) => k + 1)
-			} catch (err) {
-				console.error('[Import] Import failed:', err)
-				bus.notifyImportComplete(
-					false,
-					err instanceof Error ? err.message : t('Import failed')
-				)
-			}
+		const go = await dialog.confirm(i18n.t('Upgrade this spreadsheet?'), text.join('\n\n'), {
+			confirmLabel: i18n.t('Upgrade')
 		})
-
-		return cleanup
-	}, [cloudillo.synced, cloudillo.yDoc, m, t, toast.error])
-
-	// Load workbook data - MUST wait for sync to complete before checking for sheets
-	// Otherwise race condition: multiple clients see empty sheets and each creates their own
-	React.useEffect(() => {
-		// Wait for BOTH: document is initialized AND sync has completed
-		if (!loaded || !cloudillo.synced || origCellData || renderMode) return
-		// `initialized` tells the shell the migration ran, so wait for a writer (late grant)
-		if (migrateMode && isReadOnly) return
-
-		setOrigCellData(
-			openSheets(cloudillo.yDoc, m, {
-				isReadOnly,
-				noEdit: embedded || pickView,
-				firstSheetName: `${t('Sheet')} 1`
-			})
-		)
-		setInitialized(true)
-	}, [loaded, cloudillo.synced, origCellData, isReadOnly])
-
-	// Write access granted after a reader's open: open again, so the document gets migrated
-	React.useEffect(() => {
-		if (!origCellData || !cloudillo.synced || renderMode) return
-		if (!needsReopen(m, { isReadOnly, noEdit: embedded || pickView })) return
-		setOrigCellData(undefined)
-		setInitialized(false)
-		setWorkbookKey((k) => k + 1)
-	}, [origCellData, isReadOnly, cloudillo.synced])
-	useMigrateMode(cloudillo, initialized, m)
-
-	// The init effect above needs both `loaded` and `synced`, so the clock runs until it has
-	// produced `origCellData`, not until either flag arrives
-	const hasCellData = !!origCellData
-	React.useEffect(() => {
-		if (hasCellData || renderMode || embedded) return
-		const timerId = setTimeout(() => setLoadTimedOut(true), LOAD_TIMEOUT_MS)
-		return () => clearTimeout(timerId)
-	}, [hasCellData, renderMode, embedded])
-
-	// Fortune measures and paints with whatever font is loaded at mount, so load the sheets' fonts first
-	React.useEffect(() => {
-		if (!origCellData || fontsReady) return
-		loadCalcFonts(origCellData)
-			.catch(() => {})
-			.finally(() => setFontsReady(true))
-	}, [origCellData])
-
-	// Render mode: answer the host's render requests once the document is in (the bus
-	// buffers requests that arrive earlier)
-	React.useEffect(() => {
-		if (!renderMode || !loaded || !cloudillo.synced) return
-		return getAppBus().onRenderRequest(async (req) => {
-			const target = resolveEmbedNav(cloudillo.yDoc, req.nav)
-			if (!target) throw new Error(`View not found: ${req.nav ?? '(default)'}`)
-			return {
-				pages: renderRangeSvg(cloudillo.yDoc, target.range, req.page),
-				natural: naturalSize(cloudillo.yDoc, target.range)
+		if (go) await runUpgrade(upgrade, dialog, i18n.t)
+	}
+	const upgradeNotice = view.legacy && writer && serverSynced && (
+		<Alert
+			color="warning"
+			className="m-2"
+			actions={
+				<Button
+					color="primary"
+					disabled={!online || upgrading}
+					onClick={() => void askUpgrade()}
+				>
+					{i18n.t('Upgrade')}
+				</Button>
 			}
-		})
-	}, [renderMode, loaded, cloudillo.synced])
-
-	// Calculate formulas and apply frozen panes after initialization
-	// (embeds recalculate in their scroll effect and ignore frozen panes)
-	React.useEffect(() => {
-		if (!initialized || !fontsReady || !workbookRef.current || embedded) return
-
-		workbookRef.current.calculateFormula()
-
-		// Apply frozen panes for all sheets (FortuneSheet doesn't auto-apply from config)
-		// Use setTimeout to ensure Fortune Sheet has finished rendering the sheets
-		const timerId = setTimeout(() => {
-			if (!workbookRef.current) return
-
-			const ySheets = cloudillo.yDoc.getMap('sheets')
-			for (const sheetId of ySheets.keys()) {
-				try {
-					const sheet = readSheet(cloudillo.yDoc, sheetId as SheetId)
-					if (sheet && sheet.frozen.size > 0) {
-						const frozenType = sheet.frozen.get('type') as string | undefined
-						if (frozenType) {
-							const rowFocus = sheet.frozen.get('rowFocus') as number | undefined
-							const colFocus = sheet.frozen.get('colFocus') as number | undefined
-
-							const range = {
-								row: rowFocus ?? 0,
-								column: colFocus ?? 0
-							}
-
-							// Set flag to prevent onOp from writing back to Yjs
-							localEchoGuard.withGuard(() => {
-								freezeSheet(workbookRef.current!, frozenType as FreezeType, range, {
-									id: sheetId
-								})
-							})
-						}
-					}
-				} catch (error) {
-					showUserError(toast.error, t("Couldn't restore frozen rows and columns"), {
-						sheetId,
-						error
-					})
-				}
-			}
-		}, FROZEN_PANE_APPLY_DELAY_MS)
-
-		return () => clearTimeout(timerId)
-	}, [initialized, fontsReady])
-
-	// Handle operations from FortuneSheet
-	const onOp = React.useCallback(
-		(ops: Op[]) => {
-			// Skip operations before initialization (during load)
-			if (!initialized) return
-
-			// Skip operations triggered by applying remote changes
-			// This prevents feedback loops when wb.freeze() etc. trigger onOp
-			if (localEchoGuard.isGuarded()) return
-
-			try {
-				cloudillo.yDoc.transact(() => {
-					const sheetOrder = cloudillo.yDoc.getArray<SheetId>('sheetOrder')
-
-					for (const op of ops) {
-						// Embed: zoom, scroll and selection are local; only in-range cell edits write
-						if (embedded) {
-							const r = embedRangeRef.current
-							if (!r || !isEmbedEditOp(op, r)) continue
-						}
-
-						// Handle sheet deletion
-						if (op.op === 'deleteSheet') {
-							// FIX: Proper validation instead of string comparison
-							if (!isValidSheetIdValue(op.id)) {
-								console.error(
-									'[onOp] INVALID deleteSheet - Missing/invalid sheet ID:',
-									op
-								)
-								continue
-							}
-							deleteSheet(cloudillo.yDoc, op.id)
-							continue
-						}
-
-						// Skip operations without a valid sheet ID
-						// This happens when Fortune Sheet triggers ops in response to our remote change handling
-						// (e.g., deleteSheet triggers a 'replace' op with undefined id)
-						// FIX: Proper validation instead of string comparison
-						if (!isValidSheetIdValue(op.id)) continue
-
-						try {
-							// For addSheet operations, also add to sheetOrder array
-							if (op.op === 'addSheet') {
-								const sheetId = op.id as SheetId
-								// Only add if not already in order array
-								if (!sheetOrder.toArray().includes(sheetId)) {
-									sheetOrder.push([sheetId])
-								}
-							}
-
-							const sheet = getOrCreateSheet(cloudillo.yDoc, op.id as SheetId)
-							transformOp(sheet, op)
-						} catch (error) {
-							showUserError(throttledToast, t("Couldn't save your last change"), {
-								op,
-								error
-							})
-						}
-					}
-				})
-			} catch (error) {
-				setSyncBroken(true)
-				showUserError(
-					toast.error,
-					t("Couldn't save your changes. Reload to keep editing."),
-					error
-				)
-			}
-		},
-		[initialized, localEchoGuard, toast, throttledToast, t]
+		>
+			{i18n.t('This spreadsheet uses an older format and is read-only until you upgrade it.')}
+			{lossList.length > 0 && (
+				<>
+					<div>{i18n.t('Some content cannot be converted:')}</div>
+					<ul>
+						{lossList.map((w) => (
+							<li key={w}>{w}</li>
+						))}
+					</ul>
+				</>
+			)}
+			{upgrading ? (
+				<div>{i18n.t('Upgrading…')}</div>
+			) : (
+				!online && <div>{i18n.t('Connect to the server to upgrade.')}</div>
+			)}
+		</Alert>
 	)
-
-	const combinedRef = React.useCallback((instance: WorkbookInstance | null) => {
-		workbookRef.current = instance
-		setWorkbookReady(!!instance)
-	}, [])
-
-	const canEdit = embedded ? embedEditable : !isReadOnly
-	const workbookProps = embedded
-		? embedEditable
-			? EMBED_WORKBOOK_PROPS
-			: EMBED_READONLY_WORKBOOK_PROPS
-		: isReadOnly
-			? READONLY_WORKBOOK_PROPS
-			: {}
-	const workbook = fontsReady && workbookData && workbookData.length > 0 && (
-		<Workbook
-			key={fortuneKey}
-			ref={combinedRef}
-			data={workbookData}
-			onOp={canEdit ? onOp : undefined}
-			generateSheetId={generateSheetId}
-			allowEdit={canEdit}
-			hooks={workbookHooks}
-			{...workbookProps}
-		/>
-	)
-
-	if (renderMode) return null
-	if (cloudillo.error) return <CloseCodeError code={cloudillo.error.code} />
-
-	if (embedded) {
-		return (
-			<div
-				className={`h-100 calcillo-sheet calcillo-embed${layout?.interactive ? '' : ' calcillo-embed-static'}`}
-			>
-				<style>{EMBED_CSS}</style>
-				{workbook}
+	// zero sheets (concurrent deletes of the last two): undo or "+" brings a sheet back
+	if (!sheetId) {
+		const msg = (
+			<div className="c-vbox flex-fill justify-content-center align-items-center">
+				{i18n.t('This spreadsheet has no sheets')}
 			</div>
+		)
+		if (viewMode) return <div className="c-vbox h-100">{msg}</div>
+		return (
+			<PresenceProvider source={provider?.awareness}>
+				<div className="c-vbox h-100">
+					<AppDocBar provider={provider} />
+					{upgradeNotice}
+					<Toolbar session={session} sheetId={NO_SHEET} readOnly={readOnly} />
+					{msg}
+					<SheetTabs
+						session={session}
+						sheets={[]}
+						sheetId={NO_SHEET}
+						readOnly={readOnly}
+						onSelect={setActive}
+					/>
+				</div>
+				<DialogContainer />
+				<Toasts />
+			</PresenceProvider>
+		)
+	}
+	if (viewMode) {
+		return (
+			<>
+				<EmbedApp
+					session={session}
+					darkMode={cloudillo.darkMode}
+					editable={embedEditable({ access, viewMode, legacy })}
+				/>
+				<Toasts />
+			</>
 		)
 	}
 
 	return (
-		// FortuneSheet measures its own container, so the DocBar has to be a
-		// SIBLING of a properly sized flex child — never an overlay on top of
-		// the workbook, which would leave it measuring the wrong height.
-		<div className="c-vbox h-100">
-			<AppDocBar awareness={cloudillo.provider?.awareness} provider={cloudillo.provider}>
-				<DocBarMenu>
-					<MenuItem
-						icon={<IcExport />}
-						label={t('Export to JSON')}
-						onClick={() => downloadExport(cloudillo.yDoc)}
+		<PresenceProvider source={provider?.awareness}>
+			<div className="c-vbox h-100">
+				<AppDocBar provider={provider}>
+					<DocMenu
+						session={session}
+						readOnly={readOnly}
+						isSynced={isSynced}
+						onImporting={setImporting}
 					/>
-					<MenuItem
-						icon={<IcExport />}
-						label={t('Export to XLSX')}
-						onClick={() => downloadXlsxExport(cloudillo.yDoc)}
-					/>
-					<MenuItem
-						icon={<IcExport />}
-						label={t('Export to PDF')}
-						onClick={openPdfExport}
-					/>
-					<MenuDivider />
-					{!isReadOnly && (
-						<MenuItem
-							icon={<IcTag />}
-							label={t('Name selection…')}
-							onClick={nameSelection}
-						/>
-					)}
-					<MenuItem
-						icon={<IcCopyLink />}
-						label={t('Copy embed link to selection')}
-						onClick={copySelectionLink}
-					/>
-					<MenuItem
-						icon={<IcList />}
-						label={t('Named ranges')}
-						checked={showNames}
-						onClick={() => setShowNames((v) => !v)}
-					/>
-					<MenuDivider />
-					<MenuHeader>v{__APP_VERSION__}</MenuHeader>
-				</DocBarMenu>
-			</AppDocBar>
-			{syncBroken && (
-				<Alert color="error" actions={<Button onClick={reload}>{t('Reload')}</Button>}>
-					{t("Your changes aren't being saved. Reload to keep editing.")}
-				</Alert>
-			)}
-			<div className="c-hbox flex-fill" style={{ minHeight: 0 }}>
-				<div className="flex-fill calcillo-sheet" style={{ minWidth: 0 }}>
-					{origCellData ? (
-						workbook
-					) : loadTimedOut ? (
-						<LoadError
-							error={new Error('Spreadsheet load timed out')}
-							title={t("Couldn't open this spreadsheet")}
-							onRetry={reload}
-						/>
-					) : (
-						<LoadingSpinner label={t('Loading spreadsheet…')} />
-					)}
-				</div>
-				{showNames && (
-					<NamedRangesPanel
-						yDoc={cloudillo.yDoc}
-						readOnly={isReadOnly}
-						getSelectionAnchor={getSelectionAnchor}
-						onSelect={selectNamedRange}
-						onCopyLink={copyEmbedLink}
-						onClose={() => setShowNames(false)}
-					/>
-				)}
-			</div>
-			{pdfExport && (
-				<PdfExportDialog
-					yDoc={cloudillo.yDoc}
-					{...pdfExport}
-					onClose={() => setPdfExport(null)}
+				</AppDocBar>
+				{upgradeNotice}
+				<Workbook
+					session={session}
+					sheets={sheets}
+					sheetId={sheetId}
+					darkMode={cloudillo.darkMode}
+					readOnly={readOnly}
+					pickView={pickView}
+					awareness={provider?.awareness as AwarenessLike | undefined}
+					onSheetChange={setActive}
 				/>
-			)}
+			</div>
 			<DialogContainer />
 			<Toasts />
-		</div>
+		</PresenceProvider>
 	)
 }
 

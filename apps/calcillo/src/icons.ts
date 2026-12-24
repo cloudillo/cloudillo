@@ -3,4 +3,9 @@
 
 // Generated icon concepts — do not edit.
 
-export { PiSelectionPlus as IcRedefine } from 'react-icons/pi'
+export {
+	PiArrowsInLineHorizontal as IcMerge,
+	PiArrowsOutLineHorizontal as IcUnmerge,
+	PiArrowUDownLeft as IcWrapText,
+	PiPaintBucket as IcFillColor
+} from 'react-icons/pi'

@@ -47,7 +47,7 @@ Learn more at [cloudillo.org](https://cloudillo.org).
 | **Shell** | Web dashboard, app launcher, identity management, file manager, social feed, gallery, and messaging |
 | **Quillo** | Rich text document editor (Quill + Yjs CRDT) with real-time collaborative editing |
 | **Prezillo** | Presentation editor with SVG canvas, shape/text tools, and real-time collaboration |
-| **Calcillo** | Spreadsheet with formulas, cell formatting, and multi-sheet workbooks (Fortune Sheet) |
+| **Calcillo** | Spreadsheet with formulas, cell formatting, and multi-sheet workbooks (canvas grid + Yjs) |
 | **Taskillo** | Task list and project management with real-time updates (RTDB) |
 | **Formillo** | Survey and form builder with multiple question types and response aggregation |
 | **Notillo** | Wiki and notes with hierarchical pages, tags, and block-level editing (BlockNote + RTDB) |

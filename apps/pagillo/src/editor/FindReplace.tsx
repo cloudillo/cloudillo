@@ -15,10 +15,11 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import * as Y from 'yjs'
 
-import { framesOf, sectionOf } from '../crdt/entities'
+import { framesOf, sectionIds, sectionOf } from '../crdt/entities'
 import type { StoredTextFrameData, YPagilloDocument } from '../crdt/stored-types'
 import type { LayoutState } from '../layout/useLayout'
 import { flattenPages, scrollToPage } from '../view/PageList'
+import type { WriteFn } from '../view/section-utils'
 import * as C from './caret'
 import { deleteRange, insertText } from './text-edit'
 import type { Editor } from './useEditor'
@@ -30,10 +31,10 @@ export interface Hit {
 	to: number
 }
 
-/** Searchable stories in reading order (orphans of undone section breaks are skipped). */
+/** Searchable stories in reading order (ids without a section are skipped). */
 function searchStories(doc: YPagilloDocument): string[] {
 	const out = new Set<string>()
-	for (const id of doc.secs.toArray()) {
+	for (const id of sectionIds(doc)) {
 		const s = sectionOf(doc, id)?.story
 		if (s) out.add(s)
 	}
@@ -75,13 +76,15 @@ export function useFindReplace({
 	doc,
 	editor,
 	layout,
-	canEdit
+	canEdit,
+	write
 }: {
 	yDoc: Y.Doc
 	doc: YPagilloDocument
 	editor: Editor
 	layout: LayoutState
 	canEdit: boolean
+	write: WriteFn
 }): FindReplace {
 	const { t } = useTranslation()
 	const [shown, setShown] = React.useState(false)
@@ -207,23 +210,26 @@ export function useFindReplace({
 	/** Every hit in one transaction (one undo step); last to first so offsets stay valid. */
 	const replaceAll = () => {
 		if (!hits.length || !editor.canEdit(hits[0].story)) return
-		// Our own origin skips the editor's remap observer (and keeps the undo step), so carry
-		// the selection across the edit as relative positions.
+		// The editor's observer maps the selection too, but clamps it hit by hit: carry it across
+		// the edit as relative positions and select those afterwards.
 		const s = editor.sel
 		const st = s && doc.tx.get(s.story)
 		const rel = st && [
 			Y.createRelativePositionFromTypeIndex(st, s.anchor),
 			Y.createRelativePositionFromTypeIndex(st, s.head)
 		]
-		yDoc.transact(() => {
-			for (const h of [...hits].reverse()) {
-				const tx = doc.tx.get(h.story)
-				if (!tx) continue
-				deleteRange(tx, h.from, h.to)
-				insertText(tx, h.from, repl)
-			}
-		}, yDoc.clientID)
-		if (!s || !st || !rel) return
+		const done = write(() => {
+			yDoc.transact(() => {
+				for (const h of [...hits].reverse()) {
+					const tx = doc.tx.get(h.story)
+					if (!tx) continue
+					deleteRange(tx, h.from, h.to)
+					insertText(tx, h.from, repl)
+				}
+			}, yDoc.clientID)
+			return true
+		})
+		if (!done || !s || !st || !rel) return
 		const abs = (r: Y.RelativePosition, o: number) =>
 			Y.createAbsolutePositionFromRelativePosition(r, yDoc)?.index ?? Math.min(o, st.length)
 		editor.select({ story: s.story, anchor: abs(rel[0], s.anchor), head: abs(rel[1], s.head) })

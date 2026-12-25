@@ -24,16 +24,23 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import type * as Y from 'yjs'
 
-import { mastersOf, SECTION_NAME_MAX, sectionByStory, sectionOf } from '../crdt/entities'
+import {
+	mastersOf,
+	SECTION_NAME_MAX,
+	sectionByStory,
+	sectionIds,
+	sectionOf
+} from '../crdt/entities'
 import { addSection, duplicateSection, moveSection, updateSection } from '../crdt/section-ops'
 import type { YPagilloDocument } from '../crdt/stored-types'
 import { type LayoutState, pageKey } from '../layout/useLayout'
 import { useDocVersion } from '../panels/useY'
-import { sectionDisplayName, useDocSnapshot, useRemoveSection } from './section-utils'
+import { sectionDisplayName, useDocSnapshot, useRemoveSection, type WriteFn } from './section-utils'
 
 export interface SectionsListProps {
 	yDoc: Y.Doc
 	doc: YPagilloDocument
+	write: WriteFn
 	layout: LayoutState
 	/** Global index of the page in view. */
 	current: number
@@ -52,6 +59,7 @@ export interface SectionsListProps {
 export function SectionsList({
 	yDoc,
 	doc,
+	write,
 	layout,
 	current,
 	caretStory,
@@ -61,12 +69,11 @@ export function SectionsList({
 	onImportMarkdown
 }: SectionsListProps) {
 	const { t } = useTranslation()
-	const removeSection = useRemoveSection(yDoc, doc)
+	const removeSection = useRemoveSection(yDoc, doc, write)
 	useDocVersion(doc)
 	// Value unused: re-renders when a heading-derived name changes (story text is not in `useDocVersion`).
 	useDocSnapshot(doc, () =>
-		doc.secs
-			.toArray()
+		sectionIds(doc)
 			.map((id) => sectionDisplayName(doc, id, t))
 			.join('\n')
 	)
@@ -78,7 +85,7 @@ export function SectionsList({
 		position?: { x: number; y: number }
 	}>()
 
-	const ids = doc.secs.toArray()
+	const ids = sectionIds(doc)
 	const masters = new Map(mastersOf(doc))
 	// Global page range of each laid-out section.
 	const range = new Map<string, [number, number]>()
@@ -101,20 +108,16 @@ export function SectionsList({
 	const insert = (index: number, like: string | undefined) => {
 		const s = like ? sectionOf(doc, like) : undefined
 		if (!s) return
-		const id = addSection(
-			yDoc,
-			doc,
-			{ first: s.first, rest: s.rest, start: s.start },
-			undefined,
-			index
-		)
+		const setup = { first: s.first, rest: s.rest, start: s.start }
+		const id = write(() => addSection(yDoc, doc, setup, undefined, index))
+		if (!id) return
 		const story = sectionOf(doc, id)?.story
 		if (story) onGo(id, story)
 		setEditing(id)
 	}
 	const move = (id: string, to: number) => {
 		if (to < 0 || to >= ids.length) return
-		moveSection(yDoc, doc, id, to)
+		write(() => moveSection(yDoc, doc, id, to))
 		focusRow(id)
 	}
 
@@ -144,7 +147,8 @@ export function SectionsList({
 						label={t('Name')}
 						onDone={(value, byKey) => {
 							setEditing(undefined)
-							if (value !== undefined) updateSection(yDoc, doc, id, { name: value })
+							if (value !== undefined)
+								write(() => updateSection(yDoc, doc, id, { name: value }))
 							// On blur focus already went where the user put it.
 							if (byKey) focusRow(id)
 						}}
@@ -226,7 +230,7 @@ export function SectionsList({
 					getLabel={name}
 					onReorder={(from, to) => {
 						const id = ids[from]
-						if (id) moveSection(yDoc, doc, id, to)
+						if (id) write(() => moveSection(yDoc, doc, id, to))
 					}}
 					renderItem={(id, st) => row(id, st.index, st.handle)}
 				/>
@@ -276,7 +280,9 @@ export function SectionsList({
 					<MenuItem
 						label={t('Duplicate')}
 						onClick={() => {
-							const copy = duplicateSection(yDoc, doc, menu.id, ` ${t('(copy)')}`)
+							const copy = write(() =>
+								duplicateSection(yDoc, doc, menu.id, ` ${t('(copy)')}`)
+							)
 							if (copy) focusRow(copy)
 						}}
 					/>

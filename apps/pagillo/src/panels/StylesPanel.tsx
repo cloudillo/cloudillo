@@ -94,7 +94,7 @@ function dependsOn(doc: YPagilloDocument, cand: StyleId, id: StyleId): boolean {
 	return false
 }
 
-export const StylesPanel = React.memo(function StylesPanel({ yDoc, doc }: PanelProps) {
+export const StylesPanel = React.memo(function StylesPanel({ yDoc, doc, write }: PanelProps) {
 	const { t } = useTranslation()
 	useDocVersion(doc)
 	const [sel, setSel] = React.useState<StyleId>()
@@ -129,14 +129,16 @@ export const StylesPanel = React.memo(function StylesPanel({ yDoc, doc }: PanelP
 							icon={<IcAdd />}
 							onClick={() =>
 								setSel(
-									addStyle(yDoc, doc, {
-										k,
-										name:
-											k === 'p'
-												? t('New paragraph style')
-												: t('New character style'),
-										props: {}
-									})
+									write(() =>
+										addStyle(yDoc, doc, {
+											k,
+											name:
+												k === 'p'
+													? t('New paragraph style')
+													: t('New character style'),
+											props: {}
+										})
+									)
 								)
 							}
 						>
@@ -148,7 +150,7 @@ export const StylesPanel = React.memo(function StylesPanel({ yDoc, doc }: PanelP
 			{sel && style && (
 				<StyleEditor
 					key={sel}
-					{...{ yDoc, doc }}
+					{...{ yDoc, doc, write }}
 					id={sel}
 					style={style}
 					onDeleted={() => setSel(undefined)}
@@ -164,13 +166,15 @@ interface StyleEditorProps extends PanelProps {
 	onDeleted(): void
 }
 
-function StyleEditor({ yDoc, doc, id, style, onDeleted }: StyleEditorProps) {
+function StyleEditor({ yDoc, doc, write, id, style, onDeleted }: StyleEditorProps) {
 	const { t } = useTranslation()
 	const dialog = useDialog()
 	const own = style.props as Record<string, unknown>
 	const eff = { ...inheritedProps(doc, style.basedOn), ...own }
 	const set = (k: string, v: unknown) =>
-		updateStyle(yDoc, doc, id, { props: { [k]: v } } as Partial<Omit<StoredStyle, 'k'>>)
+		write(() =>
+			updateStyle(yDoc, doc, id, { props: { [k]: v } } as Partial<Omit<StoredStyle, 'k'>>)
+		)
 	const parents = stylesOf(doc).filter(([pid, s]) => s.k === style.k && !dependsOn(doc, pid, id))
 
 	const row = ([k, label, kind, min]: FieldDef) => (
@@ -190,8 +194,10 @@ function StyleEditor({ yDoc, doc, id, style, onDeleted }: StyleEditorProps) {
 			t('Text using this style loses its formatting.')
 		)
 		if (!ok) return
-		deleteStyle(yDoc, doc, id)
-		onDeleted()
+		write(() => {
+			deleteStyle(yDoc, doc, id)
+			onDeleted()
+		})
 	}
 
 	return (
@@ -203,7 +209,8 @@ function StyleEditor({ yDoc, doc, id, style, onDeleted }: StyleEditorProps) {
 						defaultValue={style.name}
 						onBlur={(e) => {
 							const name = e.target.value.trim()
-							if (name && name !== style.name) updateStyle(yDoc, doc, id, { name })
+							if (name && name !== style.name)
+								write(() => updateStyle(yDoc, doc, id, { name }))
 						}}
 					/>
 				</PropertyField>
@@ -211,7 +218,9 @@ function StyleEditor({ yDoc, doc, id, style, onDeleted }: StyleEditorProps) {
 					<NativeSelect
 						value={style.basedOn ?? ''}
 						onChange={(e) =>
-							updateStyle(yDoc, doc, id, { basedOn: e.target.value || undefined })
+							write(() =>
+								updateStyle(yDoc, doc, id, { basedOn: e.target.value || undefined })
+							)
 						}
 					>
 						<option value="">{t('None')}</option>

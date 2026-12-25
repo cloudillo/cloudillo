@@ -31,7 +31,7 @@ import { marginRegion, ptToFx, type Region } from '@cloudillo/typeset'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { frameOf, masterOf, mastersOf, sectionOf } from '../crdt/entities'
+import { frameOf, masterOf, mastersOf, sectionIds, sectionOf } from '../crdt/entities'
 import { deleteFrame } from '../crdt/frame-ops'
 import {
 	type AreaKey,
@@ -83,7 +83,15 @@ export interface LayoutsPanelProps extends PanelProps {
 	onSwitch(id: string): void
 }
 
-export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: LayoutsPanelProps) {
+export function LayoutsPanel({
+	yDoc,
+	doc,
+	write,
+	masterId,
+	usage,
+	page,
+	onSwitch
+}: LayoutsPanelProps) {
 	const { t } = useTranslation()
 	useDocVersion(doc)
 	const [renaming, setRenaming] = React.useState<string>()
@@ -92,7 +100,7 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 	if (!m) return null
 
 	const facing = !!doc.m.get('facing')
-	const secs = doc.secs.toArray()
+	const secs = sectionIds(doc)
 	/** 1-based number of the first section using layout `id`, 0 if none. */
 	const usedBy = (id: string) =>
 		secs.findIndex((s) => {
@@ -100,16 +108,17 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 			return x?.first === id || x?.rest === id
 		}) + 1
 	/** Geometry write: materialize the implicit area first, one transaction. */
-	const write = (p: Partial<StoredMaster>) =>
-		layoutTx(yDoc, doc, masterId, () => updateMaster(yDoc, doc, masterId, p))
+	const setGeometry = (p: Partial<StoredMaster>) =>
+		write(() => layoutTx(yDoc, doc, masterId, () => updateMaster(yDoc, doc, masterId, p)))
 	const rename = (id: string, name: string) => {
 		setRenaming(undefined)
 		const n = name.trim()
-		if (n && n !== masterOf(doc, id)?.name) updateMaster(yDoc, doc, id, { name: n })
+		if (n && n !== masterOf(doc, id)?.name)
+			write(() => updateMaster(yDoc, doc, id, { name: n }))
 	}
 	const remove = (id: string) => {
 		const next = [...doc.ms.keys()].find((k) => k !== id)
-		if (next && deleteMaster(yDoc, doc, id) && id === masterId) onSwitch(next)
+		if (next && write(() => deleteMaster(yDoc, doc, id)) && id === masterId) onSwitch(next)
 	}
 	const mg = m.margins
 	const mi = masterItemIndex(doc).get(masterId)
@@ -218,28 +227,28 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 					<LengthInput
 						value={mg.t}
 						min={0}
-						onChange={(x) => write({ margins: { ...mg, t: x } })}
+						onChange={(x) => setGeometry({ margins: { ...mg, t: x } })}
 					/>
 				</PropertyField>
 				<PropertyField label={t('Bottom')}>
 					<LengthInput
 						value={mg.b}
 						min={0}
-						onChange={(x) => write({ margins: { ...mg, b: x } })}
+						onChange={(x) => setGeometry({ margins: { ...mg, b: x } })}
 					/>
 				</PropertyField>
 				<PropertyField label={t('Inside')}>
 					<LengthInput
 						value={mg.in}
 						min={0}
-						onChange={(x) => write({ margins: { ...mg, in: x } })}
+						onChange={(x) => setGeometry({ margins: { ...mg, in: x } })}
 					/>
 				</PropertyField>
 				<PropertyField label={t('Outside')}>
 					<LengthInput
 						value={mg.out}
 						min={0}
-						onChange={(x) => write({ margins: { ...mg, out: x } })}
+						onChange={(x) => setGeometry({ margins: { ...mg, out: x } })}
 					/>
 				</PropertyField>
 			</PropertySection>
@@ -251,14 +260,18 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 						max={12}
 						onChange={(n) => {
 							const cols = Math.round(n)
-							write(
+							setGeometry(
 								cols > 1 && !m.gutter ? { cols, gutter: DEFAULT_GUTTER } : { cols }
 							)
 						}}
 					/>
 				</PropertyField>
 				<PropertyField label={t('Gutter')}>
-					<LengthInput value={m.gutter} min={0} onChange={(x) => write({ gutter: x })} />
+					<LengthInput
+						value={m.gutter}
+						min={0}
+						onChange={(x) => setGeometry({ gutter: x })}
+					/>
 				</PropertyField>
 			</PropertySection>
 			<PropertySection title={t('Rows')}>
@@ -267,14 +280,14 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 						value={m.rows ?? 1}
 						min={1}
 						max={12}
-						onChange={(n) => write({ rows: Math.round(n) })}
+						onChange={(n) => setGeometry({ rows: Math.round(n) })}
 					/>
 				</PropertyField>
 				<PropertyField label={t('Row gutter')}>
 					<LengthInput
 						value={m.rowGutter ?? m.gutter}
 						min={0}
-						onChange={(x) => write({ rowGutter: x })}
+						onChange={(x) => setGeometry({ rowGutter: x })}
 					/>
 				</PropertyField>
 			</PropertySection>
@@ -283,7 +296,9 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 					<NativeSelect
 						aria-label={t('Left and right pages')}
 						value={resolveSide(m, facing)}
-						onChange={(e) => setMasterSide(yDoc, doc, masterId, e.target.value as Side)}
+						onChange={(e) =>
+							write(() => setMasterSide(yDoc, doc, masterId, e.target.value as Side))
+						}
 					>
 						<option value="mirror">{t('Mirrored')}</option>
 						<option value="same">{t('Same')}</option>
@@ -291,7 +306,14 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 					</NativeSelect>
 				</PropertySection>
 			)}
-			<TextAreas yDoc={yDoc} doc={doc} masterId={masterId} m={m} facing={facing} />
+			<TextAreas
+				yDoc={yDoc}
+				doc={doc}
+				write={write}
+				masterId={masterId}
+				m={m}
+				facing={facing}
+			/>
 			<PropertySection title={t('Items on every page')}>
 				{items.length === 0 && <p className="small text-muted">{t('None')}</p>}
 				{items.map((fid) => {
@@ -306,7 +328,7 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 								size="sm"
 								icon={<IcRemove />}
 								aria-label={t('Remove item')}
-								onClick={() => deleteFrame(yDoc, doc, fid)}
+								onClick={() => write(() => deleteFrame(yDoc, doc, fid))}
 							/>
 						</div>
 					)
@@ -316,6 +338,7 @@ export function LayoutsPanel({ yDoc, doc, masterId, usage, page, onSwitch }: Lay
 				<LayoutDialog
 					yDoc={yDoc}
 					doc={doc}
+					write={write}
 					req={req}
 					page={page}
 					onClose={() => setReq(undefined)}
@@ -347,7 +370,7 @@ interface TextAreasProps extends PanelProps {
  * Text areas section: name, columns and geometry per area, flow order (automatic, or manual with
  * drag handle + Move up/down), the left-page order nudge. Rows are numbered in text-flow order.
  */
-function TextAreas({ yDoc, doc, masterId, m, facing }: TextAreasProps) {
+function TextAreas({ yDoc, doc, write, masterId, m, facing }: TextAreasProps) {
 	const { t } = useTranslation()
 	const [open, setOpen] = React.useState<string>()
 	const [drag, setDrag] = React.useState<{ key: AreaKey; i: number }>()
@@ -386,10 +409,12 @@ function TextAreas({ yDoc, doc, masterId, m, facing }: TextAreasProps) {
 
 	/** One undoable write: materialize the implicit area (`made` = its id), then patch. */
 	const edit = (fn: (cur: StoredMaster, made: string | undefined) => Partial<StoredMaster>) =>
-		layoutTx(yDoc, doc, masterId, (made) => {
-			const cur = masterOf(doc, masterId)
-			if (cur) updateMaster(yDoc, doc, masterId, fn(cur, made))
-		})
+		write(() =>
+			layoutTx(yDoc, doc, masterId, (made) => {
+				const cur = masterOf(doc, masterId)
+				if (cur) updateMaster(yDoc, doc, masterId, fn(cur, made))
+			})
+		)
 	const real = (id: string, made: string | undefined) => (id === IMPLICIT_REGION ? made : id)
 	const patch = (key: AreaKey, id: string, p: Partial<Region>) =>
 		edit((cur, made) => {
@@ -718,10 +743,10 @@ interface LayoutDialogProps extends PanelProps {
 }
 
 /** New / Duplicate ("Start from", "Use it for") and Use for section ("Use it for" only). */
-function LayoutDialog({ yDoc, doc, req, page, onClose, onDone }: LayoutDialogProps) {
+function LayoutDialog({ yDoc, doc, write, req, page, onClose, onDone }: LayoutDialogProps) {
 	const { t } = useTranslation()
 	const assign = req.mode === 'assign'
-	const secs = doc.secs.toArray()
+	const secs = sectionIds(doc)
 	const [from, setFrom] = React.useState(req.mode === 'new' ? '1' : 'copy')
 	const [target, setTarget] = React.useState(() => {
 		if (page) return `${page.which}:${page.sec}`
@@ -737,29 +762,31 @@ function LayoutDialog({ yDoc, doc, req, page, onClose, onDone }: LayoutDialogPro
 
 	const submit = (e: React.FormEvent) => {
 		e.preventDefault()
-		let id: string | undefined = req.id
-		yDoc.transact(() => {
-			const nm = name.trim() || defName
-			if (from === 'copy' && !assign) id = duplicateMaster(yDoc, doc, req.id, nm)
-			else if (!assign) {
-				const cols = Number(from)
-				id = addMaster(yDoc, doc, {
-					name: nm,
-					w: src.w,
-					h: src.h,
-					margins: src.margins,
-					cols,
-					gutter: cols > 1 && !src.gutter ? DEFAULT_GUTTER : src.gutter,
-					regions: []
-				})
-			}
-			const i = target.indexOf(':')
-			if (id && i > 0) {
-				const which = target.slice(0, i) === 'first' ? 'first' : 'rest'
-				assignMaster(yDoc, doc, id, target.slice(i + 1), which)
-			}
-		}, yDoc.clientID)
-		if (id) onDone(id)
+		write(() => {
+			let id: string | undefined = req.id
+			yDoc.transact(() => {
+				const nm = name.trim() || defName
+				if (from === 'copy' && !assign) id = duplicateMaster(yDoc, doc, req.id, nm)
+				else if (!assign) {
+					const cols = Number(from)
+					id = addMaster(yDoc, doc, {
+						name: nm,
+						w: src.w,
+						h: src.h,
+						margins: src.margins,
+						cols,
+						gutter: cols > 1 && !src.gutter ? DEFAULT_GUTTER : src.gutter,
+						regions: []
+					})
+				}
+				const i = target.indexOf(':')
+				if (id && i > 0) {
+					const which = target.slice(0, i) === 'first' ? 'first' : 'rest'
+					assignMaster(yDoc, doc, id, target.slice(i + 1), which)
+				}
+			}, yDoc.clientID)
+			if (id) onDone(id)
+		})
 	}
 
 	return (

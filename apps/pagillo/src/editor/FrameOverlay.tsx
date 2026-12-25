@@ -72,6 +72,7 @@ import type { LayoutState } from '../layout/useLayout'
 import { flattenPages, type PageHit, scrollToPage } from '../view/PageList'
 import { type ImageSource, useImageAspect } from '../view/PageSvg'
 import { PageRulers, type RulerIndents } from '../view/Ruler'
+import type { WriteFn } from '../view/section-utils'
 import { type CaretBox, caretBox, lineAt, selFrom, selTo, storyText } from './caret'
 import * as Cmd from './commands'
 import {
@@ -282,6 +283,8 @@ export interface UseFramesOptions {
 	layout: LayoutState
 	/** Frame editing allowed (`canLayout`). */
 	canEdit: boolean
+	/** Guard for document writes: refuses once access is gone. */
+	write: WriteFn
 	/** Edit layout mode: the master id being edited. */
 	layoutEdit?: string
 	/** This document's file id (media picker visibility check). */
@@ -429,6 +432,7 @@ export function useFrames({
 	editor,
 	layout,
 	canEdit,
+	write,
 	layoutEdit,
 	fileId,
 	current,
@@ -599,7 +603,7 @@ export function useFrames({
 	/** Patch the embed record behind DL embed `id` (frame data, or the inline `{ emb }`). */
 	const patchEmbed = (id: string, patch: Partial<EmbedRecord>): void => {
 		if (frameOf(doc, id)?.t === 'emb') {
-			updateFrame(yDoc, doc, id, { data: patch })
+			write(() => updateFrame(yDoc, doc, id, { data: patch }))
 			return
 		}
 		const at = findInlineImage(doc, id, 'emb')
@@ -616,7 +620,7 @@ export function useFrames({
 				return undefined
 			})
 		} else if (ed.canEdit(at.story)) {
-			yDoc.transact(() => setInlineEmbed(yt, at.offset, next), yDoc.clientID)
+			write(() => yDoc.transact(() => setInlineEmbed(yt, at.offset, next), yDoc.clientID))
 		}
 	}
 
@@ -665,7 +669,7 @@ export function useFrames({
 		const c = { x: r4(crop.c.x), y: r4(crop.c.y), w, h: w }
 		const old = d?.crop ?? FULL_CROP
 		if (d && (c.x !== old.x || c.y !== old.y || c.w !== old.w || c.h !== old.h))
-			updateFrame(yDoc, doc, crop.id, { data: { crop: c } })
+			write(() => updateFrame(yDoc, doc, crop.id, { data: { crop: c } }))
 	}
 
 	/**
@@ -707,13 +711,17 @@ export function useFrames({
 		if (crop) endCrop()
 		const anchor = { sec: p.sec, page: p.index }
 		let fixed = false
-		yDoc.transact(() => {
-			for (const [id, b] of boxes) {
-				if (isPageFrame(id)) updateFrame(yDoc, doc, id, { anchor, ...round(b) })
-				// "On the anchor's page" converts; its marker goes in the same undo step.
-				else fixed = anchorFrame(yDoc, doc, id, anchor, round(b)) || fixed
-			}
-		}, yDoc.clientID)
+		const done = write(() => {
+			yDoc.transact(() => {
+				for (const [id, b] of boxes) {
+					if (isPageFrame(id)) updateFrame(yDoc, doc, id, { anchor, ...round(b) })
+					// "On the anchor's page" converts; its marker goes in the same undo step.
+					else fixed = anchorFrame(yDoc, doc, id, anchor, round(b)) || fixed
+				}
+			}, yDoc.clientID)
+			return true
+		})
+		if (!done) return
 		select({ ids: [...boxes.keys()], page: to })
 		if (fixed)
 			toast.info(
@@ -753,7 +761,7 @@ export function useFrames({
 
 	/** Link `target` to the thread of `from`; leaves link mode and selects it. */
 	const linkTo = (from: string, target: string, page: number) => {
-		if (!linkFrame(yDoc, doc, from, target)) return
+		if (!write(() => linkFrame(yDoc, doc, from, target))) return
 		endLink()
 		select({ ids: [target], page })
 	}
@@ -763,20 +771,22 @@ export function useFrames({
 		const pg = info(page)
 		if (!pg) return
 		let id: string | undefined
-		yDoc.transact(() => {
-			id = addFrame(yDoc, doc, {
-				t: 'txt',
-				anchor: { sec: pg.sec, page: pg.index },
-				...round(b),
-				z: 1,
-				wrap: { mode: 'box', off: 6 * FX },
-				data: {}
-			})
-			if (!linkFrame(yDoc, doc, from, id)) {
-				deleteFrame(yDoc, doc, id)
-				id = undefined
-			}
-		}, yDoc.clientID)
+		write(() => {
+			yDoc.transact(() => {
+				id = addFrame(yDoc, doc, {
+					t: 'txt',
+					anchor: { sec: pg.sec, page: pg.index },
+					...round(b),
+					z: 1,
+					wrap: { mode: 'box', off: 6 * FX },
+					data: {}
+				})
+				if (!linkFrame(yDoc, doc, from, id)) {
+					deleteFrame(yDoc, doc, id)
+					id = undefined
+				}
+			}, yDoc.clientID)
+		})
 		endLink()
 		if (id) select({ ids: [id], page })
 	}
@@ -812,29 +822,32 @@ export function useFrames({
 		})
 
 	/** One transaction for a write from Edit layout: the implicit area materializes first. */
-	const layoutTx = <T,>(f: () => T): T => masterLayoutTx(yDoc, doc, layoutEdit, f)
+	const layoutTx = <T,>(f: () => T): T | undefined =>
+		write(() => masterLayoutTx(yDoc, doc, layoutEdit, f))
 
 	/**
 	 * Write a master's text areas on the page's side (variant when it has its own). Runs
 	 * `ensureRegions` first in the same transaction, so `fn` sees the implicit area as a region.
 	 */
 	const setRegions = (pg: PageInfo, fn: (rs: Region[]) => Region[]) =>
-		masterLayoutTx(yDoc, doc, pg.master, () => {
-			const pm = pageMaster(doc, pg)
-			if (!pm) return
-			const rs = fn(pm.regions)
-			// Mirrored left page: back to base (right-hand) coordinates.
-			updateMaster(
-				yDoc,
-				doc,
-				pg.master,
-				withAreas(
-					pm.m,
-					pm.side ?? 'base',
-					pm.mirrored ? rs.map((r) => flipRegion(r, pg.w)) : rs
+		write(() =>
+			masterLayoutTx(yDoc, doc, pg.master, () => {
+				const pm = pageMaster(doc, pg)
+				if (!pm) return
+				const rs = fn(pm.regions)
+				// Mirrored left page: back to base (right-hand) coordinates.
+				updateMaster(
+					yDoc,
+					doc,
+					pg.master,
+					withAreas(
+						pm.m,
+						pm.side ?? 'base',
+						pm.mirrored ? rs.map((r) => flipRegion(r, pg.w)) : rs
+					)
 				)
-			)
-		})
+			})
+		)
 
 	/** One undoable write of new boxes for items of `page`; `reach` keeps page frames reachable. */
 	const commit = (page: number, boxes0: Map<string, Box>, reach = false) => {
@@ -845,44 +858,47 @@ export function useFrames({
 		const mirrored = !!layoutEdit && !!pageMaster(doc, pg)?.mirrored
 		const boxes = reach ? reachBoxes(boxes0, pg, isPageFrame) : boxes0
 		// The implicit area becomes real first; its sentinel box maps to the new id.
-		masterLayoutTx(yDoc, doc, layoutEdit ? pg.master : undefined, (nid) => {
-			const regs = new Map<string, Box>()
-			for (const [id, raw] of boxes) {
-				const b = round(raw)
-				const it = its.find((x) => x.id === id)
-				if (it?.kind === 'region') regs.set(id, b)
-				else if (it?.frame && 'txt' in it.frame.anchor) {
-					const a = it.frame.anchor
-					const resized = b.w !== Math.round(it.w) || b.h !== Math.round(it.h)
-					// On the anchor's page: right-hand-page coordinates.
-					if (a.rel === 'page') anchorFrame(yDoc, doc, id, a, pageCoords(pg, b))
-					else {
-						// Moves with text: nearer side of its column; y below the marker line, ≥ 0.
-						const col = columnAt(doc, pg, it.x + it.w / 2, it.y + it.h / 2)
-						const { side, x } = textSide(pg, b, col)
-						const y = Math.max(0, Math.round(it.frame.y + b.y - it.y))
-						anchorFrame(
-							yDoc,
-							doc,
-							id,
-							{ ...a, side },
-							{ ...b, x, y, ...(resized ? { wCol: undefined } : {}) }
-						)
+		write(() =>
+			masterLayoutTx(yDoc, doc, layoutEdit ? pg.master : undefined, (nid) => {
+				const regs = new Map<string, Box>()
+				for (const [id, raw] of boxes) {
+					const b = round(raw)
+					const it = its.find((x) => x.id === id)
+					if (it?.kind === 'region') regs.set(id, b)
+					else if (it?.frame && 'txt' in it.frame.anchor) {
+						const a = it.frame.anchor
+						const resized = b.w !== Math.round(it.w) || b.h !== Math.round(it.h)
+						// On the anchor's page: right-hand-page coordinates.
+						if (a.rel === 'page') anchorFrame(yDoc, doc, id, a, pageCoords(pg, b))
+						else {
+							// Moves with text: nearer side of its column; y below the marker line, ≥ 0.
+							const col = columnAt(doc, pg, it.x + it.w / 2, it.y + it.h / 2)
+							const { side, x } = textSide(pg, b, col)
+							const y = Math.max(0, Math.round(it.frame.y + b.y - it.y))
+							anchorFrame(
+								yDoc,
+								doc,
+								id,
+								{ ...a, side },
+								{ ...b, x, y, ...(resized ? { wCol: undefined } : {}) }
+							)
+						}
+					} else if (it) {
+						const s = it.master && mirrored ? mirrorFrame(b, pg.w) : b
+						updateFrame(yDoc, doc, id, { x: s.x, y: s.y, w: s.w, h: s.h, rot: s.rot })
 					}
-				} else if (it) {
-					const s = it.master && mirrored ? mirrorFrame(b, pg.w) : b
-					updateFrame(yDoc, doc, id, { x: s.x, y: s.y, w: s.w, h: s.h, rot: s.rot })
 				}
-			}
-			if (regs.size)
-				setRegions(pg, (rs) =>
-					rs.map((r) => {
-						const b =
-							regs.get(r.id) ?? (r.id === nid ? regs.get(IMPLICIT_REGION) : undefined)
-						return b ? { ...r, x: b.x, y: b.y, w: b.w, h: b.h } : r
-					})
-				)
-		})
+				if (regs.size)
+					setRegions(pg, (rs) =>
+						rs.map((r) => {
+							const b =
+								regs.get(r.id) ??
+								(r.id === nid ? regs.get(IMPLICIT_REGION) : undefined)
+							return b ? { ...r, x: b.x, y: b.y, w: b.w, h: b.h } : r
+						})
+					)
+			})
+		)
 	}
 
 	const remove = () => {
@@ -890,15 +906,17 @@ export function useFrames({
 		const pg = info(sel.page)
 		const its = items(sel.page)
 		// Deleting the implicit area materializes it and removes it again: a no-op.
-		masterLayoutTx(yDoc, doc, layoutEdit && pg ? pg.master : undefined, (nid) => {
-			const regs = new Set<string>()
-			for (const id of sel.ids) {
-				const it = its.find((x) => x.id === id)
-				if (it?.kind === 'region') regs.add(id === IMPLICIT_REGION ? (nid ?? id) : id)
-				else if (it) deleteFrame(yDoc, doc, id)
-			}
-			if (regs.size && pg) setRegions(pg, (rs) => rs.filter((r) => !regs.has(r.id)))
-		})
+		write(() =>
+			masterLayoutTx(yDoc, doc, layoutEdit && pg ? pg.master : undefined, (nid) => {
+				const regs = new Set<string>()
+				for (const id of sel.ids) {
+					const it = its.find((x) => x.id === id)
+					if (it?.kind === 'region') regs.add(id === IMPLICIT_REGION ? (nid ?? id) : id)
+					else if (it) deleteFrame(yDoc, doc, id)
+				}
+				if (regs.size && pg) setRegions(pg, (rs) => rs.filter((r) => !regs.has(r.id)))
+			})
+		)
 		setCrop(undefined)
 		endLink()
 		setSel(undefined)
@@ -933,8 +951,10 @@ export function useFrames({
 		const r = await pickImage()
 		if (!r) return
 		// A new image resets the crop (`patchFrame`); only `src` is rewritten.
-		updateFrame(yDoc, doc, id, { data: { fileId: r.fileId, px: r.px } })
-		setFocusAlt((n) => n + 1)
+		write(() => {
+			updateFrame(yDoc, doc, id, { data: { fileId: r.fileId, px: r.px } })
+			setFocusAlt((n) => n + 1)
+		})
 	}
 
 	const insertImage = async (inline: boolean) => {
@@ -1000,6 +1020,7 @@ export function useFrames({
 				{ master: layoutEdit }
 			)
 		)
+		if (!id) return
 		select({ ids: [id], page })
 		setFocusAlt((n) => n + 1)
 	}
@@ -1088,6 +1109,7 @@ export function useFrames({
 				{ paras: [{}], master: layoutEdit }
 			)
 		)
+		if (!id) return
 		const story = (frameOf(doc, id)?.data as StoredTextFrameData | undefined)?.story
 		if (story && !layoutEdit) {
 			setSel(undefined)
@@ -1116,7 +1138,7 @@ export function useFrames({
 		const at = m
 			? m.at && storyText(tx).lastIndexOf('\n', m.at - 1) + 1
 			: paraAt(story, pageOf(id), f.y)
-		if (frameToInline(yDoc, doc, id, story, at)) setSel(undefined)
+		if (write(() => frameToInline(yDoc, doc, id, story, at))) setSel(undefined)
 	}
 
 	const toFrame = (
@@ -1146,7 +1168,7 @@ export function useFrames({
 		})
 		// Moves with text: at the column side, right below the marker's line.
 		const { anchor, geo } = positionOf(mode, story, pg, b, { side: 'l', x: 0 })
-		const id = inlineToFrame(yDoc, doc, story, offset, { anchor, ...geo })
+		const id = write(() => inlineToFrame(yDoc, doc, story, offset, { anchor, ...geo }))
 		if (!id) return
 		select({ ids: [id], page })
 		if (page !== current) scrollToPage(pages[page].key)
@@ -1168,7 +1190,7 @@ export function useFrames({
 		const at = 'txt' in a ? undefined : paraAt(story, page, b.y)
 		const ts = textSide(pg, b, columnAt(doc, pg, b.x + b.w / 2, b.y + b.h / 2))
 		const { anchor, geo } = positionOf(mode, story, pg, b, ts)
-		const ok = anchorFrame(yDoc, doc, id, anchor, geo, at)
+		const ok = write(() => anchorFrame(yDoc, doc, id, anchor, geo, at))
 		if (ok) select({ ids: [id], page })
 	}
 
@@ -1176,10 +1198,8 @@ export function useFrames({
 		const f = frameOf(doc, id)
 		const d = f?.data as StoredImageData | undefined
 		if (!f || !d?.px) return
-		updateFrame(yDoc, doc, id, {
-			h: Math.round((f.w * d.px[1]) / d.px[0]),
-			data: { fit: 'fill' }
-		})
+		const h = Math.round((f.w * d.px[1]) / d.px[0])
+		write(() => updateFrame(yDoc, doc, id, { h, data: { fit: 'fill' } }))
 	}
 
 	const fromText = (e: KeyboardEvent): boolean => {
@@ -1622,7 +1642,7 @@ export function useFrames({
 			const at = l?.anchorAt?.at
 			// A drop beside the marker (either side of it) leaves it where it is.
 			if (a && 'txt' in a && m && at !== undefined && at !== m.at && at !== m.at + 1)
-				anchorFrame(yDoc, doc, d.id, a, {}, at)
+				write(() => anchorFrame(yDoc, doc, d.id, a, {}, at))
 			return
 		}
 		if (d.k === 'move') {
@@ -2688,15 +2708,17 @@ export function useFrames({
 							size="sm"
 							onClick={() => {
 								const to = pages[ghost.to].index
-								yDoc.transact(() => {
-									for (const id of ghost.ids) {
-										const f = frameOf(doc, id)
-										if (f && 'sec' in f.anchor)
-											updateFrame(yDoc, doc, id, {
-												anchor: { ...f.anchor, page: to }
-											})
-									}
-								}, yDoc.clientID)
+								write(() =>
+									yDoc.transact(() => {
+										for (const id of ghost.ids) {
+											const f = frameOf(doc, id)
+											if (f && 'sec' in f.anchor)
+												updateFrame(yDoc, doc, id, {
+													anchor: { ...f.anchor, page: to }
+												})
+										}
+									}, yDoc.clientID)
+								)
 							}}
 						>
 							{t('Move to page {{n}}', { n: ghost.to + 1 })}
@@ -2705,9 +2727,11 @@ export function useFrames({
 							size="sm"
 							variant="ghost"
 							onClick={() =>
-								yDoc.transact(() => {
-									for (const id of ghost.ids) deleteFrame(yDoc, doc, id)
-								}, yDoc.clientID)
+								write(() =>
+									yDoc.transact(() => {
+										for (const id of ghost.ids) deleteFrame(yDoc, doc, id)
+									}, yDoc.clientID)
+								)
 							}
 						>
 							{t('Delete image')}

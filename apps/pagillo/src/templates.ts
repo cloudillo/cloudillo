@@ -305,7 +305,7 @@ export const TEMPLATE_ORIGIN = 'pagillo-template'
 /**
  * Apply a template to an empty publication in one transaction. Returns false (and writes
  * nothing) if `secs` is no longer empty, e.g. a collaborator applied one first. Not undoable
- * (`TEMPLATE_ORIGIN`): undo leaves `secs` out, so it would strand the doc in a blank state.
+ * (`TEMPLATE_ORIGIN`): undo would blank a document others may already be editing.
  */
 export function applyTemplate(
 	yDoc: Y.Doc,

@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * Per-user undo/redo: a Y.UndoManager over `tx f st ms s`, tracking only the local origin
- * (`yDoc.clientID`), so remote edits, the bid normaliser (`NORMALIZE_ORIGIN`) and applying a
- * template (`TEMPLATE_ORIGIN`) are never undone.
- * `secs` is out of scope (invariant), so undoing a section break leaves an orphan `secs`
- * id, which `toEnginePublication` skips; the caret follows undo via the editor's remote mapping.
+ * Per-user undo/redo: a Y.UndoManager over every root in use (`tx f st ms s secs m`; `ln` is
+ * reserved), tracking only the local origin (`yDoc.clientID`). Other origins stay out: remote
+ * edits, the bid normaliser (`NORMALIZE_ORIGIN`), a template and the Markdown that fills it
+ * (`TEMPLATE_ORIGIN`, which would blank a document others may already be editing), and the engine
+ * and export stamps (`META_ORIGIN`), which record facts rather than edits.
+ * Undoing a move after a peer moved the same section leaves its id in `secs` twice: read it with
+ * `sectionIds`. The caret follows undo via the editor's remote mapping.
  */
 
+import { useDocEditor } from '@cloudillo/react'
 import * as React from 'react'
 import * as Y from 'yjs'
 
@@ -27,41 +30,64 @@ export interface Undo {
 	undoTo(depth: number): void
 }
 
-export function useUndo(yDoc: Y.Doc, doc: YPagilloDocument, synced: boolean): Undo {
-	const um = React.useMemo(
-		() =>
-			new Y.UndoManager([doc.tx, doc.f, doc.st, doc.ms, doc.s], {
-				trackedOrigins: new Set([yDoc.clientID])
-			}),
-		[yDoc, doc]
-	)
-	// The clientID can change at sync (reused id assigned post-sync), see prezillo.
-	React.useEffect(() => {
-		if (synced) um.trackedOrigins.add(yDoc.clientID)
-	}, [synced, yDoc, um])
+/** The undo manager of a publication; see the file header for its scope. */
+export function createPublicationUndo(yDoc: Y.Doc, doc: YPagilloDocument): Y.UndoManager {
+	return new Y.UndoManager([doc.tx, doc.f, doc.st, doc.ms, doc.s, doc.secs, doc.m], {
+		trackedOrigins: new Set([yDoc.clientID])
+	})
+}
 
+/** Pagillo publishes no gesture previews */
+const NO_LIVE_FIELDS: readonly string[] = []
+
+/** `undo`, `redo` and `undoTo` do nothing without `canEdit` */
+export function useUndo(
+	yDoc: Y.Doc,
+	doc: YPagilloDocument,
+	synced: boolean,
+	canEdit: boolean
+): Undo {
+	const um = React.useMemo(() => createPublicationUndo(yDoc, doc), [yDoc, doc])
+	const { editor, canUndo, canRedo } = useDocEditor({
+		yDoc,
+		synced,
+		access: canEdit ? 'write' : 'read',
+		awareness: null,
+		undoManager: um,
+		liveFields: NO_LIVE_FIELDS
+	})
+
+	// `depth()` is read during render, and the booleans above stay the same when it goes from 1 to 2
 	const [, bump] = React.useReducer((n: number) => n + 1, 0)
 	React.useEffect(() => {
 		const events = ['stack-item-added', 'stack-item-popped', 'stack-cleared'] as const
 		for (const ev of events) um.on(ev, bump)
-		// No destroy() here: StrictMode re-runs effects on the same memoised manager.
 		return () => {
 			for (const ev of events) um.off(ev, bump)
 		}
 	}, [um])
 
 	return {
-		undo: () => um.undo(),
-		redo: () => um.redo(),
-		canUndo: um.canUndo(),
-		canRedo: um.canRedo(),
+		undo: () => {
+			editor.undo()
+		},
+		redo: () => {
+			editor.redo()
+		},
+		canUndo,
+		canRedo,
 		depth: () => um.undoStack.length,
 		mark: () => {
 			um.stopCapturing()
 			return um.undoStack.length
 		},
 		undoTo: (depth) => {
-			while (um.undoStack.length > depth && um.undo()) {}
+			for (let n = um.undoStack.length; n > depth; ) {
+				editor.undo()
+				// Refused: write access is gone
+				if (um.undoStack.length >= n) return
+				n = um.undoStack.length
+			}
 		}
 	}
 }

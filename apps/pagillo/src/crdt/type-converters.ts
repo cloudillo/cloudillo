@@ -25,6 +25,7 @@ import { ptToFx } from '@cloudillo/typeset'
 import * as Y from 'yjs'
 
 import { newBlockId } from './block-ids'
+import { deltaOf } from './delta-cache'
 import {
 	anchorOf,
 	FULL_CROP,
@@ -33,6 +34,7 @@ import {
 	isObj,
 	masterOf,
 	mastersOf,
+	sectionIds,
 	sectionOf,
 	stylesOf
 } from './entities'
@@ -165,11 +167,19 @@ export function storyMarks(doc: YPagilloDocument, story: string): StoryMarks {
 	}
 }
 
-/** Winning markers of section story `story` (the editor's anchor glyph positions). */
+/** `op` can win in `deltaToParagraphs`: a `{ frame }` marker or a legacy `img.float` run. */
+const isMarker = ({ insert }: DeltaOp): boolean =>
+	isObj(insert) && ('frame' in insert || (isObj(insert.img) && isObj(insert.img.float)))
+
+/**
+ * Winning markers of section story `story` (the editor's anchor glyph positions). Runs on every
+ * keystroke, so a story without markers is not converted.
+ */
 export function markerWins(doc: YPagilloDocument, story: string): MarkerWins {
 	const m = storyMarks(doc, story)
 	const t = doc.tx.get(story)
-	if (t instanceof Y.Text) deltaToParagraphs(t.toDelta(), '', m)
+	const ops = t instanceof Y.Text ? deltaOf(t) : []
+	if (ops.some(isMarker)) deltaToParagraphs(ops, '', m)
 	return m.wins
 }
 
@@ -793,7 +803,7 @@ export function toEnginePublication(
 	const meta = readMeta(doc.m)
 	const story = (id: string) => storyToEngine(id, doc.tx.get(id), meta.styleMap.p)
 	const sections: Section[] = []
-	for (const id of doc.secs.toArray()) {
+	for (const id of sectionIds(doc)) {
 		const s = sectionOf(doc, id)
 		if (!s) continue
 		const m = storyMarks(doc, s.story)

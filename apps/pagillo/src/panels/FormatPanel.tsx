@@ -62,12 +62,15 @@ import { appLabel, type EmbedRecord, embedTarget } from '../embeds/record'
 import { EmbedRendersContext } from '../embeds/useEmbedRenders'
 import { useTextState } from '../toolbar/Toolbar'
 import { LengthInput } from '../ui/LengthInput'
+import type { WriteFn } from '../view/section-utils'
 import { type FieldDef, PARA_FIELDS, PropEditor, PropRow, ResetSlot } from './StylesPanel'
 import { useDocVersion } from './useY'
 
 export interface PanelProps {
 	yDoc: Y.Doc
 	doc: YPagilloDocument
+	/** Every document write of a panel goes through this. */
+	write: WriteFn
 }
 
 export interface FormatPanelProps extends PanelProps {
@@ -86,6 +89,7 @@ export interface FormatPanelProps extends PanelProps {
 export function FormatPanel({
 	yDoc,
 	doc,
+	write,
 	editor,
 	frames,
 	page,
@@ -95,7 +99,7 @@ export function FormatPanel({
 	const { t } = useTranslation()
 	useDocVersion(doc)
 
-	if (frames?.sel) return <FrameSection yDoc={yDoc} doc={doc} frames={frames} />
+	if (frames?.sel) return <FrameSection yDoc={yDoc} doc={doc} write={write} frames={frames} />
 	if (editor?.sel)
 		return (
 			<>
@@ -242,6 +246,7 @@ function PositionSelect({
 function PositionFields({
 	yDoc,
 	doc,
+	write,
 	frames,
 	id,
 	f
@@ -269,7 +274,12 @@ function PositionFields({
 						<Segmented
 							value={a.side ?? 'l'}
 							onChange={(v) =>
-								anchorFrame(yDoc, doc, id, { ...a, side: v === 'r' ? 'r' : 'l' })
+								write(() =>
+									anchorFrame(yDoc, doc, id, {
+										...a,
+										side: v === 'r' ? 'r' : 'l'
+									})
+								)
 							}
 						>
 							<SegmentedItem value="l">
@@ -283,7 +293,9 @@ function PositionFields({
 					<PropertyField label={t('Width')}>
 						<Segmented
 							value={String(f.wCol ?? '')}
-							onChange={(v) => updateFrame(yDoc, doc, id, { wCol: Number(v) })}
+							onChange={(v) =>
+								write(() => updateFrame(yDoc, doc, id, { wCol: Number(v) }))
+							}
 						>
 							<SegmentedItem value="0.5">½</SegmentedItem>
 							<SegmentedItem value="0.333">⅓</SegmentedItem>
@@ -296,7 +308,7 @@ function PositionFields({
 	)
 }
 
-function FrameSection({ yDoc, doc, frames }: PanelProps & { frames: FrameCtl }) {
+function FrameSection({ yDoc, doc, write, frames }: PanelProps & { frames: FrameCtl }) {
 	const { t } = useTranslation()
 	const altBox = React.useRef<HTMLDivElement>(null)
 	const [threadMenu, setThreadMenu] = React.useState(false)
@@ -320,7 +332,7 @@ function FrameSection({ yDoc, doc, frames }: PanelProps & { frames: FrameCtl }) 
 			</PropertySection>
 		)
 	}
-	const set = (p: Partial<StoredFrame>) => updateFrame(yDoc, doc, id, p)
+	const set = (p: Partial<StoredFrame>) => write(() => updateFrame(yDoc, doc, id, p))
 	const d = f.data as StoredImageData
 	const setData = (p: Partial<StoredImageData> | Partial<StoredTextFrameData>) => set({ data: p })
 	const td = f.data as StoredTextFrameData
@@ -423,7 +435,14 @@ function FrameSection({ yDoc, doc, frames }: PanelProps & { frames: FrameCtl }) 
 			<PropertySection title={t('Placement')}>
 				{!master && (
 					<>
-						<PositionFields yDoc={yDoc} doc={doc} frames={frames} id={id} f={f} />
+						<PositionFields
+							yDoc={yDoc}
+							doc={doc}
+							write={write}
+							frames={frames}
+							id={id}
+							f={f}
+						/>
 						<PageSelect frames={frames} />
 						<PropertyField label={t('Text wrap')}>
 							<NativeSelect
@@ -512,13 +531,16 @@ function FrameSection({ yDoc, doc, frames }: PanelProps & { frames: FrameCtl }) 
 									<MenuItem
 										key={tid}
 										label={t('Page {{n}} · Text box', { n: n + 1 })}
-										onClick={() => linkFrame(yDoc, doc, id, tid)}
+										onClick={() => write(() => linkFrame(yDoc, doc, id, tid))}
 									/>
 								))}
 						<MenuItem label={t('Pick on page…')} onClick={() => frames.startLink(id)} />
 					</Menu>
 					{chain && ci < chain.frames.length - 1 && (
-						<Button variant="link" onClick={() => breakThreadAfter(yDoc, doc, id)}>
+						<Button
+							variant="link"
+							onClick={() => write(() => breakThreadAfter(yDoc, doc, id))}
+						>
 							{t('Stop text after this frame')}
 						</Button>
 					)}
@@ -805,7 +827,7 @@ function multiColumn(doc: YPagilloDocument): boolean {
 	)
 }
 
-function TextSection({ yDoc, doc, editor }: PanelProps & { editor: Editor }) {
+function TextSection({ yDoc, doc, editor }: Pick<PanelProps, 'yDoc' | 'doc'> & { editor: Editor }) {
 	const { t } = useTranslation()
 	const st = useTextState(doc, editor)
 	if (!st || !editor.sel) return null

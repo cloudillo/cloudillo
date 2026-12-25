@@ -87,10 +87,26 @@ export function SectionPageLabel({ doc, id }: { doc: YPagilloDocument; id: strin
 	)
 }
 
-/** Confirm, then remove a section. Resolves true when removed. */
+/** Runs `fn` and returns its result, or undefined without running it when writing is not allowed. */
+export type WriteFn = <T>(fn: () => T) => T | undefined
+
+/**
+ * The guard for document writes outside the text editor. `allowed` is read when `write` is called,
+ * so a handler resuming after a dialog, or a blur on unmount, cannot write once access is gone.
+ * The function keeps its identity. Not `editor.edit`: that makes every write its own undo step, while
+ * the writes of a continuous control are meant to merge within the undo manager's 500 ms window.
+ */
+export function useWrite(allowed: boolean): WriteFn {
+	const live = React.useRef(allowed)
+	live.current = allowed
+	return React.useCallback(<T,>(fn: () => T) => (live.current ? fn() : undefined), [])
+}
+
+/** Confirm, then remove a section. Resolves true only when removed (`write` may refuse). */
 export function useRemoveSection(
 	yDoc: Y.Doc,
-	doc: YPagilloDocument
+	doc: YPagilloDocument,
+	write: WriteFn
 ): (id: string) => Promise<boolean> {
 	const { t } = useTranslation()
 	const dialog = useDialog()
@@ -99,8 +115,12 @@ export function useRemoveSection(
 			t('Remove section'),
 			t('The section and all its text and images are removed.')
 		)
-		if (ok) deleteSection(yDoc, doc, id)
-		return !!ok
+		if (!ok) return false
+		const removed = write(() => {
+			deleteSection(yDoc, doc, id)
+			return true
+		})
+		return !!removed
 	}
 }
 

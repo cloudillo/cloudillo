@@ -65,6 +65,7 @@ function mount(
 				<SectionsList
 					yDoc={yDoc}
 					doc={doc}
+					write={(fn) => fn()}
 					layout={layout}
 					current={2}
 					editable={editable}

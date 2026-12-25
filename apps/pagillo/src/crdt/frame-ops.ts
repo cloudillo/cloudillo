@@ -23,7 +23,8 @@ import {
 	isFlow,
 	isObj,
 	newFrameMap,
-	patchFrame
+	patchFrame,
+	sectionIds
 } from './entities'
 import { type FrameId, type MasterId, newId } from './ids'
 import type {
@@ -286,7 +287,7 @@ export function linkFrame(
 
 /** Frames `fromId` may link to (`canLinkTarget`), in page order: `secs` order, then page. */
 export function linkTargets(doc: YPagilloDocument, fromId: FrameId): FrameId[] {
-	const secs = doc.secs.toArray()
+	const secs = sectionIds(doc)
 	const chains = textChains(doc)
 	const master = masterItems(doc)
 	const out: { id: FrameId; s: number; page: number }[] = []

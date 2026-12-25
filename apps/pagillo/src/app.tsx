@@ -49,6 +49,7 @@ import {
 	isFlow,
 	masterOf,
 	sectionByStory,
+	sectionIds,
 	sectionNumber,
 	sectionOf
 } from './crdt/entities'
@@ -67,7 +68,6 @@ import { caretBox, selFrom, selTo } from './editor/caret'
 import { useClipboard } from './editor/clipboard'
 import {
 	addPage,
-	type CommandCtx,
 	deletePage,
 	footnoteRef,
 	leaveFootnote,
@@ -106,7 +106,7 @@ import { PagesRail } from './view/PagesRail'
 import { SectionPopover } from './view/SectionPopover'
 import { SectionsList } from './view/SectionsList'
 import { type ModeInfo, StatusBar } from './view/StatusBar'
-import { SectionPageLabel, sectionDisplayName } from './view/section-utils'
+import { SectionPageLabel, sectionDisplayName, useWrite } from './view/section-utils'
 
 declare const __APP_VERSION__: string
 
@@ -133,7 +133,9 @@ export function PagilloApp() {
 	const canEdit = writer && !layout.readOnlyReason && (!touchOnly || touchEdit)
 	/** Layout/style panels: touch devices only ever get text editing. */
 	const canLayout = canEdit && !touchOnly
-	const undo = useUndo(yDoc, doc, synced)
+	// `canLayout` needs no guard of its own: `touchOnly` never changes, and layout UI needs it to mount.
+	const write = useWrite(canEdit)
+	const undo = useUndo(yDoc, doc, synced, canEdit)
 	const dialog = useDialog()
 	/** Latest keymap context (the editor is created below, its key handler reads this). */
 	const keyCtx = React.useRef<KeymapCtx | undefined>(undefined)
@@ -188,9 +190,9 @@ export function PagilloApp() {
 			!!framesRef.current?.fromText(e) ||
 			(keyCtx.current ? handleKey(e, keyCtx.current) : false)
 	})
-	const cmd: CommandCtx = { yDoc, doc, editor }
+	const cmd = { yDoc, doc, editor, write }
 	keyCtx.current = { ...cmd, undo, canEdit }
-	const find = useFindReplace({ yDoc, doc, editor, layout, canEdit })
+	const find = useFindReplace({ yDoc, doc, editor, layout, canEdit, write })
 	const [textMenu, setTextMenu] = React.useState<{ x: number; y: number }>()
 	/** Shift+F10 / Menu key: the text menu at the caret. */
 	const openTextMenu = () => {
@@ -275,6 +277,12 @@ export function PagilloApp() {
 	const [layoutBase, setLayoutBase] = React.useState<{ depth: number; master: string }>()
 	const [pubSettings, setPubSettings] = React.useState(false)
 	const [pdfOpen, setPdfOpen] = React.useState(false)
+	// Closed for good when layout rights go, so they do not reappear if the rights come back.
+	React.useEffect(() => {
+		if (canLayout) return
+		setSecPop(undefined)
+		setPubSettings(false)
+	}, [canLayout])
 	const awareness = provider?.awareness
 	const remote = useRemote({ awareness, yDoc, doc, editor, layout })
 	const src = React.useMemo(() => ({ ownerTag, token }), [ownerTag, token])
@@ -286,6 +294,7 @@ export function PagilloApp() {
 		editor,
 		layout,
 		canEdit: canLayout,
+		write,
 		layoutEdit: canLayout ? layoutEdit : undefined,
 		fileId: cl.fileId,
 		current,
@@ -462,7 +471,7 @@ export function PagilloApp() {
 	}
 	if (!synced) return <LoadingSpinner />
 
-	const panels = { yDoc, doc }
+	const panels = { yDoc, doc, write }
 	/** Caret's frame in a threaded story: its text changes (→ announced) when the caret crosses frames. */
 	const caretFrame = (() => {
 		const es = editor.sel
@@ -686,7 +695,7 @@ export function PagilloApp() {
 			}
 		return {
 			chip:
-				isFlow(doc, es.story) && doc.secs.length > 1
+				isFlow(doc, es.story) && sectionIds(doc).length > 1
 					? t('Text · {{name}}', { name: storySectionName(es.story) })
 					: t('Text'),
 			hints: [[t('Esc'), t('leave text')]],
@@ -713,7 +722,8 @@ export function PagilloApp() {
 			),
 			{ color: 'error', confirmLabel: t('Delete') }
 		)
-		if (ok) deletePage(cmd, story, n)
+		// Guarded: this render's `editor` predates the dialog.
+		if (ok) write(() => deletePage(cmd, story, n))
 	}
 
 	return (
@@ -776,7 +786,11 @@ export function PagilloApp() {
 					/>
 				</div>
 			)}
-			<Banners readOnlyReason={layout.readOnlyReason} />
+			<Banners
+				readOnlyReason={layout.readOnlyReason}
+				fontError={layout.fontError}
+				onRetryFonts={layout.retryFonts}
+			/>
 			{canLayout && layoutEdit && (
 				<LayoutBanner
 					doc={doc}
@@ -791,7 +805,7 @@ export function PagilloApp() {
 			)}
 			{!empty && !layout.failed && find.bar}
 			{layout.failed ? (
-				<EngineStopped message={layout.failed} />
+				<EngineStopped message={layout.failed} onRestart={layout.restart} />
 			) : empty ? (
 				writer && !layout.readOnlyReason ? (
 					<TemplateGallery
@@ -840,6 +854,7 @@ export function PagilloApp() {
 									<SectionsList
 										yDoc={yDoc}
 										doc={doc}
+										write={write}
 										layout={layout}
 										current={current}
 										caretStory={editor.sel?.story}

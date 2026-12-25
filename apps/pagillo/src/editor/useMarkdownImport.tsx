@@ -12,7 +12,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import type * as Y from 'yjs'
 
-import { sectionOf } from '../crdt/entities'
+import { sectionIds, sectionOf } from '../crdt/entities'
 import type { YPagilloDocument } from '../crdt/stored-types'
 import { newerEngine } from '../layout/useLayout'
 import { pasteDelta } from './clipboard'
@@ -216,13 +216,12 @@ export function useMarkdownImport(opts: MarkdownImportOptions): MarkdownImport {
 		if (opts.empty) return
 		takeHeld((parsed) => {
 			const { yDoc, doc, undo, onGo } = now.current
-			// An undone section leaves its id in `secs`.
-			const like = doc.secs
-				.toArray()
-				.filter((id) => sectionOf(doc, id))
-				.at(-1)
+			// `secs` can name a missing section: a peer moved it while another deleted it, or an
+			// older version undid it.
+			const ids = sectionIds(doc)
+			const like = ids.filter((id) => sectionOf(doc, id)).at(-1)
 			undo.mark()
-			const made = like && addMarkdownSection(yDoc, doc, parsed, like, doc.secs.length)
+			const made = like && addMarkdownSection(yDoc, doc, parsed, like, ids.length)
 			if (!made) return false
 			undo.mark()
 			onGo(made.id, made.story)

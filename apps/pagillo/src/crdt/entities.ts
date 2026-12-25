@@ -188,9 +188,13 @@ export function readStyle(y: unknown): StoredStyle | undefined {
 export const frameOf = (doc: YPagilloDocument, id: string) => readFrame(doc.f.get(id))
 export const masterOf = (doc: YPagilloDocument, id: string) => readMaster(doc.ms.get(id))
 export const sectionOf = (doc: YPagilloDocument, id: string) => readSection(doc.s.get(id))
-/** 1-based position of section `id` in `secs` (0 if absent). */
-export const sectionNumber = (doc: YPagilloDocument, id: string) =>
-	doc.secs.toArray().indexOf(id) + 1
+/**
+ * Section ids in flow order. `secs` itself can hold an id twice (two peers moving the same section,
+ * or an undo after a peer's move); the first copy counts.
+ */
+export const sectionIds = (doc: YPagilloDocument): string[] => [...new Set(doc.secs.toArray())]
+/** 1-based position of section `id` in the flow (0 if absent). */
+export const sectionNumber = (doc: YPagilloDocument, id: string) => sectionIds(doc).indexOf(id) + 1
 export const styleOf = (doc: YPagilloDocument, id: string) => readStyle(doc.st.get(id))
 
 function readAll<T>(
@@ -212,7 +216,7 @@ export const sectionsOf = (doc: YPagilloDocument) => readAll(doc.s, readSection)
 /** Section flow story → its section, in `secs` order (the only stories whose `{ frame }` markers can win). */
 export function flowStories(doc: YPagilloDocument): Map<string, StoredSection> {
 	const out = new Map<string, StoredSection>()
-	for (const id of doc.secs.toArray()) {
+	for (const id of sectionIds(doc)) {
 		const s = sectionOf(doc, id)
 		if (s && !out.has(s.story)) out.set(s.story, s)
 	}
@@ -222,7 +226,7 @@ export function flowStories(doc: YPagilloDocument): Map<string, StoredSection> {
 export const flowList = (doc: YPagilloDocument): string[] => [...flowStories(doc).keys()]
 /** Id of the section whose flow story is `story`. */
 export const sectionByStory = (doc: YPagilloDocument, story: string): string | undefined =>
-	doc.secs.toArray().find((id) => sectionOf(doc, id)?.story === story)
+	sectionIds(doc).find((id) => sectionOf(doc, id)?.story === story)
 /** `story` is a section flow story (the only place a text-anchor marker counts). */
 export const isFlow = (doc: YPagilloDocument, story: string | undefined) =>
 	!!story && flowStories(doc).has(story)

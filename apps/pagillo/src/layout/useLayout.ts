@@ -11,7 +11,7 @@ import { ENGINE_VERSION, type EngineLayout, glyphId, type PageDL } from '@cloudi
 import * as React from 'react'
 import type * as Y from 'yjs'
 
-import { openPublication, setMeta } from '../crdt/document'
+import { META_ORIGIN, openPublication, setMeta } from '../crdt/document'
 import type { YPagilloDocument } from '../crdt/stored-types'
 import { type Composition, pageKey, type SpellRange, type WorkerToMain } from '../worker/protocol'
 import { type LayoutHost, startLayoutWorker } from './worker-host'
@@ -29,8 +29,14 @@ export interface LayoutState {
 	pending: boolean
 	/** `glyphId(font, gid)` → outline path (font units, y up: draw with `scale(1 -1)`). */
 	glyphDefs: Map<string, string>
-	/** Worker / WASM / font failure message; sticky — the engine stopped. */
+	/** Worker / WASM failure message; the engine stopped, until `restart`. */
 	failed?: string
+	/** A font did not download: `pages` stay as they were until the worker's retry succeeds. */
+	fontError?: string
+	/** Retry the failed font download now instead of at the worker's next scheduled retry. */
+	retryFonts(): void
+	/** Start a new worker after `failed`; empties the pages until its first layout. */
+	restart(): void
 	/** `'engine'`: a newer engine wrote `m.engine`; editing must stop until reload. */
 	readOnlyReason?: 'engine'
 	/** Global page indices `[from, to)` on screen, laid out / sent first. */
@@ -85,6 +91,9 @@ export function useLayout(
 	const [snap, setSnap] = React.useState<Snapshot>(EMPTY)
 	const [pending, setPending] = React.useState(true)
 	const [failed, setFailed] = React.useState<string>()
+	const [fontError, setFontError] = React.useState<string>()
+	/** Bumped by `restart`: the worker effect runs again. */
+	const [starts, setStarts] = React.useState(0)
 	const [readOnlyReason, setReadOnlyReason] = React.useState<'engine'>()
 	const host = React.useRef<LayoutHost | undefined>(undefined)
 	const [spell, setSpellMap] = React.useState(() => new Map<string, Map<string, SpellRange[]>>())
@@ -96,6 +105,7 @@ export function useLayout(
 		setSnap(EMPTY)
 		setPending(true)
 		setFailed(undefined)
+		setFontError(undefined)
 		setSpellMap(new Map())
 		let spellMap = new Map<string, Map<string, SpellRange[]>>()
 		let spellFlush: ReturnType<typeof setTimeout> | undefined
@@ -145,6 +155,7 @@ export function useLayout(
 						overset: msg.overset,
 						glyphDefs: glyphs
 					})
+					setFontError(undefined)
 					setPending(msg.seq < (host.current?.sent ?? 0))
 					break
 				}
@@ -161,8 +172,12 @@ export function useLayout(
 					}, 50)
 					break
 				}
+				case 'fontError':
+					setFontError(msg.message)
+					break
 				case 'error':
 					setFailed(msg.message)
+					setFontError(undefined)
 					setPending(false)
 					break
 			}
@@ -178,7 +193,7 @@ export function useLayout(
 			h.dispose()
 			if (host.current === h) host.current = undefined
 		}
-	}, [yDoc])
+	}, [yDoc, starts])
 
 	// Engine skew, re-checked on every `m` change (a newer collaborator may join).
 	React.useEffect(() => {
@@ -188,7 +203,7 @@ export function useLayout(
 			const stored = doc.m.get('engine') as string | undefined
 			const cmp = stored ? compareVersions(ENGINE_VERSION, stored) : 1
 			setReadOnlyReason(cmp < 0 ? 'engine' : undefined)
-			if (cmp > 0 && canWrite) setMeta(yDoc, doc, { engine: ENGINE_VERSION })
+			if (cmp > 0 && canWrite) setMeta(yDoc, doc, { engine: ENGINE_VERSION }, META_ORIGIN)
 		}
 		check()
 		doc.m.observe(check)
@@ -201,6 +216,9 @@ export function useLayout(
 	const compose = React.useCallback((c: Composition) => {
 		host.current?.compose(c)
 	}, [])
+
+	const retryFonts = React.useCallback(() => host.current?.retryFonts(), [])
+	const restart = React.useCallback(() => setStarts((n) => n + 1), [])
 
 	const setSpell = React.useCallback((on?: boolean, words?: string[]) => {
 		if (on !== undefined) spellCfg.current.on = on
@@ -216,6 +234,9 @@ export function useLayout(
 		...snap,
 		pending,
 		failed,
+		fontError,
+		retryFonts,
+		restart,
 		readOnlyReason,
 		setViewport,
 		compose,

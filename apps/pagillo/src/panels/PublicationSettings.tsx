@@ -42,7 +42,7 @@ export interface PublicationSettingsProps extends PanelProps {
 	onClose(): void
 }
 
-export function PublicationSettings({ yDoc, doc, onClose }: PublicationSettingsProps) {
+export function PublicationSettings({ yDoc, doc, write, onClose }: PublicationSettingsProps) {
 	const { t } = useTranslation()
 	useDocVersion(doc)
 	const [styleSet, setStyleSet] = React.useState<TemplateId>('simple')
@@ -58,7 +58,8 @@ export function PublicationSettings({ yDoc, doc, onClose }: PublicationSettingsP
 
 	/** Proportional rescale of every page layout, one transaction. */
 	const resize = ({ w, h }: PageSize) => {
-		if (w > 0 && h > 0 && (w !== page.w || h !== page.h)) setPageSize(yDoc, doc, w, h)
+		if (w > 0 && h > 0 && (w !== page.w || h !== page.h))
+			write(() => setPageSize(yDoc, doc, w, h))
 	}
 
 	return (
@@ -103,7 +104,7 @@ export function PublicationSettings({ yDoc, doc, onClose }: PublicationSettingsP
 				<Toggle
 					label={t('Facing pages')}
 					checked={!!doc.m.get('facing')}
-					onChange={(e) => setMeta(yDoc, doc, { facing: e.target.checked })}
+					onChange={(e) => write(() => setMeta(yDoc, doc, { facing: e.target.checked }))}
 				/>
 				<PropertyField label={t('Language')}>
 					<Input
@@ -112,7 +113,8 @@ export function PublicationSettings({ yDoc, doc, onClose }: PublicationSettingsP
 						placeholder="en-US"
 						onBlur={(e) => {
 							const v = e.target.value.trim()
-							if (v !== lang) setMeta(yDoc, doc, { lang: v || undefined })
+							if (v !== lang)
+								write(() => setMeta(yDoc, doc, { lang: v || undefined }))
 						}}
 					/>
 				</PropertyField>
@@ -133,7 +135,11 @@ export function PublicationSettings({ yDoc, doc, onClose }: PublicationSettingsP
 							</option>
 						))}
 					</NativeSelect>
-					<Button onClick={() => applyStyleSet(yDoc, doc, templateStyleSet(styleSet))}>
+					<Button
+						onClick={() =>
+							write(() => applyStyleSet(yDoc, doc, templateStyleSet(styleSet)))
+						}
+					>
 						{t('Apply')}
 					</Button>
 				</div>

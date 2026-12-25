@@ -22,7 +22,7 @@ import type {
 import * as Y from 'yjs'
 
 import { openPublication } from '../crdt/document'
-import { flowStories, mastersOf, sectionOf, stylesOf } from '../crdt/entities'
+import { flowStories, mastersOf, sectionIds, sectionOf, stylesOf } from '../crdt/entities'
 import type { YPagilloDocument } from '../crdt/stored-types'
 import {
 	allWins,
@@ -302,7 +302,7 @@ export class PublicationAdapter {
 			secsChanged ||
 			[d.f, d.ms].some((t) => deep.has(t))
 		if (structural) {
-			const secs = d.secs.toArray().flatMap((id) => {
+			const secs = sectionIds(d).flatMap((id) => {
 				const s = sectionOf(d, id)
 				return s ? [{ id, s }] : []
 			})

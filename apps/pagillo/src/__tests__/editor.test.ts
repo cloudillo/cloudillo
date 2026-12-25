@@ -6,7 +6,9 @@ import { FX, MAX_COLS } from '@cloudillo/typeset'
 import * as Y from 'yjs'
 
 import { openPublication } from '../crdt/document.js'
+import { FULL_CROP, newFrameMap } from '../crdt/entities.js'
 import {
+	deleteFrame,
 	findInlineImage,
 	inlineImageBid,
 	insertImageParagraph,
@@ -31,12 +33,64 @@ import {
 } from '../editor/frames.js'
 import { hitText, type TextArea } from '../editor/hit-test.js'
 import { deleteRange, insertText } from '../editor/text-edit.js'
+import { followStory } from '../editor/useEditor.js'
 
 describe('mapOffset', () => {
 	it('shifts past inserts and clamps into deletes', () => {
 		expect(mapOffset([{ retain: 2 }, { insert: 'abc' }], 5)).toBe(8)
 		expect(mapOffset([{ retain: 5 }, { insert: 'abc' }], 2)).toBe(2)
 		expect(mapOffset([{ retain: 1 }, { delete: 4 }], 3)).toBe(1)
+	})
+})
+
+describe('followStory', () => {
+	/** Story `ab<marker of F>cd` with the caret at 4, followed as the editor does. */
+	const setup = () => {
+		const yDoc = new Y.Doc()
+		const doc = openPublication(yDoc)
+		const t = new Y.Text()
+		doc.tx.set('S', t)
+		t.applyDelta([
+			{ insert: 'ab' },
+			{ insert: { frame: 'F' } },
+			{ insert: 'cd' },
+			{ insert: '\n', attributes: { bid: 'P' } }
+		])
+		doc.f.set(
+			'F',
+			newFrameMap({
+				t: 'img',
+				anchor: { txt: 'S', rel: 'text' },
+				x: 0,
+				y: 0,
+				w: 10,
+				h: 10,
+				rot: 0,
+				z: 0,
+				wrap: { mode: 'box', off: 0 },
+				data: { fileId: 'file', crop: FULL_CROP, fit: 'contain', alt: '' }
+			})
+		)
+		const s = { yDoc, doc, t, own: { current: false }, caret: 4 }
+		followStory(t, s.own, (at) => {
+			s.caret = at(s.caret)
+		})
+		return s
+	}
+
+	it('moves the caret back when a text-anchored frame before it is deleted locally', () => {
+		const s = setup()
+		deleteFrame(s.yDoc, s.doc, 'F')
+		expect(s.t.toString()).toBe('abcd\n')
+		expect(s.caret).toBe(3)
+	})
+
+	it("leaves the caret to the editor's own edit", () => {
+		const s = setup()
+		s.own.current = true
+		s.yDoc.transact(() => insertText(s.t, 0, 'x'), s.yDoc.clientID)
+		s.own.current = false
+		expect(s.caret).toBe(4)
 	})
 })
 

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * Main ↔ layout worker messages. Imported by both sides (types and `pageKey` only).
+ * Main ↔ layout worker messages. Imported by both sides (types, `pageKey` and
+ * `retryDelay` only).
  * The worker keeps a mirror Y.Doc (`init` = full state, then every main-doc `update`), lays out
  * with `@cloudillo/typeset` and posts `fonts` (new glyph outlines), `pages` (changed page display
  * lists, viewport first; typed arrays transferred) and `layout` (always, once per pass) in that order.
@@ -29,10 +30,17 @@ export type MainToWorker =
 	| { type: 'spell.config'; on?: boolean; words?: string[] }
 	/** Suggestions for `word` in `lang`; `id` tags the `spell.suggestions` reply. */
 	| { type: 'spell.suggest'; id: number; word: string; lang: string }
+	/** Run the font retry scheduled after a `fontError` now; nothing scheduled = no-op. */
+	| { type: 'retryFonts' }
 
 /** Key of a page in `LayoutState.pages`. */
 export function pageKey(sec: string, index: number): string {
 	return `${sec}/${index}`
+}
+
+/** Wait (ms) before the next font retry, after `retries` earlier ones failed too. */
+export function retryDelay(retries: number): number {
+	return Math.min(2000 * 2 ** retries, 30_000)
 }
 
 export interface PdfExportOptions {
@@ -90,8 +98,10 @@ export type WorkerToMain =
 			sections: EngineLayout['sections']
 			overset: EngineLayout['overset']
 	  }
-	/** Worker/WASM/font failure: the engine stopped. */
+	/** Worker/WASM failure: the engine stopped. */
 	| { type: 'error'; message: string }
+	/** A font did not download: no new layout until a retry succeeds (the next `layout`). */
+	| { type: 'fontError'; message: string }
 	/** PDF job: fires after each written page. */
 	| { type: 'pdf.progress'; id: number; done: number; total: number }
 	/** `missing` = images written as blank placeholders (fetch or decode failed). */

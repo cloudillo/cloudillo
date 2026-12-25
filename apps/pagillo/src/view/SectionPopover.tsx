@@ -22,7 +22,7 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { mastersOf, SECTION_NAME_MAX, sectionName, sectionOf } from '../crdt/entities'
+import { mastersOf, SECTION_NAME_MAX, sectionIds, sectionName, sectionOf } from '../crdt/entities'
 import type { SectionId } from '../crdt/ids'
 import { duplicateSection, moveSection, updateSection } from '../crdt/section-ops'
 import type { StoredSection } from '../crdt/stored-types'
@@ -41,22 +41,24 @@ export interface SectionPopoverProps extends PanelProps {
 export function SectionPopover({
 	yDoc,
 	doc,
+	write,
 	secId,
 	anchor,
 	onClose,
 	onEditLayout
 }: SectionPopoverProps) {
 	const { t } = useTranslation()
-	const removeSection = useRemoveSection(yDoc, doc)
+	const removeSection = useRemoveSection(yDoc, doc, write)
 	useDocVersion(doc)
 	const s = sectionOf(doc, secId)
 	if (!s) return null
 
-	const ids = doc.secs.toArray()
+	const ids = sectionIds(doc)
 	const index = ids.indexOf(secId)
 	const masters = mastersOf(doc)
 	const pageNum = s.pageNum ?? { restart: false, format: '' }
-	const update = (p: Partial<Omit<StoredSection, 'story'>>) => updateSection(yDoc, doc, secId, p)
+	const update = (p: Partial<Omit<StoredSection, 'story'>>) =>
+		write(() => updateSection(yDoc, doc, secId, p))
 	const setPageNum = (p: { restart: boolean; format: string }) =>
 		update({ pageNum: p.restart || p.format ? p : undefined })
 	const layoutSelect = (key: 'first' | 'rest') => (
@@ -155,20 +157,20 @@ export function SectionPopover({
 						icon={<IcMoveUp />}
 						aria-label={t('Move section up')}
 						disabled={index <= 0}
-						onClick={() => moveSection(yDoc, doc, secId, index - 1)}
+						onClick={() => write(() => moveSection(yDoc, doc, secId, index - 1))}
 					/>
 					<Button
 						variant="ghost"
 						icon={<IcMoveDown />}
 						aria-label={t('Move section down')}
 						disabled={index >= ids.length - 1}
-						onClick={() => moveSection(yDoc, doc, secId, index + 1)}
+						onClick={() => write(() => moveSection(yDoc, doc, secId, index + 1))}
 					/>
 					<Button
 						variant="ghost"
 						icon={<IcDuplicate />}
 						onClick={() => {
-							duplicateSection(yDoc, doc, secId, ` ${t('(copy)')}`)
+							write(() => duplicateSection(yDoc, doc, secId, ` ${t('(copy)')}`))
 							onClose()
 						}}
 					>

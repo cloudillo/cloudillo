@@ -5,6 +5,7 @@
  * Section operations (`secs` order + `s` map).
  */
 
+import { deleteItems, dropRepeats } from '@cloudillo/crdt'
 import type * as Y from 'yjs'
 
 import {
@@ -23,6 +24,14 @@ import { copyStory, copyTextData, createStory, type SeedParagraph } from './stor
 import { readMeta } from './type-converters'
 
 /**
+ * Delete every repeated entry of `secs` (the first copy stays), so stored positions equal those of
+ * `sectionIds`, which callers' indexes refer to. Call inside a transaction, before using an index.
+ */
+function dedupeSecs(doc: YPagilloDocument): void {
+	dropRepeats(doc.secs)
+}
+
+/**
  * Add a section with a new story at `index` (default: last). The story starts with one
  * empty paragraph in the `m.styleMap.p` style unless `paras` is given.
  */
@@ -37,6 +46,7 @@ export function addSection(
 	yDoc.transact(() => {
 		const story = createStory(doc, paras ?? [{ ps: readMeta(doc.m).styleMap?.p }])
 		doc.s.set(id, newSectionMap({ ...sec, story }))
+		dedupeSecs(doc)
 		doc.secs.insert(Math.min(index, doc.secs.length), [id])
 	}, yDoc.clientID)
 	return id
@@ -63,9 +73,10 @@ export function moveSection(
 	id: SectionId,
 	toIndex: number
 ): void {
-	const from = doc.secs.toArray().indexOf(id)
-	if (from < 0) return
 	yDoc.transact(() => {
+		dedupeSecs(doc)
+		const from = doc.secs.toArray().indexOf(id)
+		if (from < 0) return
 		doc.secs.delete(from, 1)
 		doc.secs.insert(Math.max(0, Math.min(toIndex, doc.secs.length)), [id])
 	}, yDoc.clientID)
@@ -78,8 +89,7 @@ export function moveSection(
 export function deleteSection(yDoc: Y.Doc, doc: YPagilloDocument, id: SectionId): void {
 	const sec = sectionOf(doc, id)
 	yDoc.transact(() => {
-		const i = doc.secs.toArray().indexOf(id)
-		if (i >= 0) doc.secs.delete(i, 1)
+		deleteItems(doc.secs, (sec) => sec === id)
 		// Text-anchored frames first: their marker deletion needs the story.
 		for (const [fid, f] of framesOf(doc))
 			if (sec && 'txt' in f.anchor && f.anchor.txt === sec.story) deleteFrame(yDoc, doc, fid)
@@ -111,6 +121,7 @@ export function duplicateSection(
 			? sectionName(sec.name.slice(0, SECTION_NAME_MAX - suffix.length) + suffix)
 			: undefined
 		doc.s.set(copy, newSectionMap({ ...sec, story, name }))
+		dedupeSecs(doc)
 		doc.secs.insert(doc.secs.toArray().indexOf(id) + 1, [copy])
 		for (const [fid, f] of frames) {
 			const anchor =

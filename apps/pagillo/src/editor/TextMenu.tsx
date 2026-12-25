@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 
 import { setMeta } from '../crdt/document'
 import type { LayoutState } from '../layout/useLayout'
+import type { WriteFn } from '../view/section-utils'
 import { selFrom, selTo, storyText } from './caret'
 import type { CommandCtx } from './commands'
 import { deleteRange, insertText } from './text-edit'
@@ -22,7 +23,7 @@ import { addUserWord, userWords } from './user-words'
 export interface TextMenuProps {
 	/** Viewport position (client px). */
 	at: { x: number; y: number }
-	ctx: CommandCtx
+	ctx: CommandCtx & { write: WriteFn }
 	layout: LayoutState
 	/** Writer: Cut / Paste and the spelling items. */
 	canEdit: boolean
@@ -91,8 +92,8 @@ export function TextMenu({ at, ctx, layout, canEdit, spell, onClose, children }:
 			console.warn('pagillo paste:', err)
 		})
 		if (text === undefined) return
-		// Plain text only; Ctrl+V keeps the rich paste.
-		replaceSel(text)
+		// Plain text only; Ctrl+V keeps the rich paste. Guarded: this `editor` predates the await.
+		ctx.write(() => replaceSel(text))
 	}
 	const replace = (word: string) => {
 		// A peer edit may have moved the word since the menu opened.
@@ -124,7 +125,11 @@ export function TextMenu({ at, ctx, layout, canEdit, spell, onClose, children }:
 					/>
 					<MenuItem
 						label={t('Ignore in this publication')}
-						onClick={() => setMeta(ctx.yDoc, ctx.doc, { spellIgnore: [miss.word] })}
+						onClick={() =>
+							ctx.write(() =>
+								setMeta(ctx.yDoc, ctx.doc, { spellIgnore: [miss.word] })
+							)
+						}
 					/>
 					<MenuDivider />
 				</>

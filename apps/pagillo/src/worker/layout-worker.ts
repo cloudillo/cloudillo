@@ -20,7 +20,8 @@ import {
 	glyphPath,
 	initHarfBuzz,
 	loadParagraphFaces,
-	type PageDL
+	type PageDL,
+	type Paragraph
 } from '@cloudillo/typeset'
 import { type PdfDownsample, writePdf } from '@cloudillo/typeset/pdf'
 import * as Y from 'yjs'
@@ -34,6 +35,7 @@ import {
 	type MainToWorker,
 	type PdfExportOptions,
 	pageKey,
+	retryDelay,
 	type WorkerToMain
 } from './protocol'
 import { spellCheck, spellConfig, spellSuggest } from './spell'
@@ -54,6 +56,11 @@ const TAIL_DELAY_MS = 400
 let tail: ReturnType<typeof setTimeout> | undefined
 /** What the next pass is: an edit (up to viewport end + 2 pages), the first one, or the tail. */
 let pass: 'edit' | 'init' | 'tail' = 'edit'
+/** Paragraphs whose faces are not loaded yet; outlives a failed download. */
+let fresh: Paragraph[] = []
+/** The scheduled font retry, and how many have run since the last successful load. */
+let retry: ReturnType<typeof setTimeout> | undefined
+let retries = 0
 /** font file → gids whose outlines main already has. */
 const sent = new Map<string, Set<number>>()
 
@@ -73,10 +80,30 @@ function spellSrc() {
 	}
 }
 
+/** A font download failed: `run` retries instead of stopping the engine. */
+class FontFetchError extends Error {}
+
 async function fetchBytes(url: string): Promise<ArrayBuffer> {
-	const res = await fetch(fontBase + url)
-	if (!res.ok) throw new Error(`font ${url}: HTTP ${res.status}`)
-	return res.arrayBuffer()
+	try {
+		const res = await fetch(fontBase + url)
+		if (!res.ok) throw new Error(`HTTP ${res.status}`)
+		return await res.arrayBuffer()
+	} catch (err) {
+		throw new FontFetchError(`font ${url}: ${err instanceof Error ? err.message : err}`)
+	}
+}
+
+/** Load the faces of every paragraph new since the last successful load. */
+async function loadFresh(ad: PublicationAdapter): Promise<void> {
+	if (fresh.length) {
+		// Left from a failed load: an edit may have replaced the text that needed the font.
+		const live = new Set([...ad.storyMap().values()].flatMap((s) => s.paragraphs))
+		fresh = fresh.filter((p) => live.has(p))
+	}
+	fresh = fresh.concat(ad.drainFresh())
+	await loadParagraphFaces(fresh, ad.styles, registry, fetchBytes)
+	fresh = []
+	retries = 0
 }
 
 /** Outlines of glyphs on these pages that main has not received yet. Before transfer. */
@@ -129,7 +156,17 @@ async function run(): Promise<void> {
 		await initHarfBuzz()
 		while (dirty && adapter) {
 			dirty = false
-			await loadParagraphFaces(adapter.drainFresh(), adapter.styles, registry, fetchBytes)
+			clearTimeout(retry)
+			retry = undefined
+			try {
+				await loadFresh(adapter)
+			} catch (err) {
+				if (!(err instanceof FontFetchError)) throw err
+				// Main keeps the old pages. An edit that arrived meanwhile retries right away.
+				post({ type: 'fontError', message: err.message })
+				retry = setTimeout(retryFonts, retryDelay(retries))
+				continue
+			}
 			// Edits that arrived while loading may need more faces: load again before laying out.
 			if (dirty) continue
 			const kind = pass
@@ -165,6 +202,16 @@ async function run(): Promise<void> {
 	} finally {
 		running = false
 	}
+}
+
+/** The scheduled font retry, by its timer or early from main. */
+function retryFonts(): void {
+	if (retry === undefined) return
+	clearTimeout(retry)
+	retry = undefined
+	retries++
+	dirty = true
+	if (!running) void run()
 }
 
 function runTail(): void {
@@ -348,6 +395,9 @@ self.onmessage = (e: MessageEvent<MainToWorker>) => {
 			void spellSuggest(msg.word, msg.lang).then((words) =>
 				post({ type: 'spell.suggestions', id: msg.id, words })
 			)
+			return
+		case 'retryFonts':
+			retryFonts()
 			return
 		case 'init':
 			fontBase = msg.fontBase

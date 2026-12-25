@@ -38,6 +38,7 @@ import {
 	floatFrameId,
 	type MarkerWins,
 	markerWins,
+	storyMarks,
 	toEnginePublication
 } from '../crdt/type-converters.js'
 import { copyFrames, pasteDelta, readDelta, readFrames } from '../editor/clipboard.js'
@@ -138,6 +139,27 @@ describe('adapter marker resolution', () => {
 			anchor: { txt: 'S', rel: 'text', side: 'r' },
 			wCol: 0.5
 		})
+	})
+})
+
+describe('markerWins', () => {
+	it.each<[string, DeltaOp[], number]>([
+		['no markers', [{ insert: 'ab' }, IMG, end], 0],
+		['a marker and its duplicate', [{ insert: 'ab' }, marker('A'), marker('A'), end], 1],
+		['a frame-less marker', [marker('X'), end], 0],
+		['a legacy float', [{ insert: 'ab' }, FLOAT, end], 1],
+		['a marker and a legacy float', [marker('A'), FLOAT, end], 2]
+	])('equals a full conversion: %s', (_, ops, size) => {
+		const { doc, t } = setup(ops)
+		doc.f.set('A', newFrameMap(img('S')))
+		const full = storyMarks(doc, 'S')
+		deltaToParagraphs(t.toDelta() as DeltaOp[], '', full)
+		const before = structuredClone(t.toDelta())
+		// Twice: the second call reads the shared cached delta the first one converted.
+		expect(markerWins(doc, 'S')).toEqual(full.wins)
+		expect(markerWins(doc, 'S')).toEqual(full.wins)
+		expect(full.wins.size).toBe(size)
+		expect(t.toDelta()).toEqual(before)
 	})
 })
 

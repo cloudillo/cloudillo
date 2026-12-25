@@ -18,6 +18,7 @@ import {
 	markdownOps,
 	parseMarkdown
 } from '../editor/markdown.js'
+import { createPublicationUndo } from '../editor/undo.js'
 
 function setup(sec: Partial<StoredSection> = {}) {
 	const yDoc = new Y.Doc()
@@ -71,10 +72,7 @@ function load(s: Setup, md: string) {
 	return { parsed, paras: paragraphs(s.t) }
 }
 
-const undoManager = ({ yDoc, doc }: Setup) =>
-	new Y.UndoManager([doc.tx, doc.f, doc.st, doc.ms, doc.s], {
-		trackedOrigins: new Set([yDoc.clientID])
-	})
+const undoManager = ({ yDoc, doc }: Setup) => createPublicationUndo(yDoc, doc)
 
 function section(s: Setup, md: string, index = 1) {
 	const r = addMarkdownSection(s.yDoc, s.doc, parse(s, md), 's1', index)
@@ -221,13 +219,11 @@ describe('Code style', () => {
 		expect(styleNamed(s, 'Code')).toHaveLength(1)
 	})
 
-	it('is created again when an undo removed it but left the styleMap entry', () => {
+	it('is created again when the styleMap entry names a removed style', () => {
 		const s = setup()
-		const um = undoManager(s)
 		section(s, CODE_BLOCK)
 		const old = readMeta(s.doc.m).styleMap.code as string
-		um.undo()
-		expect(styleOf(s.doc, old)).toBeUndefined()
+		s.doc.st.delete(old)
 		expect(readMeta(s.doc.m).styleMap.code).toBe(old)
 
 		const { paras } = load(s, CODE_BLOCK)
@@ -314,13 +310,15 @@ describe('addMarkdownSection', () => {
 		expect(s.doc.secs.length).toBe(1)
 	})
 
-	it('is one undo step, which leaves the id in secs', () => {
+	it('is one undo step, which removes the id from secs and the Code style', () => {
 		const s = setup()
 		const um = undoManager(s)
-		const r = section(s, '# a\n')
+		const r = section(s, CODE_BLOCK)
 		um.undo()
 		expect(sectionOf(s.doc, r.id)).toBeUndefined()
-		expect(s.doc.secs.toArray()).toContain(r.id)
+		expect(s.doc.secs.toArray()).toEqual(['s1'])
+		expect(styleNamed(s, 'Code')).toHaveLength(0)
+		expect(readMeta(s.doc.m).styleMap.code).toBeUndefined()
 		expect(um.canUndo()).toBe(false)
 	})
 })

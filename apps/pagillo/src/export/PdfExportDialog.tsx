@@ -30,7 +30,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import type * as Y from 'yjs'
 
-import { setMeta } from '../crdt/document'
+import { META_ORIGIN, setMeta } from '../crdt/document'
 import { frameOf, framesOf } from '../crdt/entities'
 import type { YPagilloDocument } from '../crdt/stored-types'
 import { readMeta } from '../crdt/type-converters'
@@ -197,10 +197,12 @@ export function PdfExportDialog(props: PdfExportDialogProps) {
 			const name = sanitizeFilename(fileName.trim() || 'untitled.pdf')
 			downloadBlob(e.blob, /\.pdf$/i.test(name) ? name : `${name}.pdf`)
 			if (writer)
-				setMeta(yDoc, doc, {
-					pdf: { downsample, pdfa },
-					exportedAt: new Date().toISOString()
-				})
+				setMeta(
+					yDoc,
+					doc,
+					{ pdf: { downsample, pdfa }, exportedAt: new Date().toISOString() },
+					META_ORIGIN
+				)
 			if (e.missing > 0) setMissing(e.missing)
 			if (e.missing === 0 && bad === 0) onClose()
 		})

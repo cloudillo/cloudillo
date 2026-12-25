@@ -37,6 +37,9 @@ export function isEmptyPublication(doc: YPagilloDocument): boolean {
 	return doc.secs.length === 0
 }
 
+/** `setMeta` origin of the engine and export stamps: not the local clientID, so never undone. */
+export const META_ORIGIN = 'pagillo-meta'
+
 /**
  * Write meta keys; `undefined` deletes the key. `styleMap`/`spellIgnore` (and legacy `fonts`) **merge** as
  * flat `<name>/<entry>` keys on `m` (no nested types, which concurrent creators would race to
@@ -44,7 +47,12 @@ export function isEmptyPublication(doc: YPagilloDocument): boolean {
  * `undefined` entry value deletes that entry, unlisted entries stay. An `undefined` collection
  * deletes all its entries.
  */
-export function setMeta(yDoc: Y.Doc, doc: YPagilloDocument, patch: Partial<StoredMeta>): void {
+export function setMeta(
+	yDoc: Y.Doc,
+	doc: YPagilloDocument,
+	patch: Partial<StoredMeta>,
+	origin: unknown = yDoc.clientID
+): void {
 	yDoc.transact(() => {
 		for (const [k, v] of Object.entries(patch)) {
 			if (!META_COLLECTIONS.has(k)) {
@@ -65,7 +73,7 @@ export function setMeta(yDoc: Y.Doc, doc: YPagilloDocument, patch: Partial<Store
 				else if (doc.m.get(pre + ek) !== ev) doc.m.set(pre + ek, ev)
 			}
 		}
-	}, yDoc.clientID)
+	}, origin)
 }
 
 // vim: ts=4

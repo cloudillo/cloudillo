@@ -11,7 +11,7 @@ import { marked } from 'marked'
 import type * as Y from 'yjs'
 
 import { setMeta } from '../crdt/document'
-import { sectionOf, styleOf } from '../crdt/entities'
+import { sectionIds, sectionOf, styleOf } from '../crdt/entities'
 import { addSection } from '../crdt/section-ops'
 import type { StyleMapKey, YPagilloDocument } from '../crdt/stored-types'
 import { addStyle } from '../crdt/style-ops'
@@ -57,8 +57,8 @@ export function parseMarkdown(
 }
 
 /**
- * The story ops of `parsed`, creating the Code style first if it needs one (`m` is outside the
- * undo scope, so an undo can leave `styleMap.code` naming a removed style). Call inside a
+ * The story ops of `parsed`, creating the Code style first if it needs one (`styleMap.code`
+ * can name a removed style: a peer deleted it, or an older version undid it). Call inside a
  * transaction.
  */
 export function markdownOps(yDoc: Y.Doc, doc: YPagilloDocument, parsed: ParsedMarkdown): DeltaOp[] {
@@ -124,7 +124,7 @@ export function fillFirstSection(
 	doc: YPagilloDocument,
 	parsed: ParsedMarkdown
 ): boolean {
-	const story = sectionOf(doc, doc.secs.get(0))?.story
+	const story = sectionOf(doc, sectionIds(doc)[0])?.story
 	const t = story ? doc.tx.get(story) : undefined
 	if (!t) return false
 	yDoc.transact(() => {

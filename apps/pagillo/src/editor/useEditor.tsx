@@ -85,6 +85,24 @@ export interface Editor {
 
 type Echo = C.CaretBox & { pages: Map<string, PageDL> }
 
+/**
+ * Call `move` with an offset mapper for every change of story `t`, except while `own` is set
+ * (`edit()` places its caret itself). Returns the unsubscribe.
+ */
+export function followStory(
+	t: Y.Text,
+	own: { readonly current: boolean },
+	move: (map: (off: number) => number) => void
+): () => void {
+	const obs = (e: Y.YTextEvent) => {
+		if (own.current) return
+		const { delta } = e
+		move((off) => C.mapOffset(delta, off))
+	}
+	t.observe(obs)
+	return () => t.unobserve(obs)
+}
+
 export function useEditor({
 	yDoc,
 	doc,
@@ -122,27 +140,24 @@ export function useEditor({
 	const cur = React.useRef({ sel, comp, echo: liveEcho })
 	cur.current = { sel, comp, echo: liveEcho }
 
-	// Remote edits shift the local selection (our own writes set it explicitly).
+	/** Access now: handlers resuming after a dialog hold the `editor` of an earlier render. */
+	const access = React.useRef({ canInput, readOnlyReason: layout.readOnlyReason })
+	access.current = { canInput, readOnlyReason: layout.readOnlyReason }
+
+	/** True while `edit()` runs its transaction (Yjs calls observers before `transact` returns). */
+	const editing = React.useRef(false)
+	// Every other change of the story shifts the selection: remote edits, undo, frame operations.
 	const story = sel?.story
 	React.useEffect(() => {
 		const t = story ? doc.tx.get(story) : undefined
 		if (!t) return
-		const obs = (e: Y.YTextEvent, tr: Y.Transaction) => {
-			if (tr.origin === yDoc.clientID) return
+		return followStory(t, editing, (at) => {
 			const map = (s: C.EditorSelection | undefined) =>
-				s && s.story === story
-					? {
-							...s,
-							anchor: C.mapOffset(e.delta, s.anchor),
-							head: C.mapOffset(e.delta, s.head)
-						}
-					: s
+				s && s.story === story ? { ...s, anchor: at(s.anchor), head: at(s.head) } : s
 			cur.current.sel = map(cur.current.sel)
 			setSel(map)
-		}
-		t.observe(obs)
-		return () => t.unobserve(obs)
-	}, [doc, yDoc, story])
+		})
+	}, [doc, story])
 
 	const lines = (id: string) => index.stories.get(id) ?? []
 	const textOf = (id: string) => {
@@ -162,8 +177,8 @@ export function useEditor({
 
 	/** Whether a local edit of `story` may run now (reports a `readOnlyReason` refusal). */
 	const canEdit = (story: string): boolean => {
-		if (!canInput) return false
-		if (layout.readOnlyReason) {
+		if (!access.current.canInput) return false
+		if (access.current.readOnlyReason) {
 			onRefusedEdit?.(story)
 			return false
 		}
@@ -177,9 +192,14 @@ export function useEditor({
 		const t = doc.tx.get(s.story)
 		if (!t) return false
 		let caret: number | undefined
-		yDoc.transact(() => {
-			caret = fn(t, C.selFrom(s), C.selTo(s))
-		}, yDoc.clientID)
+		editing.current = true
+		try {
+			yDoc.transact(() => {
+				caret = fn(t, C.selFrom(s), C.selTo(s))
+			}, yDoc.clientID)
+		} finally {
+			editing.current = false
+		}
 		if (caret !== undefined) select({ story: s.story, anchor: caret, head: caret })
 		else setReveal((n) => n + 1)
 		return true

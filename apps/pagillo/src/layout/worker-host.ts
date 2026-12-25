@@ -26,6 +26,8 @@ export interface LayoutHost {
 	setSpell(on?: boolean, words?: string[]): void
 	/** Spelling suggestions for `word` in `lang` (`[]` when none or the worker stopped). */
 	suggest(word: string, lang: string): Promise<string[]>
+	/** Retry a failed font download now (after a `fontError`). */
+	retryFonts(): void
 	dispose(): void
 }
 
@@ -119,6 +121,9 @@ export function startLayoutWorker(yDoc: Y.Doc, onMessage: (msg: WorkerToMain) =>
 				suggests.set(id, res)
 				post({ type: 'spell.suggest', id, word, lang })
 			})
+		},
+		retryFonts() {
+			post({ type: 'retryFonts' })
 		},
 		dispose() {
 			yDoc.off('update', onUpdate)

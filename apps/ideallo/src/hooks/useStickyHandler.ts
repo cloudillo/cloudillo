@@ -12,6 +12,7 @@
  * shouldRemoveOnEditEnd.
  */
 
+import type { EditFn } from '@cloudillo/crdt'
 import * as React from 'react'
 import type * as Y from 'yjs'
 
@@ -23,6 +24,7 @@ import type { CurrentStyle } from './useIdealloDocument.js'
 export interface UseStickyHandlerOptions {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
+	edit: EditFn
 	currentStyle: CurrentStyle
 	enabled: boolean
 	/** The shared editor's startEditing - the new note is typed into immediately */
@@ -38,7 +40,7 @@ const DEFAULT_STICKY_HEIGHT = 200
 const DEFAULT_STICKY_FILL = 'yellow-p' // Pastel yellow from palette
 
 export function useStickyHandler(options: UseStickyHandlerOptions) {
-	const { yDoc, doc, currentStyle, enabled, startEditing, onObjectCreated } = options
+	const { yDoc, doc, edit, currentStyle, enabled, startEditing, onObjectCreated } = options
 
 	/**
 	 * Handle pointer down on canvas - create new sticky and enter edit mode
@@ -84,7 +86,8 @@ export function useStickyHandler(options: UseStickyHandlerOptions) {
 				}
 			}
 
-			const objectId = addObject(yDoc, doc, obj)
+			const objectId = edit(() => addObject(yDoc, doc, obj))
+			if (!objectId) return
 
 			// Enter edit mode immediately, through the shared slot
 			const created = getObject(doc, objectId)
@@ -92,7 +95,7 @@ export function useStickyHandler(options: UseStickyHandlerOptions) {
 
 			onObjectCreated?.(objectId)
 		},
-		[enabled, yDoc, doc, currentStyle, startEditing, onObjectCreated]
+		[enabled, yDoc, doc, edit, currentStyle, startEditing, onObjectCreated]
 	)
 
 	// Memoize return value to prevent infinite re-render loops

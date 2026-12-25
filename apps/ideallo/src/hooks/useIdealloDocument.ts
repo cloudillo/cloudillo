@@ -6,9 +6,16 @@
  * Simpler than prezillo - no views/containers, just a flat object list
  */
 
-import { getAppBus } from '@cloudillo/core'
-import { initPresence } from '@cloudillo/crdt'
-import { useCloudilloEditor, useDocSchemaGate, useMigrateMode } from '@cloudillo/react'
+import { useTextMeasureRev } from '@cloudillo/canvas-text'
+import type { PresenceBox } from '@cloudillo/canvas-tools'
+import { getAppBus, readPresenceUser } from '@cloudillo/core'
+import { type Editor, initPresence, type LivePresence } from '@cloudillo/crdt'
+import {
+	useCloudilloEditor,
+	useDocEditor,
+	useDocSchemaGate,
+	useMigrateMode
+} from '@cloudillo/react'
 import * as React from 'react'
 import { useY } from 'react-yjs'
 import type { Awareness } from 'y-protocols/awareness'
@@ -17,6 +24,7 @@ import * as Y from 'yjs'
 
 import type {
 	ArrowStyle,
+	ObjectId,
 	Routing,
 	StoredObject,
 	TextAlign,
@@ -57,11 +65,13 @@ export interface IdealloPresence {
 	}
 	shape?: ShapePreview
 	editing?: {
-		objectIds: string[]
-		// 'connector' is a terminal being dragged on an existing arrow
-		action: 'drag' | 'resize' | 'rotate' | 'connector'
-		dx: number
-		dy: number
+		action: 'drag' | 'resize' | 'rotate'
+		/** Where each object is going: its box there, as `getObjectBounds` measures it */
+		objects: PresenceBox[]
+		/** The same drag as clients up to 0.8.23 send and read it; they draw no other action */
+		objectIds?: string[]
+		dx?: number
+		dy?: number
 	}
 }
 
@@ -99,8 +109,8 @@ export interface UseIdealloDocumentResult {
 
 	// Reactive data (re-renders on change)
 	objects: Record<string, StoredObject> | null
-	order: string[] | null // z-order array (backmost first)
-	textContent: Record<string, string> | null // Text content (serialized), triggers re-render on changes
+	order: string[] | null // z-order array (backmost first), each id once
+	geometryRev: number // Bumped when geometry or a text changes, or texts must be measured again
 
 	// Canvas navigation
 	canvasOffset: { x: number; y: number }
@@ -120,18 +130,40 @@ export interface UseIdealloDocumentResult {
 	setCurrentStyle: React.Dispatch<React.SetStateAction<CurrentStyle>>
 
 	// Undo/redo
-	undoManager: Y.UndoManager | null
 	canUndo: boolean
 	canRedo: boolean
-	undo: () => void
-	redo: () => void
+	/** Run a user action as one undo step remembering the given object ids; refused when read-only */
+	edit: Editor<ObjectId[]>['edit']
+	/** Finish an earlier edit within its undo step, see `Editor.followUp` */
+	followUp: Editor<ObjectId[]>['followUp']
+	/** Undo/redo one step; returns the object ids to select (null: none stored). Stable. */
+	undo: () => ObjectId[] | null
+	redo: () => ObjectId[] | null
 
 	// Awareness/presence
 	awareness: Awareness | null
+	/** Throttled publishing of our own cursor and previews; null while there is no provider */
+	live: LivePresence | null
 	remotePresence: Map<number, IdealloPresence>
 }
 
 const APP_NAME = 'ideallo'
+
+/** Gesture previews in `IdealloPresence` */
+const LIVE_FIELDS = ['cursor', 'drawing', 'shape', 'erasing', 'editing'] as const
+
+/** The other clients' states. `user` is made safe to render: a peer can publish anything there */
+export function readRemotePresence(
+	states: Map<number, Record<string, unknown>>,
+	localClientId: number
+): Map<number, IdealloPresence> {
+	const presence = new Map<number, IdealloPresence>()
+	states.forEach((state, clientId) => {
+		if (clientId === localClientId || !state) return
+		presence.set(clientId, { ...state, user: readPresenceUser(state) ?? { name: '' } })
+	})
+	return presence
+}
 
 export function useIdealloDocument(): UseIdealloDocumentResult {
 	const editor = useCloudilloEditor(APP_NAME)
@@ -156,8 +188,26 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 	// Observe reactive CRDT data
 	// useY uses observeDeep, so it should trigger on nested Y.Text changes too
 	const objects = useY(doc.o)
-	const order = useY(doc.r)
-	const textContent = useY(doc.txt)
+	const rawOrder = useY(doc.r)
+	// Concurrent reorders can store an id twice; first copy wins, as in getAllObjects
+	const order = React.useMemo(() => rawOrder && [...new Set(rawOrder)], [rawOrder])
+
+	// A counter rather than useY: useY would serialise every path string of the board on each
+	// change just to say that something changed. The texts are here as well: a change of their
+	// content or formatting can change the height of the box
+	const [geometryRev, setGeometryRev] = React.useState(0)
+	React.useEffect(() => {
+		const bump = () => setGeometryRev((rev) => rev + 1)
+		doc.geo.observeDeep(bump)
+		doc.paths.observeDeep(bump)
+		doc.txt.observeDeep(bump)
+		return () => {
+			doc.geo.unobserveDeep(bump)
+			doc.paths.unobserveDeep(bump)
+			doc.txt.unobserveDeep(bump)
+		}
+	}, [doc])
+	const textMeasureRev = useTextMeasureRev()
 
 	// Canvas navigation state
 	const [canvasOffset, setCanvasOffset] = React.useState({ x: 0, y: 0 })
@@ -204,71 +254,25 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 		})
 	}, [cloudillo.yDoc, doc])
 
-	/*
-	 * Tear the manager down with the component - and with any yDoc/doc identity change, since the
-	 * memo above then builds a replacement.
-	 *
-	 * A UndoManager registers an `afterTransaction` observer on the Y.Doc plus one observer per
-	 * tracked type. Left alone, a discarded manager keeps observing a live document and keeps its
-	 * whole undo/redo stack (every deleted object it could restore) reachable, for as long as the
-	 * document lives. destroy() unregisters all of it and clears the stacks.
-	 */
-	React.useEffect(() => () => undoManager.destroy(), [undoManager])
-
-	/*
-	 * After sync, clientID may change (a reused clientId is assigned post-sync in openYDoc), so the
-	 * new one has to be tracked or local edits stop landing on the undo stack.
-	 *
-	 * The PREVIOUS id is removed on cleanup. trackedOrigins is a plain Set that only ever grew:
-	 * without this, a doc that re-synced repeatedly accumulated one dead clientID per sync, each of
-	 * them a live match for any transaction a future peer happens to open under that id.
-	 */
-	React.useEffect(() => {
-		if (!cloudillo.synced) return
-		const clientID = cloudillo.yDoc.clientID
-		if (undoManager.trackedOrigins.has(clientID)) return
-		undoManager.trackedOrigins.add(clientID)
-		return () => {
-			undoManager.trackedOrigins.delete(clientID)
-		}
-	}, [cloudillo.synced, cloudillo.yDoc, undoManager])
-
-	const [canUndo, setCanUndo] = React.useState(false)
-	const [canRedo, setCanRedo] = React.useState(false)
-
-	// Update undo/redo state
-	React.useEffect(() => {
-		const updateState = () => {
-			setCanUndo(undoManager.undoStack.length > 0)
-			setCanRedo(undoManager.redoStack.length > 0)
-		}
-
-		undoManager.on('stack-item-added', updateState)
-		undoManager.on('stack-item-popped', updateState)
-		undoManager.on('stack-cleared', updateState)
-
-		return () => {
-			undoManager.off('stack-item-added', updateState)
-			undoManager.off('stack-item-popped', updateState)
-			undoManager.off('stack-cleared', updateState)
-		}
-	}, [undoManager])
-
-	const undo = React.useCallback(() => {
-		undoManager.undo()
-	}, [undoManager])
-
-	const redo = React.useCallback(() => {
-		undoManager.redo()
-	}, [undoManager])
+	const awareness = cloudillo.provider?.awareness ?? null
+	const {
+		editor: docEditor,
+		live,
+		canUndo,
+		canRedo
+	} = useDocEditor<ObjectId[]>({
+		yDoc: cloudillo.yDoc,
+		synced: cloudillo.synced,
+		access: cloudillo.access,
+		awareness,
+		undoManager,
+		liveFields: LIVE_FIELDS
+	})
 
 	// Remote presence state
 	const [remotePresence, setRemotePresence] = React.useState<Map<number, IdealloPresence>>(
 		new Map()
 	)
-
-	// Get awareness instance
-	const awareness = cloudillo.provider?.awareness ?? null
 
 	// Publish who we are. `initPresence` writes the same shape every Cloudillo
 	// app uses, under the same `user` field.
@@ -295,15 +299,7 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 		if (!awareness) return
 
 		const handler = () => {
-			const states = awareness.getStates()
-			const localClientId = awareness.clientID
-			const newPresence = new Map<number, IdealloPresence>()
-
-			states.forEach((state: Record<string, unknown>, clientId: number) => {
-				if (clientId !== localClientId && state) {
-					newPresence.set(clientId, state as unknown as IdealloPresence)
-				}
-			})
+			const newPresence = readRemotePresence(awareness.getStates(), awareness.clientID)
 
 			// Serialize for comparison (awareness states are new objects each time)
 			const serialized = JSON.stringify(Array.from(newPresence.entries()))
@@ -328,7 +324,7 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 		// Reactive data
 		objects,
 		order,
-		textContent,
+		geometryRev: geometryRev + textMeasureRev,
 
 		// Canvas navigation
 		canvasOffset,
@@ -347,14 +343,16 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 		setCurrentStyle,
 
 		// Undo/redo
-		undoManager,
 		canUndo,
 		canRedo,
-		undo,
-		redo,
+		edit: docEditor.edit,
+		followUp: docEditor.followUp,
+		undo: docEditor.undo,
+		redo: docEditor.redo,
 
 		// Awareness/presence
 		awareness,
+		live,
 		remotePresence
 	}
 }

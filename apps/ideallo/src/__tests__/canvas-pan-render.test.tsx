@@ -24,7 +24,7 @@ import * as Y from 'yjs'
 
 import { Canvas, type CanvasHandle } from '../components/Canvas.js'
 import type { Bounds, ObjectId, StoredObject } from '../crdt/index.js'
-import { getOrCreateDocument } from '../crdt/index.js'
+import { getOrCreateDocument, toObjectId } from '../crdt/index.js'
 
 class StubResizeObserver {
 	observe() {}
@@ -39,6 +39,7 @@ beforeAll(() => {
 // Stable identities: CanvasScene memoises against these, so a fresh literal per render would be a
 // re-render of its own and would hide the very thing under test
 const NO_SELECTION: Set<ObjectId> = new Set()
+const TWO_SELECTED: Set<ObjectId> = new Set([toObjectId('box'), toObjectId('box2')])
 const NO_PRESENCE = new Map()
 const OBJECTS: Record<string, StoredObject> = { box: { t: 'R', xy: [0, 0], wh: [100, 100] } }
 const ORDER = ['box']
@@ -66,10 +67,19 @@ function setup(initialSelection: Bounds | null) {
 		scaleChanges++
 	}
 
-	function Harness({ selectionBounds }: { selectionBounds: Bounds | null }) {
+	function Harness({
+		selectionBounds,
+		selectedIds = NO_SELECTION
+	}: {
+		selectionBounds: Bounds | null
+		selectedIds?: Set<ObjectId>
+	}) {
 		return (
-			// setViewport resolves the viewport through `.ideallo-app svg`, as the real app does
+			// The header icon is a decoy: like the DocBar's, it comes before the board's svg
 			<div className="ideallo-app">
+				<header>
+					<svg aria-hidden="true" />
+				</header>
 				<Canvas
 					ref={canvasRef}
 					doc={doc}
@@ -79,7 +89,7 @@ function setup(initialSelection: Bounds | null) {
 					shapePreview={null}
 					remotePresence={NO_PRESENCE}
 					activeTool="select"
-					selectedIds={NO_SELECTION}
+					selectedIds={selectedIds}
 					selectionBounds={selectionBounds}
 					selectedObjectRotation={0}
 					selectedObjectPivotX={0.5}
@@ -125,7 +135,7 @@ function setup(initialSelection: Bounds | null) {
 		return rect ? [Number(rect.getAttribute('x')), Number(rect.getAttribute('y'))] : null
 	}
 
-	return { view, pan, zoom, overlayBox, scaleChanges: () => scaleChanges, Harness }
+	return { view, canvasRef, pan, zoom, overlayBox, scaleChanges: () => scaleChanges, Harness }
 }
 
 describe('Canvas pan cost', () => {
@@ -167,6 +177,39 @@ describe('Canvas pan cost', () => {
 		})
 
 		expect(overlayBox()).toEqual([-200, 0])
+	})
+
+	it('measures the board, not an icon that comes before it', () => {
+		const realRect = Element.prototype.getBoundingClientRect
+		Element.prototype.getBoundingClientRect = function (this: Element) {
+			return this.closest('header') ? new DOMRect(0, 0, 20, 20) : new DOMRect(0, 0, 800, 600)
+		}
+		try {
+			const { canvasRef, pan, overlayBox } = setup(BOX_BOUNDS)
+
+			// World (0, 0), the box's corner, goes to the centre of the board and zooming keeps it
+			pan(0)
+			expect(overlayBox()).toEqual([400, 300])
+			act(() => canvasRef.current?.zoomIn())
+			expect(overlayBox()).toEqual([400, 300])
+			act(() => canvasRef.current?.zoomOut())
+			expect(overlayBox()).toEqual([400, 300])
+		} finally {
+			Element.prototype.getBoundingClientRect = realRect
+		}
+	})
+
+	it('draws a multi-selection as an outline without handles', () => {
+		const { view, overlayBox, Harness } = setup(null)
+
+		act(() => {
+			view.rerender(<Harness selectionBounds={BOX_BOUNDS} selectedIds={TWO_SELECTED} />)
+		})
+
+		expect(overlayBox()).toBeNull()
+		const outline = view.container.querySelector('.ideallo-selection-outline')
+		expect(outline).not.toBeNull()
+		expect(outline?.classList.contains('locked')).toBe(false)
 	})
 
 	// Gated on the scale: app.tsx answers onScaleChange with a setState of the value it holds

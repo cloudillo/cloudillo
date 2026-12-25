@@ -6,7 +6,9 @@
  * All mutations are wrapped in yDoc.transact() for batching
  */
 
+import { type DeltaOp, measureRichTextHeight } from '@cloudillo/canvas-text'
 import { type ZOrderOp, zOrderTarget } from '@cloudillo/canvas-tools'
+import { dropRepeats } from '@cloudillo/crdt'
 import { LAYOUT_ORIGIN, naturalSizeChanged } from '@cloudillo/react'
 import * as Y from 'yjs'
 
@@ -23,6 +25,7 @@ import {
 	toShapeGeometry
 } from '../connectors/resolve.js'
 import { shapeBoundsCenter } from '../connectors/types.js'
+import { objectTextLayout } from '../utils/object-text.js'
 import type { ObjectId } from './ids.js'
 import { generateObjectId } from './ids.js'
 import type {
@@ -98,15 +101,6 @@ export type ObjectUpdateFields = Partial<{
 }>
 
 /**
- * Transaction origin for writes that FOLLOW from an edit rather than being one.
- *
- * Deliberately not the client id, so the UndoManager skips it: the auto-grown height of a note is
- * a consequence of typing, and making it a second undo step means one Ctrl+Z that only shrinks a
- * box the user never sized by hand.
- */
-export { LAYOUT_ORIGIN }
-
-/**
  * Update an object with fields that may come from any variant.
  * Centralizes the Partial<IdealloObject> cast so callers don't need `as any`.
  */
@@ -114,10 +108,9 @@ export function updateObjectFields(
 	yDoc: Y.Doc,
 	doc: YIdealloDocument,
 	objectId: ObjectId,
-	updates: ObjectUpdateFields,
-	origin?: unknown
+	updates: ObjectUpdateFields
 ): void {
-	updateObject(yDoc, doc, objectId, updates as Partial<IdealloObject>, origin)
+	updateObject(yDoc, doc, objectId, updates as Partial<IdealloObject>)
 }
 
 /**
@@ -389,6 +382,18 @@ export function getObject(doc: YIdealloDocument, objectId: ObjectId): IdealloObj
 	return tryExpandObject(objectId, stored, doc) ?? undefined
 }
 
+/** Height the text of a sticky or a text label needs at `width`; 0 when it cannot be measured */
+export function measureObjectText(
+	doc: YIdealloDocument,
+	object: StickyObject | TextObject,
+	width: number = object.width
+): number {
+	const yText = getObjectYText(doc, object.id)
+	if (!yText) return 0
+	const { baseStyle, padding } = objectTextLayout(object)
+	return measureRichTextHeight(yText.toDelta() as DeltaOp[], width, baseStyle, { padding })
+}
+
 /** Logged once per id, so an unreadable object does not spam the console on every render */
 const warnedUnreadable = new Set<string>()
 
@@ -399,6 +404,10 @@ const warnedUnreadable = new Set<string>()
  * for a known type with broken fields (e.g. no `xy`): one throw would blank the whole canvas
  * instead of hiding one object. The record is left untouched, so a peer that does understand it
  * keeps rendering it and an upgrade brings it back here.
+ *
+ * A sticky and a text label come back tall enough for their text: the stored height is their
+ * minimum. That height is only for reading and never goes into the document, which is why
+ * expandObject(), the base of every update, does not have it.
  */
 export function tryExpandObject(
 	id: ObjectId,
@@ -406,7 +415,13 @@ export function tryExpandObject(
 	doc: YIdealloDocument
 ): IdealloObject | null {
 	try {
-		return expandObject(id, stored, doc)
+		const object = expandObject(id, stored, doc)
+		if (object.type === 'sticky' || object.type === 'text') {
+			const needed = measureObjectText(doc, object)
+			// Written this way round so a malformed stored height loses too
+			if (needed && !(object.height >= needed)) object.height = needed
+		}
+		return object
 	} catch (err) {
 		if (!warnedUnreadable.has(id)) {
 			warnedUnreadable.add(id)
@@ -424,10 +439,12 @@ export function tryExpandObject(
  *
  * An unknown stored `t` comes back as an UnknownObject placeholder; a malformed record is
  * SKIPPED, not fatal - see tryExpandObject.
+ *
+ * Concurrent reorders can leave an id in `doc.r` twice; its first (backmost) copy wins.
  */
 export function getAllObjects(doc: YIdealloDocument): IdealloObject[] {
 	const objects: IdealloObject[] = []
-	const order = doc.r.toArray()
+	const order = new Set(doc.r.toArray())
 	for (const id of order) {
 		const stored = doc.o.get(id)
 		if (!stored) continue
@@ -453,16 +470,14 @@ export function getAllResolvedObjects(doc: YIdealloDocument): IdealloObject[] {
  * Note: For text/geometry content updates, use updateObjectText/updateObjectGeometry
  * This function only updates object metadata and style, not content
  *
- * `origin` defaults to the client id, which is what the UndoManager tracks. Pass something else -
- * the auto-grow height write does - to keep a change off the undo stack: a size the user never
- * asked for should not be its own Ctrl+Z step.
+ * Works on the stored height, not on the one grown to fit the text (see tryExpandObject): pass
+ * `height` only when the user changed it.
  */
 export function updateObject(
 	yDoc: Y.Doc,
 	doc: YIdealloDocument,
 	objectId: ObjectId,
-	updates: Partial<IdealloObject>,
-	origin: unknown = yDoc.clientID
+	updates: Partial<IdealloObject>
 ): void {
 	const existing = doc.o.get(objectId)
 	if (!existing) return
@@ -489,7 +504,7 @@ export function updateObject(
 
 	yDoc.transact(() => {
 		doc.o.set(objectId, compacted)
-	}, origin)
+	}, yDoc.clientID)
 }
 
 /**
@@ -715,7 +730,7 @@ export function duplicateObject(
 			const sourceText = doc.txt.get(sourceTxtKey)
 			if (sourceText) {
 				const newText = new Y.Text()
-				newText.insert(0, sourceText.toString())
+				newText.applyDelta(sourceText.toDelta())
 				doc.txt.set(newId, newText) // Use new object ID as key
 			}
 			delete (duplicated as Record<string, unknown>).tid
@@ -882,23 +897,6 @@ export function ensureObjectYText(
 }
 
 /**
- * Get Y.Array for an object (Polygon only - freehand uses paths map)
- * Uses gid if set (linked copy), otherwise uses object ID as key
- * Returns undefined if object doesn't have geometry or geometry not found
- */
-export function getObjectYArray(
-	doc: YIdealloDocument,
-	objectId: ObjectId
-): Y.Array<number> | undefined {
-	const stored = doc.o.get(objectId)
-	if (!stored) return undefined
-	if (stored.t !== 'P') return undefined
-	// Use gid if set (linked copy), otherwise use object ID
-	const geoKey = stored.gid ?? objectId
-	return doc.geo.get(geoKey)
-}
-
-/**
  * Get path data for a freehand object
  * Uses pid if set (linked copy), otherwise uses object ID as key
  * Returns undefined if object is not freehand or path not found
@@ -915,6 +913,10 @@ export function getObjectPathData(doc: YIdealloDocument, objectId: ObjectId): st
 /**
  * Replace all geometry points for a polygon object
  * Note: Freehand objects use paths map (SVG strings), not geo map
+ *
+ * Writes a NEW Y.Array under the same key instead of editing the shared one: two concurrent edits
+ * then resolve to one whole outline, where delete + push on both sides would keep both sets of
+ * points.
  */
 export function replaceGeometryPoints(
 	yDoc: Y.Doc,
@@ -922,16 +924,15 @@ export function replaceGeometryPoints(
 	objectId: ObjectId,
 	points: [number, number][]
 ): void {
-	const yArray = getObjectYArray(doc, objectId)
-	if (!yArray) return
+	const stored = doc.o.get(objectId)
+	if (stored?.t !== 'P') return
+	const geoKey = stored.gid ?? objectId
+	if (!doc.geo.has(geoKey)) return
 
 	yDoc.transact(() => {
-		yArray.delete(0, yArray.length)
-		const flatPoints: number[] = []
-		for (const [x, y] of points) {
-			flatPoints.push(x, y)
-		}
-		yArray.push(flatPoints)
+		const yArray = new Y.Array<number>()
+		yArray.push(points.flat())
+		doc.geo.set(geoKey, yArray)
 	}, yDoc.clientID)
 }
 
@@ -946,6 +947,10 @@ function reorderObject(
 	operation: ZIndexOperation
 ): void {
 	yDoc.transact(() => {
+		// Heal the WHOLE array first (first copy wins): an index taken from a deduped view would
+		// land in the wrong place while any id, not just this one, is still stored twice
+		dropRepeats(doc.r)
+
 		const arr = doc.r.toArray()
 		const currentIndex = arr.indexOf(objectId)
 		if (currentIndex < 0) return

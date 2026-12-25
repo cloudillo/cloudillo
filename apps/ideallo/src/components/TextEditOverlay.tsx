@@ -21,22 +21,25 @@ export interface TextEditOverlayProps {
 	object: TextObject
 	yText?: Y.Text
 	onSave: () => void
+	/** Undo/redo keys pressed inside the editor */
+	onUndo?: () => void
+	onRedo?: () => void
 	/** Where the pointer was when editing started, so the caret lands there */
 	caretPoint?: CaretPoint
 	/** Blur into the property bar is the user styling what they are editing, not leaving it */
 	shouldIgnoreBlur?: () => boolean
 	quillRef?: React.MutableRefObject<Quill | null>
-	onHeightChange?: (height: number) => void
 }
 
 export function TextEditOverlay({
 	object,
 	yText,
 	onSave,
+	onUndo,
+	onRedo,
 	caretPoint,
 	shouldIgnoreBlur,
-	quillRef,
-	onHeightChange
+	quillRef
 }: TextEditOverlayProps) {
 	const { box, baseStyle, padding } = objectTextLayout(object)
 
@@ -52,6 +55,8 @@ export function TextEditOverlay({
 				yText={yText}
 				baseStyle={baseStyle}
 				onSave={onSave}
+				onUndo={onUndo}
+				onRedo={onRedo}
 				caretPoint={caretPoint}
 				shouldIgnoreBlur={shouldIgnoreBlur}
 				quillRef={quillRef}
@@ -60,7 +65,6 @@ export function TextEditOverlay({
 					background: 'transparent',
 					borderRadius: 0
 				}}
-				onHeightChange={onHeightChange}
 			/>
 		)
 	}

@@ -6,14 +6,15 @@
  * Manages broadcast via awareness and commits to CRDT
  */
 
+import type { EditFn, LivePresence } from '@cloudillo/crdt'
 import * as React from 'react'
-import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
 import type {
 	ConnectorObject,
 	EllipseObject,
 	NewFreehandInput,
+	NewObjectInput,
 	NewPolygonInput,
 	ObjectId,
 	RectObject,
@@ -44,14 +45,14 @@ import { streamSimplify } from '../utils/index.js'
 import { type ActiveStroke, useDrawingState } from './useDrawingState.js'
 
 // Constants
-const BROADCAST_THROTTLE_MS = 50
 const BROADCAST_MIN_DISTANCE = 8
 const BROADCAST_MAX_POINTS = 100
 
 export interface UseDrawingHandlerOptions {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
-	awareness: Awareness | null
+	edit: EditFn
+	live: LivePresence | null
 	currentStyle: {
 		strokeColor: string
 		fillColor: string
@@ -64,11 +65,117 @@ export interface UseDrawingHandlerOptions {
 	onMorphAnimationUpdate?: (states: Map<string, MorphAnimationState>) => void
 }
 
+/** The object a recognised stroke becomes */
+function strokeObject(result: SmartInkResult, stroke: ActiveStroke['style']): NewObjectInput {
+	const common = {
+		rotation: 0,
+		pivotX: 0.5,
+		pivotY: 0.5,
+		locked: false,
+		style: {
+			strokeColor: stroke.color,
+			fillColor: DEFAULT_STYLE.fillColor,
+			strokeWidth: stroke.width,
+			strokeStyle: DEFAULT_STYLE.strokeStyle,
+			opacity: DEFAULT_STYLE.opacity
+		}
+	}
+
+	switch (result.type) {
+		// A recognised straight stroke commits as a headless connector - same geometry the
+		// line tool used to make, but bindable and routable
+		case 'line':
+		case 'arrow': {
+			const line = result.type === 'line' ? result.lineCandidate! : result.arrowCandidate!
+			const [startArrow, endArrow] =
+				result.type === 'line'
+					? [{ ...DEFAULT_START_ARROW }, { ...DEFAULT_END_ARROW }]
+					: arrowheadsFromPosition(result.arrowCandidate!.arrowheadPosition)
+			const connector: Omit<ConnectorObject, 'id'> = {
+				...common,
+				type: 'connector',
+				x: Math.min(line.start[0], line.end[0]),
+				y: Math.min(line.start[1], line.end[1]),
+				startX: line.start[0],
+				startY: line.start[1],
+				endX: line.end[0],
+				endY: line.end[1],
+				routing: DEFAULT_ROUTING,
+				startArrow,
+				endArrow,
+				snapped: true
+			}
+			return connector
+		}
+
+		case 'ellipse': {
+			const { center, radiusX, radiusY, rotation } = result.ellipseCandidate!
+			const ellipse: Omit<EllipseObject, 'id'> = {
+				...common,
+				type: 'ellipse',
+				x: center[0] - radiusX,
+				y: center[1] - radiusY,
+				width: radiusX * 2,
+				height: radiusY * 2,
+				rotation,
+				snapped: true
+			}
+			return ellipse
+		}
+
+		case 'rect': {
+			const { bounds, rotation } = result.rectangleCandidate!
+			const rect: Omit<RectObject, 'id'> = {
+				...common,
+				type: 'rect',
+				x: bounds.x,
+				y: bounds.y,
+				width: bounds.width,
+				height: bounds.height,
+				rotation,
+				snapped: true
+			}
+			return rect
+		}
+
+		case 'polygon': {
+			const { vertices } = result.polygonCandidate!
+			const bounds = getBoundsFromPoints(vertices)
+			const polygon: NewPolygonInput = {
+				...common,
+				type: 'polygon',
+				x: bounds.x,
+				y: bounds.y,
+				vertices: vertices as [number, number][],
+				snapped: true
+			}
+			return polygon
+		}
+
+		default: {
+			// Freehand (bezier fitted)
+			const { bounds, pathData, closed } = result.bezierResult!
+			const freehand: NewFreehandInput = {
+				...common,
+				type: 'freehand',
+				x: bounds.x,
+				y: bounds.y,
+				width: bounds.width,
+				height: bounds.height,
+				pathData,
+				closed
+			}
+			return freehand
+		}
+	}
+}
+
 export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 	const {
 		yDoc,
 		doc,
-		awareness,
+		edit,
+		live,
 		currentStyle,
 		enabled = true,
 		smartInk = true,
@@ -76,7 +183,11 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 		onMorphAnimationUpdate
 	} = options
 	const drawingState = useDrawingState()
-	const throttleRef = React.useRef<number | null>(null)
+	/** undefined when the board can no longer be written; then nothing was created */
+	const add = React.useCallback(
+		(obj: NewObjectInput) => edit(() => addObject(yDoc, doc, obj)),
+		[edit, yDoc, doc]
+	)
 	const activeStrokeRef = React.useRef<ActiveStroke | null>(null)
 
 	// Morph animation manager for Smart Ink shape transitions
@@ -90,20 +201,10 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 		activeStrokeRef.current = drawingState.activeStroke
 	}, [drawingState.activeStroke])
 
-	const setDrawingState = React.useCallback(
-		(strokeId: string, points: [number, number][], style: { color: string; width: number }) => {
-			if (awareness) {
-				awareness.setLocalStateField('drawing', { strokeId, points, style })
-			}
-		},
-		[awareness]
-	)
-
-	const clearDrawingState = React.useCallback(() => {
-		if (awareness) {
-			awareness.setLocalStateField('drawing', undefined)
-		}
-	}, [awareness])
+	// A stroke must not survive a tool switch: pointer-up bails on !enabled before ending it
+	React.useEffect(() => {
+		if (!enabled && drawingState.endStroke()) live?.clear('drawing')
+	}, [enabled])
 
 	const handlePointerDown = React.useCallback(
 		(x: number, y: number) => {
@@ -119,28 +220,22 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 
 	const handlePointerMove = React.useCallback(
 		(x: number, y: number) => {
-			if (!enabled || !activeStrokeRef.current) return
+			const stroke = activeStrokeRef.current
+			if (!enabled || !stroke) return
 
 			drawingState.addPoint(x, y)
 
-			// Throttled broadcast via awareness
-			if (awareness && !throttleRef.current) {
-				throttleRef.current = window.setTimeout(() => {
-					throttleRef.current = null
-
-					const stroke = activeStrokeRef.current
-					if (stroke) {
-						const simplified = streamSimplify(
-							stroke.points,
-							BROADCAST_MIN_DISTANCE,
-							BROADCAST_MAX_POINTS
-						)
-						setDrawingState(stroke.id, simplified, stroke.style)
-					}
-				}, BROADCAST_THROTTLE_MS)
+			if (live) {
+				// The ref only catches up on the next render, so the new point is added here
+				const points = streamSimplify(
+					[...stroke.points, [x, y]],
+					BROADCAST_MIN_DISTANCE,
+					BROADCAST_MAX_POINTS
+				)
+				live.publish({ drawing: { strokeId: stroke.id, points, style: stroke.style } })
 			}
 		},
-		[enabled, drawingState, awareness, setDrawingState]
+		[enabled, drawingState, live]
 	)
 
 	const handlePointerUp = React.useCallback(() => {
@@ -148,17 +243,8 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 
 		const stroke = drawingState.endStroke()
 		if (!stroke || stroke.timedPoints.length < 2) {
-			clearDrawingState()
+			live?.clear('drawing')
 			return
-		}
-
-		// Clear broadcast
-		clearDrawingState()
-
-		// Clear any pending throttle
-		if (throttleRef.current) {
-			clearTimeout(throttleRef.current)
-			throttleRef.current = null
 		}
 
 		// Process with Smart Ink
@@ -166,145 +252,15 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 
 		// Helper function to commit the result to CRDT
 		const commitResult = (smartInkResult: SmartInkResult) => {
-			let objectId: ObjectId
+			const objectId = add(strokeObject(smartInkResult, stroke.style))
 
-			const baseStyle = {
-				strokeColor: stroke.style.color,
-				fillColor: DEFAULT_STYLE.fillColor,
-				strokeWidth: stroke.style.width,
-				strokeStyle: DEFAULT_STYLE.strokeStyle,
-				opacity: DEFAULT_STYLE.opacity
-			}
+			// After the commit, so peers never see the stroke blink out. A morph commits late: by
+			// then the field may belong to the next stroke.
+			const active = activeStrokeRef.current
+			if (!active || active.id === stroke.id) live?.clear('drawing')
 
-			switch (smartInkResult.type) {
-				// A recognised straight stroke commits as a headless connector - same geometry the
-				// line tool used to make, but bindable and routable
-				case 'line': {
-					const line = smartInkResult.lineCandidate!
-					const lineObject: Omit<ConnectorObject, 'id'> = {
-						type: 'connector',
-						x: Math.min(line.start[0], line.end[0]),
-						y: Math.min(line.start[1], line.end[1]),
-						startX: line.start[0],
-						startY: line.start[1],
-						endX: line.end[0],
-						endY: line.end[1],
-						routing: DEFAULT_ROUTING,
-						startArrow: { ...DEFAULT_START_ARROW },
-						endArrow: { ...DEFAULT_END_ARROW },
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, lineObject)
-					break
-				}
-
-				case 'ellipse': {
-					const ellipse = smartInkResult.ellipseCandidate!
-					const ellipseObject: Omit<EllipseObject, 'id'> = {
-						type: 'ellipse',
-						x: ellipse.center[0] - ellipse.radiusX,
-						y: ellipse.center[1] - ellipse.radiusY,
-						width: ellipse.radiusX * 2,
-						height: ellipse.radiusY * 2,
-						rotation: ellipse.rotation,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, ellipseObject)
-					break
-				}
-
-				case 'rect': {
-					const rect = smartInkResult.rectangleCandidate!
-					const rectObject: Omit<RectObject, 'id'> = {
-						type: 'rect',
-						x: rect.bounds.x,
-						y: rect.bounds.y,
-						width: rect.bounds.width,
-						height: rect.bounds.height,
-						rotation: rect.rotation,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, rectObject)
-					break
-				}
-
-				case 'polygon': {
-					const polygon = smartInkResult.polygonCandidate!
-					const bounds = getBoundsFromPoints(polygon.vertices)
-					const polygonObject: NewPolygonInput = {
-						type: 'polygon',
-						x: bounds.x,
-						y: bounds.y,
-						vertices: polygon.vertices as [number, number][],
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, polygonObject)
-					break
-				}
-
-				case 'arrow': {
-					const arrow = smartInkResult.arrowCandidate!
-					const [startArrow, endArrow] = arrowheadsFromPosition(arrow.arrowheadPosition)
-					const arrowObject: Omit<ConnectorObject, 'id'> = {
-						type: 'connector',
-						x: Math.min(arrow.start[0], arrow.end[0]),
-						y: Math.min(arrow.start[1], arrow.end[1]),
-						startX: arrow.start[0],
-						startY: arrow.start[1],
-						endX: arrow.end[0],
-						endY: arrow.end[1],
-						routing: DEFAULT_ROUTING,
-						startArrow,
-						endArrow,
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, arrowObject)
-					break
-				}
-
-				default: {
-					// Freehand (bezier fitted)
-					const bezier = smartInkResult.bezierResult!
-					const freehandObject: NewFreehandInput = {
-						type: 'freehand',
-						x: bezier.bounds.x,
-						y: bezier.bounds.y,
-						width: bezier.bounds.width,
-						height: bezier.bounds.height,
-						pathData: bezier.pathData,
-						closed: bezier.closed,
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, freehandObject)
-				}
-			}
+			// Refused: the morph animation may finish after write access was lost
+			if (!objectId) return
 
 			// Push to client-side undo stack
 			drawingState.pushToUndoStack({
@@ -391,7 +347,7 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 			// No animation needed for freehand, commit immediately
 			commitResult(result)
 		}
-	}, [enabled, smartInk, drawingState, yDoc, doc, clearDrawingState, onObjectCreated])
+	}, [enabled, smartInk, drawingState, add, live, onObjectCreated])
 
 	// Client-side undo (for strokes only)
 	const undoStroke = React.useCallback(() => {
@@ -401,10 +357,15 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 			// into a rect that a connector has since bound to, and undoing it must freeze that
 			// connector at its last resolved position rather than leave a dangling ref pointing
 			// at the stale bind-time snapshot.
-			deleteObjectsWithBindingCleanup(yDoc, doc, [stroke.objectId])
-			drawingState.pushToRedoStack(stroke)
+			const undone = edit(() => {
+				deleteObjectsWithBindingCleanup(yDoc, doc, [stroke.objectId])
+				return true
+			})
+			if (undone) drawingState.pushToRedoStack(stroke)
+			// Refused: the stroke is still on the board, so it stays undoable
+			else drawingState.pushToUndoStack(stroke, { keepRedo: true })
 		}
-	}, [drawingState, yDoc, doc])
+	}, [drawingState, yDoc, doc, edit])
 
 	const redoStroke = React.useCallback(() => {
 		const stroke = drawingState.popFromRedoStack()
@@ -412,155 +373,15 @@ export function useDrawingHandler(options: UseDrawingHandlerOptions) {
 			// Recognition is deterministic on the same points: detecting only when the original
 			// snapped recreates that result, whatever the Smart Ink toggle says now
 			const result = processSmartInk(stroke.timedPoints, { detectShapes: stroke.snapped })
-			let objectId: ObjectId
-
-			const baseStyle = {
-				strokeColor: stroke.style.color,
-				fillColor: DEFAULT_STYLE.fillColor,
-				strokeWidth: stroke.style.width,
-				strokeStyle: DEFAULT_STYLE.strokeStyle,
-				opacity: DEFAULT_STYLE.opacity
-			}
-
-			switch (result.type) {
-				// Headless connector, as in commitResult above
-				case 'line': {
-					const line = result.lineCandidate!
-					const lineObject: Omit<ConnectorObject, 'id'> = {
-						type: 'connector',
-						x: Math.min(line.start[0], line.end[0]),
-						y: Math.min(line.start[1], line.end[1]),
-						startX: line.start[0],
-						startY: line.start[1],
-						endX: line.end[0],
-						endY: line.end[1],
-						routing: DEFAULT_ROUTING,
-						startArrow: { ...DEFAULT_START_ARROW },
-						endArrow: { ...DEFAULT_END_ARROW },
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, lineObject)
-					break
-				}
-
-				case 'ellipse': {
-					const ellipse = result.ellipseCandidate!
-					const ellipseObject: Omit<EllipseObject, 'id'> = {
-						type: 'ellipse',
-						x: ellipse.center[0] - ellipse.radiusX,
-						y: ellipse.center[1] - ellipse.radiusY,
-						width: ellipse.radiusX * 2,
-						height: ellipse.radiusY * 2,
-						rotation: ellipse.rotation,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, ellipseObject)
-					break
-				}
-
-				case 'rect': {
-					const rect = result.rectangleCandidate!
-					const rectObject: Omit<RectObject, 'id'> = {
-						type: 'rect',
-						x: rect.bounds.x,
-						y: rect.bounds.y,
-						width: rect.bounds.width,
-						height: rect.bounds.height,
-						rotation: rect.rotation,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, rectObject)
-					break
-				}
-
-				case 'polygon': {
-					const polygon = result.polygonCandidate!
-					const bounds = getBoundsFromPoints(polygon.vertices)
-					const polygonObject: NewPolygonInput = {
-						type: 'polygon',
-						x: bounds.x,
-						y: bounds.y,
-						vertices: polygon.vertices as [number, number][],
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, polygonObject)
-					break
-				}
-
-				case 'arrow': {
-					const arrow = result.arrowCandidate!
-					const [startArrow, endArrow] = arrowheadsFromPosition(arrow.arrowheadPosition)
-					const arrowObject: Omit<ConnectorObject, 'id'> = {
-						type: 'connector',
-						x: Math.min(arrow.start[0], arrow.end[0]),
-						y: Math.min(arrow.start[1], arrow.end[1]),
-						startX: arrow.start[0],
-						startY: arrow.start[1],
-						endX: arrow.end[0],
-						endY: arrow.end[1],
-						routing: DEFAULT_ROUTING,
-						startArrow,
-						endArrow,
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						snapped: true,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, arrowObject)
-					break
-				}
-
-				default: {
-					// Freehand (bezier fitted)
-					const bezier = result.bezierResult!
-					const freehandObject: NewFreehandInput = {
-						type: 'freehand',
-						x: bezier.bounds.x,
-						y: bezier.bounds.y,
-						width: bezier.bounds.width,
-						height: bezier.bounds.height,
-						pathData: bezier.pathData,
-						closed: bezier.closed,
-						rotation: 0,
-						pivotX: 0.5,
-						pivotY: 0.5,
-						locked: false,
-						style: baseStyle
-					}
-					objectId = addObject(yDoc, doc, freehandObject)
-				}
-			}
-
-			drawingState.pushToUndoStack({ ...stroke, objectId }, { keepRedo: true })
+			const objectId = add(strokeObject(result, stroke.style))
+			if (objectId) drawingState.pushToUndoStack({ ...stroke, objectId }, { keepRedo: true })
+			else drawingState.pushToRedoStack(stroke)
 		}
-	}, [drawingState, yDoc, doc])
+	}, [drawingState, add])
 
 	// Cleanup on unmount
 	React.useEffect(() => {
 		return () => {
-			if (throttleRef.current) {
-				clearTimeout(throttleRef.current)
-			}
 			if (morphManagerRef.current) {
 				morphManagerRef.current.destroy()
 			}

@@ -19,6 +19,8 @@ import type { StoredObject, YIdealloDocument } from '../crdt/stored-types.js'
 import { useSelectHandler } from '../hooks/useSelectHandler.js'
 
 const BOX = toObjectId('box1')
+/** Clear of BOX, so stacking cannot be what moves the two together */
+const OTHER = toObjectId('box2')
 
 function addStored(doc: YIdealloDocument, id: string, stored: StoredObject) {
 	doc.o.set(id, stored)
@@ -29,7 +31,9 @@ function addStored(doc: YIdealloDocument, id: string, stored: StoredObject) {
  * The hook plus the selection state its caller owns, so `selectObject` really does change what the
  * next render sees - the arming path reads `selectedIds` and the tests assert on it.
  */
-function setup(opts: { locked?: boolean; scale?: number; selected?: boolean } = {}) {
+function setup(
+	opts: { locked?: boolean; scale?: number; selected?: boolean; pair?: boolean } = {}
+) {
 	const yDoc = new Y.Doc()
 	const doc = getOrCreateDocument(yDoc)
 	addStored(doc, BOX, {
@@ -38,29 +42,43 @@ function setup(opts: { locked?: boolean; scale?: number; selected?: boolean } = 
 		wh: [100, 100],
 		...(opts.locked ? { lk: true } : {})
 	})
+	if (opts.pair) addStored(doc, OTHER, { t: 'R', xy: [300, 0], wh: [100, 100] })
+
+	/** What went out on the wire, with the position in the document at that moment */
+	const sent: { editing: unknown; x: number | undefined }[] = []
+	const record = (editing: unknown) => sent.push({ editing, x: doc.o.get(BOX)?.xy[0] })
+	const live = {
+		publish: (patch: Record<string, unknown>) => record(patch.editing),
+		clear: () => record(undefined),
+		dispose: () => {}
+	}
 
 	let renders = 0
-	const view = renderHook(() => {
-		renders++
-		const [selectedIds, setSelectedIds] = React.useState<Set<ObjectId>>(
-			() => new Set(opts.selected ? [BOX] : [])
-		)
-		const selectObject = React.useCallback((id: ObjectId, addToSelection?: boolean) => {
-			setSelectedIds((prev) => (addToSelection ? new Set([...prev, id]) : new Set([id])))
-		}, [])
-		const clearSelection = React.useCallback(() => setSelectedIds(new Set()), [])
-		const handler = useSelectHandler({
-			yDoc,
-			doc,
-			awareness: null,
-			selectedIds,
-			selectObject,
-			clearSelection,
-			enabled: true,
-			scale: opts.scale
-		})
-		return { handler, selectedIds }
-	})
+	const view = renderHook(
+		({ enabled }: { enabled: boolean }) => {
+			renders++
+			const [selectedIds, setSelectedIds] = React.useState<Set<ObjectId>>(
+				() => new Set(opts.pair ? [BOX, OTHER] : opts.selected ? [BOX] : [])
+			)
+			const selectObject = React.useCallback((id: ObjectId, addToSelection?: boolean) => {
+				setSelectedIds((prev) => (addToSelection ? new Set([...prev, id]) : new Set([id])))
+			}, [])
+			const clearSelection = React.useCallback(() => setSelectedIds(new Set()), [])
+			const handler = useSelectHandler({
+				yDoc,
+				doc,
+				edit: (fn) => yDoc.transact(fn, yDoc.clientID),
+				live,
+				selectedIds,
+				selectObject,
+				clearSelection,
+				enabled,
+				scale: opts.scale
+			})
+			return { handler, selectedIds }
+		},
+		{ initialProps: { enabled: true } }
+	)
 
 	const down = (x: number, y: number) => {
 		act(() => {
@@ -78,12 +96,12 @@ function setup(opts: { locked?: boolean; scale?: number; selected?: boolean } = 
 		})
 	}
 	/** Where the object actually ended up, straight out of the CRDT */
-	const position = (): [number, number] => {
-		const obj = getObject(doc, BOX)
+	const position = (id: ObjectId = BOX): [number, number] => {
+		const obj = getObject(doc, id)
 		return [obj?.x ?? Number.NaN, obj?.y ?? Number.NaN]
 	}
 
-	return { yDoc, doc, view, down, move, up, position, renderCount: () => renders }
+	return { yDoc, doc, view, sent, down, move, up, position, renderCount: () => renders }
 }
 
 describe('useSelectHandler drag', () => {
@@ -120,6 +138,30 @@ describe('useSelectHandler drag', () => {
 		up()
 
 		expect(position()).toEqual([20, 0])
+	})
+
+	it('moves every selected object when one of them is dragged, and keeps the selection', () => {
+		const { view, down, move, up, position } = setup({ pair: true })
+
+		down(50, 50)
+		move(70, 55)
+		up()
+
+		expect(position(BOX)).toEqual([20, 5])
+		expect(position(OTHER)).toEqual([320, 5])
+		expect(view.result.current.selectedIds).toEqual(new Set([BOX, OTHER]))
+	})
+
+	it('collapses a multi-selection to the clicked object, on release', () => {
+		const { view, down, up, position } = setup({ pair: true })
+
+		down(350, 50)
+		expect(view.result.current.selectedIds).toEqual(new Set([BOX, OTHER]))
+		up()
+
+		expect(view.result.current.selectedIds).toEqual(new Set([OTHER]))
+		expect(position(BOX)).toEqual([0, 0])
+		expect(position(OTHER)).toEqual([300, 0])
 	})
 
 	it('selects a locked object without moving it', () => {
@@ -221,6 +263,51 @@ describe('useSelectHandler drag', () => {
 		move(90, 50)
 		up()
 		expect(position()).toEqual([40, 0])
+	})
+})
+
+describe('useSelectHandler live preview', () => {
+	it('sends the target of every dragged object, and clears after the commit', () => {
+		const { sent, down, move, up } = setup({ pair: true })
+
+		down(50, 50)
+		expect(sent).toEqual([])
+		move(70, 55)
+		up()
+
+		expect(sent).toEqual([
+			{
+				editing: {
+					action: 'drag',
+					objects: [
+						{ id: BOX, x: 20, y: 5, width: 100, height: 100 },
+						{ id: OTHER, x: 320, y: 5, width: 100, height: 100 }
+					],
+					// For clients up to 0.8.23
+					objectIds: [BOX, OTHER],
+					dx: 20,
+					dy: 5
+				},
+				x: 0
+			},
+			{ editing: undefined, x: 20 }
+		])
+	})
+
+	it('drops the drag and its preview when the tool is switched off', () => {
+		const { view, sent, down, move, up, position } = setup()
+
+		down(50, 50)
+		move(70, 50)
+		view.rerender({ enabled: false })
+		expect(sent.at(-1)?.editing).toBeUndefined()
+
+		view.rerender({ enabled: true })
+		const count = sent.length
+		move(90, 50)
+		up()
+		expect(sent).toHaveLength(count)
+		expect(position()).toEqual([0, 0])
 	})
 })
 

@@ -31,24 +31,27 @@ export interface StickyEditOverlayProps {
 	object: StickyObject
 	yText?: Y.Text
 	onSave: () => void
+	/** Undo/redo keys pressed inside the editor */
+	onUndo?: () => void
+	onRedo?: () => void
 	/** Where the pointer was when editing started, so the caret lands there */
 	caretPoint?: CaretPoint
 	/** Blur into the property bar is the user styling what they are editing, not leaving it */
 	shouldIgnoreBlur?: () => boolean
 	onDragStart?: (e: React.PointerEvent) => void
 	quillRef?: React.MutableRefObject<Quill | null>
-	onHeightChange?: (height: number) => void
 }
 
 export function StickyEditOverlay({
 	object,
 	yText,
 	onSave,
+	onUndo,
+	onRedo,
 	caretPoint,
 	shouldIgnoreBlur,
 	onDragStart,
-	quillRef,
-	onHeightChange
+	quillRef
 }: StickyEditOverlayProps) {
 	const { x, y, width, height, style } = object
 	const bgColor = colorToCss(style.fillColor)
@@ -98,6 +101,8 @@ export function StickyEditOverlay({
 					yText={yText}
 					baseStyle={baseStyle}
 					onSave={onSave}
+					onUndo={onUndo}
+					onRedo={onRedo}
 					caretPoint={caretPoint}
 					shouldIgnoreBlur={shouldIgnoreBlur}
 					quillRef={quillRef}
@@ -107,7 +112,6 @@ export function StickyEditOverlay({
 						borderRadius: STICKY_CORNER_RADIUS
 					}}
 					onDragStart={onDragStart ? (e) => onDragStart(e) : undefined}
-					onHeightChange={onHeightChange}
 				/>
 			</g>
 		)

@@ -4,7 +4,7 @@
 /**
  * An embedded document ('document', stored as 'D') resizes through onResizeEnd's plain-box branch
  * (app.tsx) alongside rect/ellipse/text/sticky — the same mapping applyBoundsOverride's `default:`
- * case (Canvas.tsx) uses to PREVIEW it, so preview and commit cannot diverge and the embed cannot
+ * case (bounds-override.ts) uses to PREVIEW it, so preview and commit cannot diverge and the embed cannot
  * snap back on pointer-up. These tests pin that arithmetic, the write path underneath it, and the
  * aspect metadata the resize gizmo locks to.
  */
@@ -71,7 +71,7 @@ describe('document embed resize commits to the CRDT', () => {
 /**
  * `scaleBoxIntoBounds` IS the commit arithmetic of onResizeEnd's plain-box branch (app.tsx) - the
  * handler calls this very function, so these cases cannot drift from what the drag actually writes.
- * The PREVIEW (applyBoundsOverride's `default:` case, Canvas.tsx) takes `bounds` verbatim, and the
+ * The PREVIEW (applyBoundsOverride's `default:` case, bounds-override.ts) takes `bounds` verbatim, and the
  * commit must land on exactly the same box.
  */
 describe('preview/commit parity for the plain-box branch', () => {

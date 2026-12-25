@@ -6,8 +6,8 @@
  * Broadcasts shape preview via awareness for real-time collaboration
  */
 
+import type { EditFn, LivePresence } from '@cloudillo/crdt'
 import * as React from 'react'
-import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
 import type { BindLookupOptions, BindTarget, ShapeGeometry } from '../connectors/index.js'
@@ -17,6 +17,7 @@ import type {
 	ConnectorObject,
 	EllipseObject,
 	IdealloObject,
+	NewObjectInput,
 	ObjectId,
 	PolygonObject,
 	RectObject,
@@ -41,7 +42,8 @@ import type { ShapePreview, ToolType } from '../tools/types.js'
 export interface UseShapeHandlerOptions {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
-	awareness: Awareness | null
+	edit: EditFn
+	live: LivePresence | null
 	currentStyle: {
 		strokeColor: string
 		fillColor: string
@@ -68,7 +70,8 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 	const {
 		yDoc,
 		doc,
-		awareness,
+		edit,
+		live,
 		currentStyle,
 		activeTool,
 		scale = 1,
@@ -83,6 +86,11 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 	const bindCandidates = React.useCallback(
 		() => getResolvedObjects?.() ?? getAllObjects(doc),
 		[doc, getResolvedObjects]
+	)
+	/** undefined when the board can no longer be written; then nothing was created */
+	const add = React.useCallback(
+		(obj: NewObjectInput) => edit(() => addObject(yDoc, doc, obj)),
+		[edit, yDoc, doc]
 	)
 	const [shapePreview, setShapePreview] = React.useState<ShapePreview | null>(null)
 	const shapePreviewRef = React.useRef<ShapePreview | null>(null)
@@ -99,10 +107,8 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 	// derived route - remote peers re-resolve it against the shapes they already have.
 	const broadcastShape = React.useCallback(
 		(preview: ShapePreview | null) => {
-			if (!awareness) return
-
 			if (preview) {
-				awareness.setLocalStateField('shape', {
+				const shape: ShapePreview = {
 					type: preview.type,
 					startX: preview.startX,
 					startY: preview.startY,
@@ -116,12 +122,13 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 					...(preview.routing ? { routing: preview.routing } : {}),
 					...(preview.startArrow ? { startArrow: preview.startArrow } : {}),
 					...(preview.endArrow ? { endArrow: preview.endArrow } : {})
-				})
+				}
+				live?.publish({ shape })
 			} else {
-				awareness.setLocalStateField('shape', undefined)
+				live?.clear('shape')
 			}
 		},
-		[awareness]
+		[live]
 	)
 
 	const bindOptions = React.useCallback(
@@ -136,7 +143,7 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 	/**
 	 * Hover before pointer-down: highlight whatever the connector could attach to.
 	 *
-	 * Runs UNTHROTTLED - the caller's 50 ms throttle exists for the awareness broadcast, and
+	 * Runs UNTHROTTLED - the 50 ms throttle of `live` exists for the awareness broadcast, and
 	 * putting the local highlight behind it is the difference between the affordance feeling
 	 * instant and feeling laggy.
 	 */
@@ -247,9 +254,6 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 
 		const { type, startX, startY, endX, endY, style } = preview
 
-		// Clear broadcast first
-		broadcastShape(null)
-
 		// Calculate normalized bounds (handle negative dimensions)
 		const minX = Math.min(startX, endX)
 		const minY = Math.min(startY, endY)
@@ -260,10 +264,11 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 		if (!isCommittableShapePreview(preview)) {
 			setShapePreview(null)
 			setHoverTarget(null)
+			broadcastShape(null)
 			return
 		}
 
-		let objectId: ObjectId
+		let objectId: ObjectId | undefined
 
 		if (type === 'rect') {
 			const obj: Omit<RectObject, 'id'> = {
@@ -284,7 +289,7 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 					opacity: DEFAULT_STYLE.opacity
 				}
 			}
-			objectId = addObject(yDoc, doc, obj)
+			objectId = add(obj)
 		} else if (type === 'frame') {
 			// Neutral by design, not the current style: a frame is a region, not a shape.
 			// addObject names it and puts it at the back.
@@ -300,7 +305,7 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 				locked: false,
 				style: { ...DEFAULT_STYLE, strokeColor: 'n3', fillColor: 'n5', strokeWidth: 1 }
 			}
-			objectId = addObject(yDoc, doc, obj)
+			objectId = add(obj)
 		} else if (type === 'ellipse') {
 			const obj: Omit<EllipseObject, 'id'> = {
 				type: 'ellipse',
@@ -320,7 +325,7 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 					opacity: DEFAULT_STYLE.opacity
 				}
 			}
-			objectId = addObject(yDoc, doc, obj)
+			objectId = add(obj)
 		} else if (type === 'connector') {
 			const obj: Omit<ConnectorObject, 'id'> = {
 				type: 'connector',
@@ -352,7 +357,7 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 					opacity: DEFAULT_STYLE.opacity
 				}
 			}
-			objectId = addObject(yDoc, doc, obj)
+			objectId = add(obj)
 		} else if (type === 'diamond' || type === 'triangle') {
 			// A `polygon`, not a type of its own: no new wire code, so an older peer still draws it.
 			// No `snapped` flag either - that means "Smart Ink auto-detected this", and a tool
@@ -379,16 +384,19 @@ export function useShapeHandler(options: UseShapeHandlerOptions) {
 					opacity: DEFAULT_STYLE.opacity
 				}
 			}
-			objectId = addObject(yDoc, doc, obj)
+			objectId = add(obj)
 		} else {
 			setShapePreview(null)
+			broadcastShape(null)
 			return
 		}
 
 		setShapePreview(null)
 		setHoverTarget(null)
-		onObjectCreated?.(objectId!)
-	}, [yDoc, doc, broadcastShape, onObjectCreated])
+		// After the commit, so peers never see the shape blink out
+		broadcastShape(null)
+		if (objectId) onObjectCreated?.(objectId)
+	}, [add, broadcastShape, onObjectCreated])
 
 	/**
 	 * The shape whose anchor dots should be showing: the drop target mid-drag, or whatever the

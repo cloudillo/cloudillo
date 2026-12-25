@@ -134,7 +134,7 @@ export function expandBounds(bounds: Bounds, padding: number): Bounds {
  * Map world points from one bounding box into another, for a resize commit.
  *
  * Kept out of the resize handler so the maths is testable on its own: the resize PREVIEW scales a
- * polygon's vertices (applyBoundsOverride in Canvas.tsx) and the commit has to reproduce the same
+ * polygon's vertices (applyBoundsOverride in bounds-override.ts) and the commit has to reproduce the same
  * transform, or the shape snaps back to its old outline on pointer-up.
  */
 export function scalePointsIntoBounds(
@@ -154,13 +154,8 @@ export const MIN_BOX_SIZE = 10
  * Map a plain box from one bounding box into another, for a resize.
  *
  * ONE implementation for both halves of a resize - the PREVIEW (applyBoundsOverride's `default:`
- * case in Canvas.tsx) and the COMMIT (onResizeEnd in app.tsx) - because the two must map out of the
+ * case in bounds-override.ts) and the COMMIT (onResizeEnd in app.tsx) - because the two must map out of the
  * same source box by the same rule or the shape snaps back on pointer-up.
- *
- * 'document' rides in this branch ON PURPOSE: the preview draws an embed out of the same plain box,
- * so preview and commit cannot diverge. Known, preview-consistent limitation: in a non-uniformly
- * resized multi-selection an aspect-fixed embed distorts, because scaleX and scaleY are applied
- * independently - exactly what the preview shows.
  */
 export function scaleBoxIntoBounds(
 	obj: { x: number; y: number; width: number; height: number },
@@ -171,7 +166,7 @@ export function scaleBoxIntoBounds(
 	const scaleY = to.height / from.height
 	const dx = to.x - from.x
 	const dy = to.y - from.y
-	// Position within the selection, carried through the scale
+	// Position within the source box, carried through the scale
 	const relX = obj.x - from.x
 	const relY = obj.y - from.y
 	return {
@@ -207,14 +202,13 @@ export interface ConnectorTerminalPatch {
 /**
  * Map a connector's terminals from one bounding box into another, for a resize.
  *
- * ONE implementation for both halves of a resize - the PREVIEW (applyBoundsOverride in Canvas.tsx)
+ * ONE implementation for both halves of a resize - the PREVIEW (applyBoundsOverride in bounds-override.ts)
  * and the COMMIT (onResizeEnd in app.tsx) - because the two must map out of the same source box by
  * the same rule or the arrow snaps on pointer-up.
  *
  * `from` is the box the SelectionBox is drawn from, i.e. getObjectBounds of the RESOLVED connector
  * = `route.bounds`, which routeBounds() pads by the arrowhead extent and which spans the whole
- * detour on an elbow/curved route. Deriving `from` from the tight endpoint bbox instead is what
- * made the preview and the commit disagree.
+ * detour on an elbow/curved route - not the tight endpoint bbox.
  *
  * Returns null when there is nothing to write: a terminal with startObjectId/endObjectId is derived
  * from its target (see connectors/resolve.ts) and must not move, so a fully bound connector is left

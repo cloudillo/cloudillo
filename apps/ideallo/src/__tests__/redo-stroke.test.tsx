@@ -38,12 +38,14 @@ function square(x: number, y: number, size = 100): [number, number][] {
 function setup() {
 	const yDoc = new Y.Doc()
 	const doc = getOrCreateDocument(yDoc)
+	const access = { write: true }
 	const view = renderHook(
 		({ smartInk }) =>
 			useDrawingHandler({
 				yDoc,
 				doc,
-				awareness: null,
+				edit: (fn) => (access.write ? fn() : undefined),
+				live: null,
 				currentStyle: STYLE as never,
 				smartInk
 			}),
@@ -57,7 +59,7 @@ function setup() {
 		act(() => view.result.current.handlePointerUp())
 	}
 	const types = () => [...doc.o.values()].map((o: StoredObject) => o.t).sort()
-	return { view, doc, draw, types }
+	return { view, doc, draw, types, access }
 }
 
 describe('redoStroke', () => {
@@ -89,6 +91,24 @@ describe('redoStroke', () => {
 		act(() => view.result.current.redoStroke())
 		expect(types()).toEqual(drawn)
 		expect(view.result.current.canRedoStroke).toBe(false)
+	})
+
+	it('keeps the stroke on its stack when the board cannot be written', () => {
+		const { view, draw, types, access } = setup()
+		draw(square(0, 0))
+
+		access.write = false
+		act(() => view.result.current.undoStroke())
+		expect(types()).toEqual(['R'])
+		expect(view.result.current.canUndoStroke).toBe(true)
+		expect(view.result.current.canRedoStroke).toBe(false)
+
+		access.write = true
+		act(() => view.result.current.undoStroke())
+		access.write = false
+		act(() => view.result.current.redoStroke())
+		expect(types()).toEqual([])
+		expect(view.result.current.canRedoStroke).toBe(true)
 	})
 })
 

@@ -47,7 +47,10 @@ export function isRenderableShape(s: ShapePreview): boolean {
 		}
 	}
 	if (!isRenderableArrow(s.startArrow) || !isRenderableArrow(s.endArrow)) return false
-	return Number.isFinite(s.style?.strokeWidth)
+	if (typeof s.style?.strokeColor !== 'string' || typeof s.style.fillColor !== 'string') {
+		return false
+	}
+	return Number.isFinite(s.style.strokeWidth)
 }
 
 export interface GhostShapesProps {

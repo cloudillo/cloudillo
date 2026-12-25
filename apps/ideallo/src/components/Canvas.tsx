@@ -59,6 +59,7 @@ import type {
 	Marquee
 } from '../hooks/index.js'
 import type { ObjectEditState, ShapePreview as ShapePreviewType, ToolType } from '../tools/index.js'
+import { boardSvg } from '../utils/board-svg.js'
 
 /**
  * Wrapper component for RotationHandle that uses the fixed layer transform
@@ -167,9 +168,7 @@ function FixedPivotHandle(
 }
 
 import type { MorphAnimationState } from '../smart-ink/index.js'
-import { getObjectBounds } from '../utils/bounds.js'
-import { scaleConnectorTerminals } from '../utils/index.js'
-import { scalePathData } from '../utils/path-scaling.js'
+import { applyBoundsOverride } from '../utils/bounds-override.js'
 import { CanvasScene } from './CanvasScene.js'
 import type { ConnectorEndpointHandlesProps } from './ConnectorEndpointHandles.js'
 import { ConnectorEndpointHandles, terminalState } from './ConnectorEndpointHandles.js'
@@ -208,109 +207,11 @@ function FixedConnectorEndpointHandles(
 	)
 }
 
-/**
- * Map a previewed bounding box onto an object, for the resize preview.
- * Shapes take the box directly; endpoint and vertex geometry is scaled into it.
- *
- * `originalBounds` is the box the resize started from, threaded down from app.tsx through
- * GeometryOverride. It cannot be measured here: connector routes are derived AFTER this runs, so
- * `getObjectBounds(obj)` would fall back to the tight endpoint box rather than the padded
- * `route.bounds` the commit scales out of.
- */
-function applyBoundsOverride(
-	obj: IdealloObject,
-	bounds: Bounds,
-	rotation?: number,
-	pivot?: { x: number; y: number },
-	originalBounds?: Bounds
-): IdealloObject {
-	const rotated = rotation !== undefined ? { rotation } : {}
-	// The pivot rides along because a pivot drag compensates the object's position: without the
-	// new pivot the renderer would still turn about the OLD one and the shape would visibly jump.
-	const pivoted = pivot ? { pivotX: pivot.x, pivotY: pivot.y } : {}
-	switch (obj.type) {
-		case 'connector': {
-			// Same mapper the commit calls (onResizeEnd in app.tsx), out of the same source box.
-			const patch = scaleConnectorTerminals(
-				obj,
-				originalBounds ?? getObjectBounds(obj),
-				bounds
-			)
-			// Fully bound: both terminals are derived, so there is nothing to preview.
-			if (!patch) return { ...obj, ...rotated, ...pivoted }
-			return {
-				...obj,
-				...rotated,
-				...pivoted,
-				...patch
-			}
-		}
-		case 'polygon': {
-			const current = obj.vertices
-			if (!current.length) return { ...obj, ...rotated, ...pivoted, x: bounds.x, y: bounds.y }
-			const xs = current.map((v) => v[0])
-			const ys = current.map((v) => v[1])
-			const minX = Math.min(...xs)
-			const minY = Math.min(...ys)
-			const width = Math.max(...xs) - minX
-			const height = Math.max(...ys) - minY
-			const sx = width ? bounds.width / width : 1
-			const sy = height ? bounds.height / height : 1
-			return {
-				...obj,
-				...rotated,
-				...pivoted,
-				x: bounds.x,
-				y: bounds.y,
-				vertices: current.map(
-					(v) =>
-						[bounds.x + (v[0] - minX) * sx, bounds.y + (v[1] - minY) * sy] as [
-							number,
-							number
-						]
-				)
-			}
-		}
-		case 'freehand': {
-			// The commit scales pathData too (app.tsx onResizeEnd), and FreehandPath ignores
-			// width/height - so without the same scaling here the frame moves around a stroke that
-			// sits still and only snaps on release. The factors come off getObjectBounds because
-			// that is what onResizeEnd divides by: a freehand's box is MEASURED from the path and
-			// can differ from the stored width/height.
-			const src = getObjectBounds(obj)
-			const sx = src.width ? bounds.width / src.width : 1
-			const sy = src.height ? bounds.height / src.height : 1
-			return {
-				...obj,
-				...rotated,
-				...pivoted,
-				// pathData is RELATIVE to x/y, and the measured box need not start there, so the
-				// origin keeps its offset within the box - the same arithmetic the commit does.
-				x: bounds.x + (obj.x - src.x) * sx,
-				y: bounds.y + (obj.y - src.y) * sy,
-				width: obj.width * sx,
-				height: obj.height * sy,
-				pathData: scalePathData(obj.pathData, sx, sy)
-			}
-		}
-		default:
-			return {
-				...obj,
-				...rotated,
-				...pivoted,
-				x: bounds.x,
-				y: bounds.y,
-				width: bounds.width,
-				height: bounds.height
-			}
-	}
-}
-
 export interface CanvasProps {
 	doc: YIdealloDocument
 	objects: Record<string, StoredObject> | null
 	order: string[] | null
-	textContent?: Record<string, unknown> | null // Text content map, used to trigger re-render
+	geometryRev?: number // Geometry, text and text-measurement revision, used to trigger re-render
 	activeStroke: ActiveStrokeType | null
 	shapePreview: ShapePreviewType | null
 	/** Shape a connector terminal would attach to right now, shown with its anchor dots */
@@ -356,12 +257,13 @@ export interface CanvasProps {
 	// caption are the same interaction, so they are the same four props.
 	editing?: ObjectEditState | null
 	onEditSave?: () => void
+	/** Undo/redo keys pressed inside the open text editor */
+	onEditUndo?: () => void
+	onEditRedo?: () => void
 	onEditDragStart?: (e: React.PointerEvent, objectId: ObjectId) => void
 	onObjectDoubleClick?: (objectId: ObjectId, e: React.MouseEvent) => void
 	/** Blur into the property bar is the user styling what they are editing, not leaving it */
 	shouldIgnoreEditorBlur?: () => boolean
-	// Callback when editor content height changes (for auto-grow)
-	onEditHeightChange?: (height: number) => void
 	// Quill ref for text formatting
 	quillRef?: React.MutableRefObject<Quill | null>
 	onScaleChange?: (scale: number) => void
@@ -427,7 +329,7 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 		doc,
 		objects,
 		order,
-		textContent,
+		geometryRev,
 		activeStroke,
 		shapePreview,
 		connectorTarget,
@@ -452,11 +354,11 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 		// Text editing - sticky, label and shape caption alike
 		editing,
 		onEditSave,
+		onEditUndo,
+		onEditRedo,
 		onEditDragStart,
 		onObjectDoubleClick,
 		shouldIgnoreEditorBlur,
-		// Height change callback
-		onEditHeightChange,
 		// Quill ref
 		quillRef,
 		onScaleChange,
@@ -525,7 +427,7 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 				const scaleFactor = 1.25
 				const newScale = Math.min(matrix[0] * scaleFactor, 10)
 				// Get viewport center from the SVG element
-				const svg = document.querySelector('.ideallo-app svg')
+				const svg = boardSvg()
 				if (!svg) {
 					handle.setMatrix([newScale, 0, 0, newScale, matrix[4], matrix[5]])
 					return
@@ -545,7 +447,7 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 				const scaleFactor = 0.8
 				const newScale = Math.max(matrix[0] * scaleFactor, 0.1)
 				// Get viewport center from the SVG element
-				const svg = document.querySelector('.ideallo-app svg')
+				const svg = boardSvg()
 				if (!svg) {
 					handle.setMatrix([newScale, 0, 0, newScale, matrix[4], matrix[5]])
 					return
@@ -566,7 +468,7 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 			setViewport: (centerX: number, centerY: number, zoom: number) => {
 				const handle = svgCanvasRef.current
 				if (!handle) return
-				const svg = document.querySelector('.ideallo-app svg')
+				const svg = boardSvg()
 				if (!svg) return
 				const rect = svg.getBoundingClientRect()
 				const tx = rect.width / 2 - centerX * zoom
@@ -719,7 +621,7 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 				.map((id) => tryExpandObject(toObjectId(id), objects[id], doc))
 				.filter((obj): obj is IdealloObject => obj !== null)
 		)
-	}, [objects, order, textContent, doc])
+	}, [objects, order, geometryRev, doc])
 
 	// Apply pending geometry to the expanded objects, then derive connector routes from the result
 	const objectsToRender = React.useMemo(() => {
@@ -891,7 +793,10 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 		return objectsToRender.some((obj) => selectedIds.has(obj.id) && obj.locked)
 	}, [selectedIds, objectsToRender])
 
-	const noTransformHandles = fullyBoundConnector || selectionLocked
+	/** There is no group transform, so several selected objects get an outline and no handles */
+	const multiSelected = selectedIds.size > 1
+
+	const noTransformHandles = fullyBoundConnector || selectionLocked || multiSelected
 
 	// Handle resize start from library SelectionBox - pass raw event to hook
 	const handleLibResizeStart = React.useCallback(
@@ -926,10 +831,10 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 						handleHitSize={coarsePointer ? 44 : undefined}
 					/>
 				)}
-				{/* What "selected, but locked" looks like, in place of the box it replaces */}
-				{selectionLocked && (
+				{/* The outline in place of the box it replaces: dashed when locked, else solid */}
+				{(selectionLocked || multiSelected) && (
 					<rect
-						className="ideallo-locked-outline"
+						className={`ideallo-selection-outline${selectionLocked ? ' locked' : ''}`}
 						x={screenSelectionBounds.x}
 						y={screenSelectionBounds.y}
 						width={screenSelectionBounds.width}
@@ -1065,10 +970,11 @@ export const Canvas = React.forwardRef<CanvasHandle, CanvasProps>(function Canva
 					stackedHighlightIds={stackedHighlightIds}
 					editing={editing}
 					onEditSave={onEditSave}
+					onEditUndo={onEditUndo}
+					onEditRedo={onEditRedo}
 					onEditDragStart={onEditDragStart}
 					onObjectDoubleClick={onObjectDoubleClick}
 					shouldIgnoreEditorBlur={shouldIgnoreEditorBlur}
-					onEditHeightChange={onEditHeightChange}
 					quillRef={quillRef}
 					ownerTag={ownerTag}
 					token={token}

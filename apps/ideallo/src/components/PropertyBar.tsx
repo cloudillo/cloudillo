@@ -15,6 +15,7 @@
  * font, the align button shows the current alignment's icon - so nothing has to be opened to read.
  */
 
+import type { EditFn } from '@cloudillo/crdt'
 import {
 	ActionSheet,
 	ActionSheetDivider,
@@ -91,6 +92,7 @@ import {
 export interface PropertyBarProps {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
+	edit: EditFn
 	/**
 	 * Pass objects state to trigger recomputation on changes. `doc` is a stable Yjs reference, so
 	 * without this the memos below would never see an edit to the selected objects themselves -
@@ -227,6 +229,7 @@ function commonValue<T, V>(items: T[], read: (item: T) => V): V | null {
 export function PropertyBar({
 	yDoc,
 	doc,
+	edit,
 	objects,
 	selectedIds,
 	screenBounds,
@@ -492,14 +495,11 @@ export function PropertyBar({
 			'cornerRadius' in obj ? (obj.cornerRadius ?? 0) : 0
 		) ?? 0
 
-	// Update all selected objects
+	// Update all selected objects. A `mergeKey` is for controls that commit on every change
 	const updateSelectedStyle = React.useCallback(
-		(updates: Partial<Style>) => {
-			// Update local style immediately for responsive UI
-			setLocalStyle((prev) => ({ ...prev, ...updates }))
-
+		(updates: Partial<Style>, mergeKey?: string) => {
 			// One transaction for the whole selection, so N objects still cost one undo
-			yDoc.transact(() => {
+			const written = edit(() => {
 				selectedIds.forEach((id) => {
 					const obj = getObject(doc, id)
 					if (obj) {
@@ -508,11 +508,15 @@ export function PropertyBar({
 						} as Partial<IdealloObject>)
 					}
 				})
-			}, yDoc.clientID)
+				return true
+			}, mergeKey)
+			if (!written) return
+			// Update local style immediately for responsive UI
+			setLocalStyle((prev) => ({ ...prev, ...updates }))
 			// Also update current style for new objects
 			onCurrentStyleChange?.(updates)
 		},
-		[yDoc, doc, selectedIds, onCurrentStyleChange]
+		[yDoc, doc, edit, selectedIds, onCurrentStyleChange]
 	)
 
 	/**
@@ -521,16 +525,22 @@ export function PropertyBar({
 	 * next arrow drawn.
 	 */
 	const updateSelectedArrowFields = React.useCallback(
-		(updates: { routing?: Routing; startArrow?: ArrowStyle; endArrow?: ArrowStyle }) => {
+		(
+			updates: { routing?: Routing; startArrow?: ArrowStyle; endArrow?: ArrowStyle },
+			mergeKey?: string
+		) => {
 			// One transaction for the whole selection, so N connectors still cost one undo
-			yDoc.transact(() => {
+			const written = edit(() => {
 				selectedIds.forEach((id) => {
 					updateObjectFields(yDoc, doc, id, updates)
 				})
-			}, yDoc.clientID)
+				return true
+			}, mergeKey)
+			if (!written) return
+			setLocalArrowProps((prev) => (prev ? { ...prev, ...updates } : prev))
 			onCurrentStyleChange?.(updates)
 		},
-		[yDoc, doc, selectedIds, onCurrentStyleChange]
+		[yDoc, doc, edit, selectedIds, onCurrentStyleChange]
 	)
 
 	// Local mirror of the connector props, so a click reads back instantly rather than waiting
@@ -568,7 +578,6 @@ export function PropertyBar({
 
 	const handleRoutingChange = React.useCallback(
 		(routing: Routing) => {
-			setLocalArrowProps((prev) => (prev ? { ...prev, routing } : prev))
 			updateSelectedArrowFields({ routing })
 		},
 		[updateSelectedArrowFields]
@@ -576,14 +585,14 @@ export function PropertyBar({
 
 	const handleArrowheadChange = React.useCallback(
 		(terminal: 'start' | 'end', style: ArrowStyle) => {
-			setLocalArrowProps((prev) =>
-				prev ? { ...prev, [terminal === 'start' ? 'startArrow' : 'endArrow']: style } : prev
-			)
+			const shownSize = terminal === 'start' ? displayStartArrow.size : displayEndArrow.size
 			updateSelectedArrowFields(
-				terminal === 'start' ? { startArrow: style } : { endArrow: style }
+				terminal === 'start' ? { startArrow: style } : { endArrow: style },
+				// The size field commits while typing and stepping; head type and fill are clicks
+				style.size !== shownSize ? `${terminal}:size` : undefined
 			)
 		},
-		[updateSelectedArrowFields]
+		[updateSelectedArrowFields, displayStartArrow.size, displayEndArrow.size]
 	)
 
 	// Text style: font, size, alignment
@@ -623,19 +632,21 @@ export function PropertyBar({
 			textAlign?: TextAlign
 			verticalAlign?: VerticalAlign
 		}) => {
-			setLocalTextValues((prev) => (prev ? { ...prev, ...updates } : prev))
 			// One transaction, so restyling N labels is one undo
-			yDoc.transact(() => {
+			const written = edit(() => {
 				selectedIds.forEach((id) => {
 					const obj = getObject(doc, id)
 					if (!obj || !isTextBearing(obj.type)) return
 					updateObjectFields(yDoc, doc, id, updates)
 				})
-			}, yDoc.clientID)
+				return true
+			})
+			if (!written) return
+			setLocalTextValues((prev) => (prev ? { ...prev, ...updates } : prev))
 			// Last-used settings carry to the next text object created
 			onCurrentStyleChange?.(updates)
 		},
-		[yDoc, doc, selectedIds, onCurrentStyleChange]
+		[yDoc, doc, edit, selectedIds, onCurrentStyleChange]
 	)
 
 	const handleFontFamilyChange = React.useCallback(
@@ -666,28 +677,28 @@ export function PropertyBar({
 
 	const handleToggleLock = React.useCallback(() => {
 		const lock = anyUnlocked
-		yDoc.transact(() => {
+		edit(() => {
 			selectedIds.forEach((id) => {
 				const obj = getObject(doc, id)
 				if (!obj || obj.locked === lock) return
 				toggleObjectLock(yDoc, doc, id)
 			})
-		}, yDoc.clientID)
-	}, [yDoc, doc, selectedIds, anyUnlocked])
+		})
+	}, [yDoc, doc, edit, selectedIds, anyUnlocked])
 
 	const handleDuplicate = React.useCallback(() => {
 		const created: ObjectId[] = []
 		// One transaction, so a multi-object duplicate is one undo
-		yDoc.transact(() => {
+		edit(() => {
 			selectedIds.forEach((id) => {
 				// A TRUE copy, not duplicateAsLinkedCopy: a user pressing Duplicate expects an
 				// independent object, not one whose text edits echo back into the original.
 				const newId = duplicateObject(yDoc, doc, id)
 				if (newId) created.push(newId)
 			})
-		}, yDoc.clientID)
+		})
 		if (created.length) onSelectObjects?.(created)
-	}, [yDoc, doc, selectedIds, onSelectObjects])
+	}, [yDoc, doc, edit, selectedIds, onSelectObjects])
 
 	/**
 	 * Flip the selected connectors. Locked members are skipped, the same rule `canDelete` keeps, and
@@ -696,21 +707,24 @@ export function PropertyBar({
 	 */
 	const handleReverseConnectors = React.useCallback(() => {
 		// One transaction, so reversing N connectors is one undo
-		yDoc.transact(() => {
+		edit(() => {
 			selectedArrows.forEach((arrow) => {
 				if (arrow.locked) return
 				reverseConnector(yDoc, doc, arrow.id)
 			})
-		}, yDoc.clientID)
-	}, [yDoc, doc, selectedArrows])
+		})
+	}, [yDoc, doc, edit, selectedArrows])
 
 	const handleDelete = React.useCallback(() => {
 		// NEVER deleteObject: anything removing objects has to freeze the connectors bound to them
 		// first, or an arrow attached to the deleted shape is destroyed with it. Locked members are
 		// skipped by the CRDT layer, so keep the selection when nothing can go.
-		deleteObjectsWithBindingCleanup(yDoc, doc, Array.from(selectedIds))
-		if (canDelete) onClearSelection?.()
-	}, [yDoc, doc, selectedIds, onClearSelection, canDelete])
+		const deleted = edit(() => {
+			deleteObjectsWithBindingCleanup(yDoc, doc, Array.from(selectedIds))
+			return true
+		})
+		if (deleted && canDelete) onClearSelection?.()
+	}, [yDoc, doc, edit, selectedIds, onClearSelection, canDelete])
 
 	/*
 	 * Picking a colour does NOT close the panel: stroke and fill are property panels, dismissed by
@@ -742,7 +756,7 @@ export function PropertyBar({
 	// Handle opacity change
 	const handleOpacityChange = React.useCallback(
 		(opacity: number) => {
-			updateSelectedStyle({ opacity })
+			updateSelectedStyle({ opacity }, 'opacity')
 		},
 		[updateSelectedStyle]
 	)
@@ -756,27 +770,27 @@ export function PropertyBar({
 	 */
 	const handleCornerRadiusChange = React.useCallback(
 		(cornerRadius: number) => {
-			yDoc.transact(() => {
+			edit(() => {
 				selectedIds.forEach((id) => {
 					updateObjectFields(yDoc, doc, id, { cornerRadius })
 				})
-			}, yDoc.clientID)
+			})
 		},
-		[yDoc, doc, selectedIds]
+		[yDoc, doc, edit, selectedIds]
 	)
 
 	/** Frame size presets keep each frame's width and set its height from the ratio */
 	const allFrames = selectedObjects.length > 0 && selectedObjects.every((o) => o.type === 'frame')
 	const handleFramePreset = React.useCallback(
 		(ratio: number) => {
-			yDoc.transact(() => {
+			edit(() => {
 				for (const obj of selectedObjects) {
 					if (obj.type !== 'frame') continue
 					updateObjectFields(yDoc, doc, obj.id, { height: obj.width * ratio })
 				}
-			}, yDoc.clientID)
+			})
 		},
-		[yDoc, doc, selectedObjects]
+		[yDoc, doc, edit, selectedObjects]
 	)
 
 	// Don't render if nothing selected

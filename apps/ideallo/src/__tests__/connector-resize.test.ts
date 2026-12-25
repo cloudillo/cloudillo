@@ -3,10 +3,8 @@
 
 /**
  * Resize maps a connector's terminals through ONE function, shared by the preview
- * (applyBoundsOverride in Canvas.tsx) and the commit (onResizeEnd in app.tsx). The two used to
- * carry separate copies of the maths over different source boxes - the preview off the tight
- * endpoint bbox, the commit off the padded `route.bounds` - so an arrow visibly snapped on
- * pointer-up. These tests pin the mapper against the commit's original arithmetic.
+ * (applyBoundsOverride in bounds-override.ts) and the commit (onResizeEnd in app.tsx). Both scale
+ * out of the padded `route.bounds`, not the tight endpoint bbox, or the arrow snaps on pointer-up.
  */
 
 import { routeBounds } from '../connectors/routing/common.js'

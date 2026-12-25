@@ -20,6 +20,7 @@ import {
 	type UseConnectorEndpointDragOptions,
 	useConnectorEndpointDrag
 } from '../hooks/useConnectorEndpointDrag.js'
+import { clientToBoard } from '../utils/board-svg.js'
 
 type Pt = [number, number]
 
@@ -27,11 +28,10 @@ interface Calls {
 	dragStart: Terminal[]
 	dragEnd: { terminal: Terminal; point: Pt }[]
 	cancel: number
-	drag: number
 }
 
 function setup(over: Partial<UseConnectorEndpointDragOptions> = {}) {
-	const calls: Calls = { dragStart: [], dragEnd: [], cancel: 0, drag: 0 }
+	const calls: Calls = { dragStart: [], dragEnd: [], cancel: 0 }
 	const options: UseConnectorEndpointDragOptions = {
 		arrowId: toObjectId('arrow1'),
 		// 1:1, so a screen delta reads as the same world delta in the assertions
@@ -42,9 +42,6 @@ function setup(over: Partial<UseConnectorEndpointDragOptions> = {}) {
 		scale: 1,
 		onDragStart: (terminal) => {
 			calls.dragStart.push(terminal)
-		},
-		onDrag: () => {
-			calls.drag++
 		},
 		onDragEnd: (terminal, _bind, point) => {
 			calls.dragEnd.push({ terminal, point })
@@ -119,7 +116,7 @@ describe('useConnectorEndpointDrag', () => {
 			view.result.current.handlePointerDown('start', downOn(1))
 		})
 		fire('pointermove', { pointerId: 9, clientX: 40, clientY: 0 })
-		expect(calls.drag).toBe(0)
+		expect(view.result.current.dragState?.point).toEqual([0, 0])
 
 		fire('pointerup', { pointerId: 9, clientX: 40, clientY: 0 })
 		expect(calls.dragEnd).toEqual([])
@@ -137,9 +134,9 @@ describe('useConnectorEndpointDrag', () => {
 			view.result.current.handlePointerDown('start', downOn(1, 100, 100))
 		})
 		fire('pointermove', { clientX: 102, clientY: 100 })
+		expect(view.result.current.dragState?.point).toEqual([100, 100])
 		fire('pointerup', { clientX: 102, clientY: 100 })
 
-		expect(calls.drag).toBe(0)
 		expect(calls.dragEnd).toEqual([])
 		expect(calls.cancel).toBe(1)
 		expect(view.result.current.isDragging).toBe(false)
@@ -151,11 +148,36 @@ describe('useConnectorEndpointDrag', () => {
 			view.result.current.handlePointerDown('end', downOn(1, 100, 100))
 		})
 		fire('pointermove', { clientX: 140, clientY: 100 })
-		expect(calls.drag).toBe(1)
+		expect(view.result.current.dragState?.point).toEqual([140, 100])
 
 		fire('pointerup', { clientX: 140, clientY: 100 })
 		expect(calls.cancel).toBe(0)
 		expect(calls.dragEnd).toEqual([{ terminal: 'end', point: [140, 100] }])
+	})
+
+	/** The board sits below the DocBar and beside the toolbar, so its origin is not the window's */
+	it('reports points relative to a board that is offset in the window', () => {
+		const board = document.createElement('div')
+		board.className = 'ideallo-canvas'
+		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+		svg.getBoundingClientRect = () => ({ left: 200, top: 50 }) as DOMRect
+		board.append(svg)
+		document.body.append(board)
+		try {
+			const { calls, view } = setup({ translateTo: clientToBoard })
+			act(() => {
+				view.result.current.handlePointerDown('end', downOn(1, 300, 150))
+			})
+			expect(view.result.current.dragState?.point).toEqual([100, 100])
+
+			fire('pointermove', { clientX: 340, clientY: 150 })
+			expect(view.result.current.dragState?.point).toEqual([140, 100])
+
+			fire('pointerup', { clientX: 340, clientY: 150 })
+			expect(calls.dragEnd).toEqual([{ terminal: 'end', point: [140, 100] }])
+		} finally {
+			board.remove()
+		}
 	})
 
 	it.each([

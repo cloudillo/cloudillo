@@ -17,7 +17,9 @@ import { act, renderHook } from '@testing-library/react'
 import * as Y from 'yjs'
 
 import { getOrCreateDocument } from '../crdt/document.js'
-import { useImageHandler } from '../hooks/useMediaInsertHandler.js'
+import type { NewObjectInput } from '../crdt/index.js'
+import { addObject, DEFAULT_STYLE } from '../crdt/index.js'
+import { registerPendingImageTempId, useImageHandler } from '../hooks/useMediaInsertHandler.js'
 
 type PickMedia = ReturnType<typeof getAppBus>['pickMedia']
 
@@ -33,6 +35,8 @@ function setup(pickMedia: PickMedia) {
 		useImageHandler({
 			yDoc,
 			doc,
+			edit: (fn) => fn(),
+			followUp: (_map, _key, fn) => fn(),
 			enabled: true,
 			onInsertComplete: () => {
 				completed++
@@ -75,6 +79,57 @@ describe('useImageHandler', () => {
 			expect(fixture.completed()).toBe(1)
 		} finally {
 			fixture.restore()
+		}
+	})
+})
+
+describe('media:file.resolved', () => {
+	const IMAGE: NewObjectInput = {
+		type: 'image',
+		x: 0,
+		y: 0,
+		width: 100,
+		height: 100,
+		rotation: 0,
+		pivotX: 0.5,
+		pivotY: 0.5,
+		locked: false,
+		style: { ...DEFAULT_STYLE },
+		fileId: '@tmp'
+	}
+
+	it.each([
+		[true, 'final'],
+		[false, '@tmp']
+	])('with write access %s leaves the file id %s', (canWrite, expected) => {
+		const bus = getAppBus()
+		const realOn = bus.on
+		let resolve: ((msg: unknown) => void) | undefined
+		bus.on = ((type: string, handler: (msg: unknown) => void) => {
+			if (type === 'media:file.resolved') resolve = handler
+		}) as typeof bus.on
+
+		const yDoc = new Y.Doc()
+		const doc = getOrCreateDocument(yDoc)
+		const id = addObject(yDoc, doc, IMAGE)
+		registerPendingImageTempId('@tmp', yDoc, doc, id)
+		const view = renderHook(() =>
+			useImageHandler({
+				yDoc,
+				doc,
+				edit: (fn) => (canWrite ? fn() : undefined),
+				followUp: (_map, _key, fn) => {
+					if (canWrite) fn()
+				},
+				enabled: true
+			})
+		)
+		try {
+			resolve?.({ payload: { tempId: '@tmp', finalId: 'final' } })
+			expect((doc.o.get(id) as { fid?: string }).fid).toBe(expected)
+		} finally {
+			bus.on = realOn
+			view.unmount()
 		}
 	})
 })

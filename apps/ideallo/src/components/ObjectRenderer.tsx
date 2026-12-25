@@ -58,6 +58,9 @@ export interface ObjectRendererProps {
 	// Sticky/text editing props (passed when this object is being edited)
 	isEditing?: boolean
 	onSave?: () => void
+	/** Undo/redo keys pressed inside the editor */
+	onUndo?: () => void
+	onRedo?: () => void
 	/** Where the pointer was when editing started, so the caret lands there */
 	caretPoint?: CaretPoint
 	/** Blur into the property bar is the user styling what they are editing, not leaving it */
@@ -68,8 +71,6 @@ export interface ObjectRendererProps {
 	onDoubleClick?: (e: React.MouseEvent) => void
 	// Quill ref for text formatting from PropertyBar
 	quillRef?: React.MutableRefObject<Quill | null>
-	// Callback when editor content height changes (for auto-grow)
-	onHeightChange?: (height: number) => void
 	// Whether this document embed is active (interactive)
 	activeDocument?: boolean
 	// Eraser highlight (object is under eraser brush during drag)
@@ -101,11 +102,12 @@ type RenderProps = Pick<
 	| 'sourceFileId'
 	| 'isEditing'
 	| 'onSave'
+	| 'onUndo'
+	| 'onRedo'
 	| 'caretPoint'
 	| 'shouldIgnoreBlur'
 	| 'onDragStart'
 	| 'quillRef'
-	| 'onHeightChange'
 	| 'activeDocument'
 	| 'isHovered'
 	| 'isEraserHovered'
@@ -125,6 +127,8 @@ function renderObjectText(object: TextBearingObject, props: RenderProps): React.
 				object={object}
 				yText={yText}
 				onSave={props.onSave}
+				onUndo={props.onUndo}
+				onRedo={props.onRedo}
 				caretPoint={props.caretPoint}
 				shouldIgnoreBlur={props.shouldIgnoreBlur}
 				quillRef={props.quillRef}
@@ -174,10 +178,11 @@ function renderObject(object: IdealloObject, props: RenderProps): React.ReactNod
 						object={object}
 						yText={yText}
 						onSave={props.onSave}
+						onUndo={props.onUndo}
+						onRedo={props.onRedo}
 						caretPoint={props.caretPoint}
 						shouldIgnoreBlur={props.shouldIgnoreBlur}
 						quillRef={props.quillRef}
-						onHeightChange={props.onHeightChange}
 					/>
 				)
 			}
@@ -192,11 +197,12 @@ function renderObject(object: IdealloObject, props: RenderProps): React.ReactNod
 						object={object}
 						yText={yText}
 						onSave={props.onSave}
+						onUndo={props.onUndo}
+						onRedo={props.onRedo}
 						caretPoint={props.caretPoint}
 						shouldIgnoreBlur={props.shouldIgnoreBlur}
 						onDragStart={props.onDragStart}
 						quillRef={props.quillRef}
-						onHeightChange={props.onHeightChange}
 					/>
 				)
 			}
@@ -347,12 +353,13 @@ export function ObjectRenderer({
 	activeDocument,
 	isEditing,
 	onSave,
+	onUndo,
+	onRedo,
 	caretPoint,
 	shouldIgnoreBlur,
 	onDragStart,
 	onDoubleClick,
 	quillRef,
-	onHeightChange,
 	isHighlighted = false,
 	isHovered = false,
 	isEraserHovered = false,
@@ -373,11 +380,12 @@ export function ObjectRenderer({
 		activeDocument,
 		isEditing,
 		onSave,
+		onUndo,
+		onRedo,
 		caretPoint,
 		shouldIgnoreBlur,
 		onDragStart,
 		quillRef,
-		onHeightChange,
 		isHovered,
 		isEraserHovered,
 		isSelected,

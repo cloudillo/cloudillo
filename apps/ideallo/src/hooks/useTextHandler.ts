@@ -14,6 +14,7 @@
  * text draws nothing but a transparent hit rect, so keeping it would leave an invisible click trap.
  */
 
+import type { EditFn } from '@cloudillo/crdt'
 import * as React from 'react'
 import type * as Y from 'yjs'
 
@@ -25,6 +26,7 @@ import type { CurrentStyle } from './useIdealloDocument.js'
 export interface UseTextHandlerOptions {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
+	edit: EditFn
 	currentStyle: CurrentStyle
 	enabled: boolean
 	/** The shared editor's startEditing - the new label is typed into immediately */
@@ -36,7 +38,7 @@ const DEFAULT_TEXT_WIDTH = 200
 const DEFAULT_TEXT_HEIGHT = 32
 
 export function useTextHandler(options: UseTextHandlerOptions) {
-	const { yDoc, doc, currentStyle, enabled, startEditing, onObjectCreated } = options
+	const { yDoc, doc, edit, currentStyle, enabled, startEditing, onObjectCreated } = options
 
 	/**
 	 * Handle pointer down on canvas - create an empty text object and enter edit mode.
@@ -78,14 +80,15 @@ export function useTextHandler(options: UseTextHandlerOptions) {
 				}
 			}
 
-			const objectId = addObject(yDoc, doc, obj)
+			const objectId = edit(() => addObject(yDoc, doc, obj))
+			if (!objectId) return
 
 			const created = getObject(doc, objectId)
 			if (created?.type === 'text') startEditing(created)
 
 			onObjectCreated?.(objectId)
 		},
-		[enabled, yDoc, doc, currentStyle, startEditing, onObjectCreated]
+		[enabled, yDoc, doc, edit, currentStyle, startEditing, onObjectCreated]
 	)
 
 	// Memoize return value to prevent infinite re-render loops

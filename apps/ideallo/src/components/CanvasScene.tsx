@@ -54,10 +54,11 @@ export interface CanvasSceneProps
 		| 'stackedHighlightIds'
 		| 'editing'
 		| 'onEditSave'
+		| 'onEditUndo'
+		| 'onEditRedo'
 		| 'onEditDragStart'
 		| 'onObjectDoubleClick'
 		| 'shouldIgnoreEditorBlur'
-		| 'onEditHeightChange'
 		| 'quillRef'
 		| 'ownerTag'
 		| 'token'
@@ -110,10 +111,11 @@ export const CanvasScene = React.memo(function CanvasScene({
 	stackedHighlightIds,
 	editing,
 	onEditSave,
+	onEditUndo,
+	onEditRedo,
 	onEditDragStart,
 	onObjectDoubleClick,
 	shouldIgnoreEditorBlur,
-	onEditHeightChange,
 	quillRef,
 	ownerTag,
 	token,
@@ -174,6 +176,8 @@ export const CanvasScene = React.memo(function CanvasScene({
 						onDocumentEditable={onDocumentEditable}
 						isEditing={isEditing}
 						onSave={isEditing ? onEditSave : undefined}
+						onUndo={isEditing ? onEditUndo : undefined}
+						onRedo={isEditing ? onEditRedo : undefined}
 						caretPoint={isEditing ? editing?.caretPoint : undefined}
 						shouldIgnoreBlur={isEditing ? shouldIgnoreEditorBlur : undefined}
 						onDragStart={
@@ -189,14 +193,6 @@ export const CanvasScene = React.memo(function CanvasScene({
 									: undefined
 						}
 						quillRef={isEditing ? quillRef : undefined}
-						/* Auto-grow is a TEXT CONTAINER behaviour: a sticky and a text label both
-						   grow to fit their content, while a rect is a box the user sized on
-						   purpose and its text clips. */
-						onHeightChange={
-							isEditing && (obj.type === 'sticky' || obj.type === 'text')
-								? onEditHeightChange
-								: undefined
-						}
 						isHighlighted={eraserHighlightedIds?.has(obj.id) ?? false}
 						isEraserHovered={activeTool === 'eraser' && hoveredId === obj.id}
 						isStacked={stackedHighlightIds?.has(obj.id) ?? false}

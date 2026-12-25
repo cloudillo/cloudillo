@@ -7,8 +7,8 @@
  * Brush size is defined in screen space for consistent visual size
  */
 
+import type { EditFn, LivePresence } from '@cloudillo/crdt'
 import * as React from 'react'
-import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
 import type { IdealloObject, ObjectId, StoredObject, YIdealloDocument } from '../crdt/index.js'
@@ -18,16 +18,14 @@ import { hitTestObject } from '../utils/hit-testing.js'
 // Default brush size in screen pixels
 const DEFAULT_BRUSH_SIZE = 32
 
-// Throttle awareness broadcasts
-const BROADCAST_THROTTLE_MS = 50
-
 // Minimum drag distance before accumulating multiple objects (in canvas units)
 const DRAG_THRESHOLD = 5
 
 export interface UseEraserHandlerOptions {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
-	awareness: Awareness | null
+	edit: EditFn
+	live: LivePresence | null
 	objects: Record<string, StoredObject> | null
 	enabled?: boolean
 	brushSize?: number // Screen-space pixels (default 32)
@@ -51,7 +49,8 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 	const {
 		yDoc,
 		doc,
-		awareness,
+		edit,
+		live,
 		objects,
 		enabled = true,
 		brushSize = DEFAULT_BRUSH_SIZE,
@@ -72,7 +71,6 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 
 	// Refs for accumulated objects to delete (avoids re-renders during drag)
 	const objectsToDeleteRef = React.useRef<Set<ObjectId>>(new Set())
-	const throttleRef = React.useRef<number | null>(null)
 	// Track initial click position and whether drag threshold exceeded
 	const startPositionRef = React.useRef<{ x: number; y: number } | null>(null)
 	const isDraggingRef = React.useRef(false)
@@ -136,25 +134,14 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 	 */
 	const broadcastEraserState = React.useCallback(
 		(x: number, y: number) => {
-			if (!awareness || throttleRef.current) return
-
-			throttleRef.current = window.setTimeout(() => {
-				throttleRef.current = null
-				awareness.setLocalStateField('erasing', {
-					x,
-					y,
-					radius: canvasRadius
-				})
-			}, BROADCAST_THROTTLE_MS)
+			live?.publish({ erasing: { x, y, radius: canvasRadius } })
 		},
-		[awareness, canvasRadius]
+		[live, canvasRadius]
 	)
 
 	const clearEraserState = React.useCallback(() => {
-		if (awareness) {
-			awareness.setLocalStateField('erasing', undefined)
-		}
-	}, [awareness])
+		live?.clear('erasing')
+	}, [live])
 
 	/**
 	 * Handle pointer down - start erasing
@@ -241,20 +228,15 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 
 		// Commit all accumulated deletions in a single transaction
 		if (objectsToDeleteRef.current.size > 0 && yDoc && doc) {
-			deleteObjectsWithBindingCleanup(yDoc, doc, Array.from(objectsToDeleteRef.current))
+			const ids = Array.from(objectsToDeleteRef.current)
+			edit(() => deleteObjectsWithBindingCleanup(yDoc, doc, ids))
 		}
 
 		// Clear state
 		objectsToDeleteRef.current = new Set()
 		setHighlightedIds(new Set())
 		clearEraserState()
-
-		// Clear any pending throttle
-		if (throttleRef.current) {
-			clearTimeout(throttleRef.current)
-			throttleRef.current = null
-		}
-	}, [enabled, yDoc, doc, clearEraserState])
+	}, [enabled, yDoc, doc, edit, clearEraserState])
 
 	/**
 	 * Handle cancel (e.g., Escape key)
@@ -264,11 +246,6 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 		objectsToDeleteRef.current = new Set()
 		setHighlightedIds(new Set())
 		clearEraserState()
-
-		if (throttleRef.current) {
-			clearTimeout(throttleRef.current)
-			throttleRef.current = null
-		}
 	}, [clearEraserState])
 
 	/**
@@ -278,13 +255,14 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 		setEraserPosition(null)
 		// If actively erasing, commit what we have so far
 		if (isErasing && objectsToDeleteRef.current.size > 0 && yDoc && doc) {
-			deleteObjectsWithBindingCleanup(yDoc, doc, Array.from(objectsToDeleteRef.current))
+			const ids = Array.from(objectsToDeleteRef.current)
+			edit(() => deleteObjectsWithBindingCleanup(yDoc, doc, ids))
 		}
 		setIsErasing(false)
 		objectsToDeleteRef.current = new Set()
 		setHighlightedIds(new Set())
 		clearEraserState()
-	}, [isErasing, yDoc, doc, clearEraserState])
+	}, [isErasing, yDoc, doc, edit, clearEraserState])
 
 	// Clear eraser position when tool is disabled
 	React.useEffect(() => {
@@ -297,15 +275,6 @@ export function useEraserHandler(options: UseEraserHandlerOptions) {
 			}
 		}
 	}, [enabled, isErasing, handleCancel])
-
-	// Cleanup on unmount
-	React.useEffect(() => {
-		return () => {
-			if (throttleRef.current) {
-				clearTimeout(throttleRef.current)
-			}
-		}
-	}, [])
 
 	// Memoize return value to prevent infinite re-render loops
 	return React.useMemo(

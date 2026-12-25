@@ -51,7 +51,6 @@ export interface UseConnectorEndpointDragOptions {
 	getOppositeBoundId?: (terminal: Terminal) => ObjectId | undefined
 	disabled?: boolean
 	onDragStart?: (terminal: Terminal) => void
-	onDrag?: (state: ConnectorDragState) => void
 	/** Commit. `bind` is null when dropped on empty canvas, which unbinds the terminal. */
 	onDragEnd?: (terminal: Terminal, bind: BindTarget | null, point: Pt) => void
 	onCancel?: () => void
@@ -176,14 +175,7 @@ export function useConnectorEndpointDrag(options: UseConnectorEndpointDragOption
 			altHeldRef.current = event.altKey
 			const world = optionsRef.current.translateTo(event.clientX, event.clientY)
 			const { target, bind } = resolveAt(world, current.terminal)
-			const next: ConnectorDragState = {
-				terminal: current.terminal,
-				point: world,
-				target,
-				bind
-			}
-			setDrag(next)
-			optionsRef.current.onDrag?.(next)
+			setDrag({ terminal: current.terminal, point: world, target, bind })
 		}
 
 		const handleUp = (event: PointerEvent) => {

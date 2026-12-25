@@ -174,6 +174,7 @@ function renderBar(): Api {
 			<PropertyBar
 				yDoc={yDoc}
 				doc={doc}
+				edit={(fn) => fn()}
 				objects={objects}
 				selectedIds={selectedIds}
 				screenBounds={SCREEN_BOUNDS}

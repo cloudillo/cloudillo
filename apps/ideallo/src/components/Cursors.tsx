@@ -28,6 +28,8 @@ export function Cursors({ remotePresence }: CursorsProps) {
 				if (!presence.cursor || !presence.user) return null
 
 				const { x, y } = presence.cursor
+				// Awareness is peer-controlled and never runtime-validated
+				if (!Number.isFinite(x) || !Number.isFinite(y)) return null
 				const { name } = presence.user
 				const color = presenceColor(presence.user.idTag, clientId, dark)
 

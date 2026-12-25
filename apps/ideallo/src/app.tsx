@@ -6,8 +6,6 @@
  * Milestone E: UI Polish
  */
 
-const CURSOR_BROADCAST_THROTTLE_MS = 50
-
 import * as React from 'react'
 
 import '@symbion/opalui'
@@ -18,6 +16,7 @@ import '@cloudillo/fonts/fonts.css'
 import '@cloudillo/react/components.css'
 import './style.css'
 
+import { clearTextMeasurements } from '@cloudillo/canvas-text'
 import {
 	calculateArcRadius,
 	canvasPasteOffset,
@@ -51,6 +50,7 @@ import {
 	useDocumentEmbedHandlers,
 	useEmbedLayout,
 	useIsMobile,
+	useSelectionEdit,
 	useToast,
 	useViewReport
 } from '@cloudillo/react'
@@ -102,7 +102,6 @@ import {
 	getAllResolvedObjects,
 	getObject,
 	isTextBearing,
-	LAYOUT_ORIGIN,
 	replaceGeometryPoints,
 	sendBackward,
 	sendToBack,
@@ -116,6 +115,7 @@ import type { FrameObject } from './crdt/runtime-types.js'
 import { renderBoardSvg } from './export/render-svg.js'
 import {
 	DEFAULT_IMAGE_SIZE,
+	type IdealloPresence,
 	MEDIA_DEFAULT_STYLE,
 	registerPendingImageTempId,
 	useConnectorEndpointDrag,
@@ -140,6 +140,7 @@ import {
 	TOOL_BY_KEY,
 	TOOL_LABELS
 } from './tools/index.js'
+import { boardSvg, clientToBoard } from './utils/board-svg.js'
 import { getObjectBounds, getRotatedObjectBounds } from './utils/bounds.js'
 import { isEditableTarget, isPopoverOpen } from './utils/editable-target.js'
 import { formatRectNav, type IdealloNav, parseIdealloNav } from './utils/embed-nav.js'
@@ -154,12 +155,13 @@ import {
 } from './utils/geometry.js'
 import { frameTitle } from './utils/hit-testing.js'
 import { scalePathData } from './utils/path-scaling.js'
+import { fitTextResize } from './utils/text-resize.js'
 
 type EmbedRect = { x: number; y: number; w: number; h: number }
 
 /** The canvas rect the board's svg shows under `matrix` (undefined before it mounts). */
 function visibleRect(matrix: readonly number[]): EmbedRect | undefined {
-	const svg = document.querySelector('.ideallo-app svg')
+	const svg = boardSvg()
 	if (!svg) return undefined
 	const { width, height } = svg.getBoundingClientRect()
 	const s = matrix[0]
@@ -218,7 +220,7 @@ export function IdealloApp() {
 	const copyLink = useCopyEmbedLink()
 
 	const zoomToFrame = React.useCallback((frame: FrameObject) => {
-		const svg = document.querySelector('.ideallo-app svg')
+		const svg = boardSvg()
 		if (!svg) return
 		const b = getRotatedObjectBounds(frame)
 		const { width, height } = svg.getBoundingClientRect()
@@ -298,12 +300,12 @@ export function IdealloApp() {
 		setNav: (objectId, nav) => {
 			const { yDoc, doc } = idealloRef.current
 			if (!yDoc || !doc) return
-			updateDocumentNavState(yDoc, doc, objectId as ObjectId, nav)
+			editSelected(() => updateDocumentNavState(yDoc, doc, objectId as ObjectId, nav))
 		},
 		setEditable: (objectId, editable) => {
 			const { yDoc, doc } = idealloRef.current
 			if (!yDoc || !doc) return
-			updateObjectFields(yDoc, doc, objectId as ObjectId, { editable })
+			editSelected(() => updateObjectFields(yDoc, doc, objectId as ObjectId, { editable }))
 		},
 		isOtherEditable: (objectId, targetFileId) => {
 			for (const [id, o] of idealloRef.current.doc?.o.entries() ?? []) {
@@ -397,17 +399,30 @@ export function IdealloApp() {
 		[finishToolUse]
 	)
 
-	// Undo/redo drop the selection: it may well be pointing at an object that is about to
-	// stop existing, and an orphan selection box is worse than no selection.
+	/**
+	 * A user action on the board: one undo step that remembers the current selection. Returns
+	 * undefined, without running `fn`, once write access is gone. Stable, so async code may hold it.
+	 */
+	const {
+		edit: editSelected,
+		undo: undoStep,
+		redo: redoStep,
+		nudgeKey
+	} = useSelectionEdit<ObjectId>({
+		editor: ideallo,
+		selectedIds,
+		exists: (id) => ideallo.doc.o.has(id)
+	})
+
 	const handleUndo = React.useCallback(() => {
-		clearSelection()
-		ideallo.undo()
-	}, [clearSelection, ideallo.undo])
+		setSelectedIds(new Set(undoStep()))
+		setActiveDocumentId(null)
+	}, [undoStep])
 
 	const handleRedo = React.useCallback(() => {
-		clearSelection()
-		ideallo.redo()
-	}, [clearSelection, ideallo.redo])
+		setSelectedIds(new Set(redoStep()))
+		setActiveDocumentId(null)
+	}, [redoStep])
 
 	const handleExport = React.useCallback(() => {
 		if (ideallo.yDoc && ideallo.doc) {
@@ -439,7 +454,7 @@ export function IdealloApp() {
 		rotation: number
 		pivotX: number
 		pivotY: number
-		originalObjects: Map<ObjectId, IdealloObject>
+		original: IdealloObject
 	} | null>(null)
 
 	// Temp state for visual feedback during interactions (not persisted until release)
@@ -548,7 +563,8 @@ export function IdealloApp() {
 	const drawingHandler = useDrawingHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
-		awareness: ideallo.awareness,
+		edit: editSelected,
+		live: ideallo.live,
 		currentStyle: ideallo.currentStyle,
 		enabled: ideallo.activeTool === 'pen',
 		smartInk,
@@ -606,7 +622,7 @@ export function IdealloApp() {
 	 */
 	const resolvedObjects = React.useMemo(
 		() => (ideallo.doc ? getAllResolvedObjects(ideallo.doc) : []),
-		[ideallo.doc, ideallo.objects, ideallo.order, ideallo.textContent]
+		[ideallo.doc, ideallo.objects, ideallo.order, ideallo.geometryRev]
 	)
 	const frames = React.useMemo(
 		() => resolvedObjects.filter((o): o is FrameObject => o.type === 'frame'),
@@ -658,7 +674,8 @@ export function IdealloApp() {
 	const shapeHandler = useShapeHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
-		awareness: ideallo.awareness,
+		edit: editSelected,
+		live: ideallo.live,
 		currentStyle: ideallo.currentStyle,
 		activeTool: ideallo.activeTool,
 		scale,
@@ -671,6 +688,10 @@ export function IdealloApp() {
 	const textEditor = useObjectTextEditor({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
+		edit: editSelected,
+		isReadOnly,
+		undo: ideallo.undo,
+		redo: ideallo.redo,
 		onObjectDeleted: deselectObject
 	})
 
@@ -678,6 +699,7 @@ export function IdealloApp() {
 	const textHandler = useTextHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
+		edit: editSelected,
 		currentStyle: ideallo.currentStyle,
 		enabled: ideallo.activeTool === 'text',
 		startEditing: textEditor.startEditing,
@@ -689,6 +711,7 @@ export function IdealloApp() {
 	const stickyHandler = useStickyHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
+		edit: editSelected,
 		currentStyle: ideallo.currentStyle,
 		enabled: ideallo.activeTool === 'sticky',
 		startEditing: textEditor.startEditing,
@@ -697,15 +720,6 @@ export function IdealloApp() {
 
 	// Quill ref for formatting from PropertyBar
 	const quillRef = React.useRef<Quill | null>(null)
-
-	// Shared ref for editor content height (used to persist auto-grown height on save)
-	const editContentHeightRef = React.useRef<number | null>(null)
-
-	// Named, not inline: this reaches the memoised CanvasScene, and a fresh arrow per render would
-	// re-render the whole scene on every app render
-	const handleEditHeightChange = React.useCallback((height: number) => {
-		editContentHeightRef.current = height
-	}, [])
 
 	/*
 	 * A mousedown inside the property bar is the user styling what they are editing.
@@ -744,51 +758,19 @@ export function IdealloApp() {
 		[ideallo.doc, textEditor.startEditing]
 	)
 
-	/**
-	 * Persist a height the editor grew to while typing.
-	 *
-	 * Written with LAYOUT_ORIGIN so it stays off the undo stack: the height is a consequence of
-	 * the text, and a Ctrl+Z that only un-grows a box is a step the user never took.
-	 */
-	const commitGrownHeight = React.useCallback(
-		(objectId: ObjectId | undefined) => {
-			const grownHeight = editContentHeightRef.current
-			editContentHeightRef.current = null
-			if (!objectId || !grownHeight || !ideallo.yDoc || !ideallo.doc) return
-			const obj = getObject(ideallo.doc, objectId)
-			if (!obj || !('height' in obj) || grownHeight <= obj.height) return
-			updateObjectFields(
-				ideallo.yDoc,
-				ideallo.doc,
-				objectId,
-				{ height: grownHeight },
-				LAYOUT_ORIGIN
-			)
-		},
-		[ideallo.yDoc, ideallo.doc]
-	)
-
-	/**
-	 * Close whichever editor is open, keeping any height it grew to. Drops the object if it was
-	 * left empty and would be invisible without text.
-	 */
-	const endTextEdit = React.useCallback(() => {
-		const editId = textEditor.editing?.id
-		textEditor.endEditing()
-		commitGrownHeight(editId)
-	}, [textEditor, commitGrownHeight])
-
 	// Select handler for select tool
 	const selectHandler = useSelectHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
-		awareness: ideallo.awareness,
+		edit: editSelected,
+		live: ideallo.live,
 		selectedIds,
 		selectObject,
 		clearSelection,
 		selectObjects,
 		enabled: ideallo.activeTool === 'select' && !isReadOnly,
 		objects: ideallo.objects,
+		geometryRev: ideallo.geometryRev,
 		getResolvedObjects,
 		scale
 	})
@@ -797,7 +779,8 @@ export function IdealloApp() {
 	const eraserHandler = useEraserHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
-		awareness: ideallo.awareness,
+		edit: editSelected,
+		live: ideallo.live,
 		objects: ideallo.objects,
 		enabled: ideallo.activeTool === 'eraser',
 		scale,
@@ -808,6 +791,8 @@ export function IdealloApp() {
 	const imageHandler = useImageHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
+		edit: editSelected,
+		followUp: ideallo.followUp,
 		enabled: ideallo.activeTool === 'image',
 		documentFileId: ideallo.cloudillo.fileId,
 		onObjectCreated: (id) => {
@@ -831,6 +816,8 @@ export function IdealloApp() {
 	const documentHandler = useDocumentHandler({
 		yDoc: ideallo.yDoc,
 		doc: ideallo.doc,
+		edit: editSelected,
+		followUp: ideallo.followUp,
 		enabled: ideallo.activeTool === 'document',
 		documentFileId: ideallo.cloudillo.fileId,
 		onObjectCreated: (id) => {
@@ -847,7 +834,7 @@ export function IdealloApp() {
 	/** The canvas point at the centre of the visible viewport - where inserts land */
 	const viewportCentre = React.useCallback((): [number, number] => {
 		const m = canvasMatrixRef.current
-		const svg = document.querySelector('.ideallo-app svg')
+		const svg = boardSvg()
 		const { width, height } = svg?.getBoundingClientRect() ?? { width: 0, height: 0 }
 		return [(width / 2 - m[4]) / m[0], (height / 2 - m[5]) / m[0]]
 	}, [])
@@ -883,8 +870,11 @@ export function IdealloApp() {
 			e.preventDefault()
 			if (cut) {
 				// Locked objects are copied but stay put, as Delete leaves them
-				deleteObjectsWithBindingCleanup(yDoc, doc, ids)
-				clearSelection()
+				const done = editSelected(() => {
+					deleteObjectsWithBindingCleanup(yDoc, doc, ids)
+					return true
+				})
+				if (done) clearSelection()
 			}
 		}
 		document.addEventListener('copy', onCopy)
@@ -913,19 +903,23 @@ export function IdealloApp() {
 					DEFAULT_IMAGE_SIZE
 				)
 				const { width, height } = res
-				const id = addObject(yDoc, doc, {
-					type: 'image',
-					x: cx - width / 2,
-					y: cy - height / 2,
-					width,
-					height,
-					fileId: res.fileId,
-					rotation: 0,
-					pivotX: 0.5,
-					pivotY: 0.5,
-					locked: false,
-					style: MEDIA_DEFAULT_STYLE
-				})
+				const id = editSelected(() =>
+					addObject(yDoc, doc, {
+						type: 'image',
+						x: cx - width / 2,
+						y: cy - height / 2,
+						width,
+						height,
+						fileId: res.fileId,
+						rotation: 0,
+						pivotX: 0.5,
+						pivotY: 0.5,
+						locked: false,
+						style: MEDIA_DEFAULT_STYLE
+					})
+				)
+				// Write access was lost during the upload
+				if (!id) return
 				if (res.fileId.startsWith('@')) {
 					registerPendingImageTempId(res.fileId, yDoc, doc, id)
 				}
@@ -951,8 +945,8 @@ export function IdealloApp() {
 					lastPointerRef.current
 				)
 				const paste = (p: IdealloClipboard) => {
-					const ids = pasteClipboard(yDoc, doc, p, dx, dy)
-					if (ids.length) selectObjects(ids)
+					const ids = editSelected(() => pasteClipboard(yDoc, doc, p, dx, dy))
+					if (ids?.length) selectObjects(ids)
 				}
 				const link = (ref: string) => bus.linkDocument(ref, fileId)
 				// From another board: its images and embeds must be linked to this one first.
@@ -1129,6 +1123,14 @@ export function IdealloApp() {
 		[]
 	)
 
+	// useConnectorEndpointDrag passes raw client coordinates; useRotatable subtracts the svg's rect
+	// itself, so this must not move into translateToRef
+	const translateClientToRef = React.useCallback(
+		(clientX: number, clientY: number): [number, number] =>
+			translateToRef(...clientToBoard(clientX, clientY)),
+		[translateToRef]
+	)
+
 	const translateFromRef = React.useCallback(
 		(canvasX: number, canvasY: number): [number, number] => {
 			const ctx = canvasContextRef.current
@@ -1136,41 +1138,6 @@ export function IdealloApp() {
 		},
 		[]
 	)
-
-	// Broadcast editing state via awareness
-	const broadcastEditing = React.useCallback(
-		(
-			objectId: ObjectId | null,
-			action: 'drag' | 'resize' | 'rotate' | 'connector' | null,
-			x?: number,
-			y?: number,
-			width?: number,
-			height?: number,
-			rotation?: number
-		) => {
-			if (!ideallo.awareness) return
-			if (objectId && action) {
-				ideallo.awareness.setLocalStateField('editing', {
-					objectIds: [objectId],
-					action,
-					dx: x ?? 0,
-					dy: y ?? 0,
-					...(width !== undefined && { width }),
-					...(height !== undefined && { height }),
-					...(rotation !== undefined && { rotation })
-				})
-			} else {
-				ideallo.awareness.setLocalStateField('editing', undefined)
-			}
-		},
-		[ideallo.awareness]
-	)
-
-	const clearEditingState = React.useCallback(() => {
-		if (ideallo.awareness) {
-			ideallo.awareness.setLocalStateField('editing', undefined)
-		}
-	}, [ideallo.awareness])
 
 	/**
 	 * Dragging a terminal of the selected connector: bind, rebind, re-anchor or unbind.
@@ -1182,7 +1149,7 @@ export function IdealloApp() {
 
 	const connectorDrag = useConnectorEndpointDrag({
 		arrowId: selectedArrow?.id ?? null,
-		translateTo: translateToRef,
+		translateTo: translateClientToRef,
 		// Resolved objects are a superset of the expanded ones, and binding only reads shape
 		// geometry - findBindTargetShape skips connectors via isBindable.
 		getObjects: getResolvedObjects,
@@ -1194,28 +1161,23 @@ export function IdealloApp() {
 		onDragStart: () => {
 			isEndpointDraggingRef.current = true
 		},
-		onDrag: (state) => {
-			if (selectedArrow) {
-				broadcastEditing(selectedArrow.id, 'connector', state.point[0], state.point[1])
-			}
-		},
 		onDragEnd: (terminal, bind, point) => {
 			isEndpointDraggingRef.current = false
-			clearEditingState()
 			if (!selectedArrow || !ideallo.yDoc || !ideallo.doc) return
-			bindEndpoint(
-				ideallo.yDoc,
-				ideallo.doc,
-				selectedArrow.id,
-				terminal,
-				bind?.objectId ?? null,
-				bind ? compactAnchorPoint(bind.anchor) : undefined,
-				point
+			editSelected(() =>
+				bindEndpoint(
+					ideallo.yDoc,
+					ideallo.doc,
+					selectedArrow.id,
+					terminal,
+					bind?.objectId ?? null,
+					bind ? compactAnchorPoint(bind.anchor) : undefined,
+					point
+				)
 			)
 		},
 		onCancel: () => {
 			isEndpointDraggingRef.current = false
-			clearEditingState()
 		}
 	})
 
@@ -1224,14 +1186,8 @@ export function IdealloApp() {
 
 	// Refs for resize/rotate callbacks to avoid recreating on every render
 	// This prevents useResizable/useRotatable from re-triggering effects
-	const selectedIdsRef = React.useRef(selectedIds)
-	selectedIdsRef.current = selectedIds
 	const idealloRef = React.useRef(ideallo)
 	idealloRef.current = ideallo
-	const broadcastEditingRef = React.useRef(broadcastEditing)
-	broadcastEditingRef.current = broadcastEditing
-	const clearEditingStateRef = React.useRef(clearEditingState)
-	clearEditingStateRef.current = clearEditingState
 
 	// Stable resize callbacks using refs
 	const onResizeStart = React.useCallback(
@@ -1239,6 +1195,8 @@ export function IdealloApp() {
 			const current = storedSelectionRef.current
 			const doc = idealloRef.current.doc
 			if (!current || !doc) return
+			const original = getObject(doc, current.id)
+			if (!original) return
 			// Lock the hook state to prevent prop changes during resize
 			setLockedHookState({
 				bounds: current.bounds,
@@ -1246,13 +1204,7 @@ export function IdealloApp() {
 				pivotX: current.pivotX,
 				pivotY: current.pivotY
 			})
-			// Store all selected objects for multi-object resize
-			const originalObjects = new Map<ObjectId, IdealloObject>()
-			selectedIdsRef.current.forEach((id) => {
-				const obj = getObject(doc, id)
-				if (obj) originalObjects.set(id, obj)
-			})
-			interactionStartRef.current = { ...current, originalObjects }
+			interactionStartRef.current = { ...current, original }
 			setTempObjectState({
 				objectId: current.id,
 				x: bounds.x,
@@ -1265,9 +1217,13 @@ export function IdealloApp() {
 		[]
 	)
 
-	const onResize = React.useCallback(({ bounds }: { handle: ResizeHandle; bounds: Bounds }) => {
+	const onResize = React.useCallback((e: { handle: ResizeHandle; bounds: Bounds }) => {
 		const initial = interactionStartRef.current
-		if (!initial) return
+		const doc = idealloRef.current.doc
+		if (!initial || !doc) return
+		const bounds =
+			fitTextResize(doc, initial.original, e.handle, initial.bounds, e.bounds)?.shown ??
+			e.bounds
 		setTempObjectState({
 			objectId: initial.id,
 			x: bounds.x,
@@ -1276,18 +1232,16 @@ export function IdealloApp() {
 			height: bounds.height,
 			originalBounds: initial.bounds
 		})
-		broadcastEditingRef.current(
-			initial.id,
-			'resize',
-			bounds.x,
-			bounds.y,
-			bounds.width,
-			bounds.height
-		)
+		const editing: IdealloPresence['editing'] = {
+			action: 'resize',
+			objects: [{ id: initial.id, ...bounds }]
+		}
+		idealloRef.current.live?.publish({ editing })
 	}, [])
 
 	const onResizeEnd = React.useCallback(
 		({
+			handle,
 			bounds,
 			originalBounds
 		}: {
@@ -1299,105 +1253,82 @@ export function IdealloApp() {
 			const { yDoc, doc } = idealloRef.current
 			if (!initial || !yDoc || !doc) return
 
-			// Calculate scale factors
+			const { id, original } = initial
 			const scaleX = bounds.width / originalBounds.width
 			const scaleY = bounds.height / originalBounds.height
-			const dx = bounds.x - originalBounds.x
-			const dy = bounds.y - originalBounds.y
 
-			if (dx !== 0 || dy !== 0 || scaleX !== 1 || scaleY !== 1) {
-				// Origin on the OUTER transaction: Yjs discards a nested one's, so the object and
-				// geometry writes below would otherwise land untracked and a resize would not undo.
-				yDoc.transact(() => {
-					initial.originalObjects.forEach((origObj, objectId) => {
-						// Calculate object's relative position within selection
-						const relX = origObj.x - originalBounds.x
-						const relY = origObj.y - originalBounds.y
+			if (
+				bounds.x !== originalBounds.x ||
+				bounds.y !== originalBounds.y ||
+				scaleX !== 1 ||
+				scaleY !== 1
+			) {
+				editSelected(() => {
+					// The measured box of a polygon or a stroke can differ from its stored x/y, so
+					// the offset between them is scaled too
+					const newX = bounds.x + (original.x - originalBounds.x) * scaleX
+					const newY = bounds.y + (original.y - originalBounds.y) * scaleY
 
-						// New position = selection origin + offset + scaled relative position
-						const objNewX = originalBounds.x + dx + relX * scaleX
-						const objNewY = originalBounds.y + dy + relY * scaleY
-
-						// 'document' rides in this branch ON PURPOSE: applyBoundsOverride's
-						// default: case (Canvas.tsx) previews an embed out of the same plain
-						// box, so preview and commit cannot diverge and it cannot snap back.
-						// Known, preview-consistent limitation: in a non-uniformly resized
-						// multi-selection an aspect-fixed embed distorts, because scaleX and
-						// scaleY are applied independently - exactly what the preview shows.
-						// 'frame' is a plain box too and is previewed by the same default: case,
-						// so it commits here for the same parity (otherwise it snaps back).
-						if (
-							origObj.type === 'rect' ||
-							origObj.type === 'ellipse' ||
-							origObj.type === 'text' ||
-							origObj.type === 'sticky' ||
-							origObj.type === 'document' ||
-							origObj.type === 'frame'
-						) {
-							// Shared with the PREVIEW so the two cannot map out of different
-							// source boxes - see scaleBoxIntoBounds in utils/geometry.ts.
-							updateObjectFields(
-								yDoc,
-								doc,
-								objectId,
-								scaleBoxIntoBounds(origObj, originalBounds, bounds)
+					// Keep in step with applyBoundsOverride's default: case, the preview of these
+					if (
+						original.type === 'rect' ||
+						original.type === 'ellipse' ||
+						original.type === 'text' ||
+						original.type === 'sticky' ||
+						original.type === 'document' ||
+						original.type === 'frame'
+					) {
+						// Shared with the preview, see scaleBoxIntoBounds
+						updateObjectFields(
+							yDoc,
+							doc,
+							id,
+							fitTextResize(doc, original, handle, originalBounds, bounds)?.patch ??
+								scaleBoxIntoBounds(original, originalBounds, bounds)
+						)
+					} else if (original.type === 'connector') {
+						// Shared with the preview. Null means fully bound: both terminals are
+						// derived, nothing to write.
+						const patch = scaleConnectorTerminals(original, originalBounds, bounds)
+						if (!patch) return
+						updateObjectFields(yDoc, doc, id, patch)
+					} else if (original.type === 'polygon') {
+						// The preview scales the vertices too: without writing them the shape
+						// would snap back to its old outline on pointer-up
+						updateObjectFields(yDoc, doc, id, { x: newX, y: newY })
+						replaceGeometryPoints(
+							yDoc,
+							doc,
+							id,
+							scalePointsIntoBounds(original.vertices, originalBounds, bounds)
+						)
+					} else if (original.type === 'freehand') {
+						updateObjectFields(yDoc, doc, id, {
+							x: newX,
+							y: newY,
+							width: original.width * scaleX,
+							height: original.height * scaleY
+						})
+						const stored = doc.o.get(id)
+						if (stored && stored.t === 'F') {
+							doc.paths.set(
+								stored.pid ?? id,
+								scalePathData(original.pathData, scaleX, scaleY)
 							)
-						} else if (origObj.type === 'connector') {
-							// Shared with the resize PREVIEW (applyBoundsOverride in Canvas.tsx) so
-							// the two cannot map out of different source boxes and snap on release.
-							// Null means fully bound: both terminals are derived, nothing to write.
-							const patch = scaleConnectorTerminals(origObj, originalBounds, bounds)
-							if (!patch) return
-							updateObjectFields(yDoc, doc, objectId, patch)
-						} else if (origObj.type === 'polygon') {
-							// The preview scales the vertices (applyBoundsOverride in Canvas.tsx);
-							// the commit has to WRITE them, or the shape snaps back to its original
-							// outline on pointer-up. Same shape of fix as freehand below.
-							updateObjectFields(yDoc, doc, objectId, {
-								x: objNewX,
-								y: objNewY
-							})
-							replaceGeometryPoints(
-								yDoc,
-								doc,
-								objectId,
-								scalePointsIntoBounds(origObj.vertices, originalBounds, bounds)
-							)
-						} else if (origObj.type === 'freehand') {
-							const scaledPathData = scalePathData(origObj.pathData, scaleX, scaleY)
-							updateObjectFields(yDoc, doc, objectId, {
-								x: objNewX,
-								y: objNewY,
-								width: origObj.width * scaleX,
-								height: origObj.height * scaleY
-							})
-							const stored = doc.o.get(objectId)
-							if (stored && stored.t === 'F') {
-								const pathKey = stored.pid ?? objectId
-								doc.paths.set(pathKey, scaledPathData)
-							}
-						} else if (origObj.type === 'image') {
-							// For single image selection, bounds are already aspect-constrained by hook
-							// For multi-selection, use the dominant scale to maintain aspect ratio
-							const origAspectRatio = origObj.width / origObj.height
-							// Use the scale factor that had more proportional change
-							const propChangeX = Math.abs(scaleX - 1)
-							const propChangeY = Math.abs(scaleY - 1)
-							const uniformScale = propChangeX >= propChangeY ? scaleX : scaleY
-							const objNewWidth = origObj.width * uniformScale
-							const objNewHeight = objNewWidth / origAspectRatio
-							updateObjectFields(yDoc, doc, objectId, {
-								x: objNewX,
-								y: objNewY,
-								width: Math.max(20, objNewWidth),
-								height: Math.max(20, objNewHeight)
-							})
 						}
-					})
-				}, yDoc.clientID)
+					} else if (original.type === 'image') {
+						// useResizable already locks the aspect ratio (resizeAspectRatio)
+						updateObjectFields(yDoc, doc, id, {
+							x: bounds.x,
+							y: bounds.y,
+							width: Math.max(20, bounds.width),
+							height: Math.max(20, bounds.height)
+						})
+					}
+				})
 			}
 
-			clearEditingStateRef.current()
+			idealloRef.current.live?.clear('editing')
 			setTempObjectState(null)
 			setLockedHookState(null)
 			interactionStartRef.current = null
@@ -1433,6 +1364,8 @@ export function IdealloApp() {
 		const current = storedSelectionRef.current
 		const doc = idealloRef.current.doc
 		if (!current || !doc) return
+		const original = getObject(doc, current.id)
+		if (!original) return
 		// Lock the hook state to prevent prop changes during rotation
 		setLockedHookState({
 			bounds: current.bounds,
@@ -1440,13 +1373,7 @@ export function IdealloApp() {
 			pivotX: current.pivotX,
 			pivotY: current.pivotY
 		})
-		// Store all selected objects for multi-object rotation
-		const originalObjects = new Map<ObjectId, IdealloObject>()
-		selectedIdsRef.current.forEach((id) => {
-			const obj = getObject(doc, id)
-			if (obj) originalObjects.set(id, obj)
-		})
-		interactionStartRef.current = { ...current, originalObjects }
+		interactionStartRef.current = { ...current, original }
 		setTempObjectState({
 			objectId: current.id,
 			x: current.bounds.x,
@@ -1468,15 +1395,11 @@ export function IdealloApp() {
 			height: initial.bounds.height,
 			rotation: newRotation
 		})
-		broadcastEditingRef.current(
-			initial.id,
-			'rotate',
-			initial.bounds.x,
-			initial.bounds.y,
-			initial.bounds.width,
-			initial.bounds.height,
-			newRotation
-		)
+		const editing: IdealloPresence['editing'] = {
+			action: 'rotate',
+			objects: [{ id: initial.id, ...initial.bounds, rotation: newRotation }]
+		}
+		idealloRef.current.live?.publish({ editing })
 	}, [])
 
 	const onRotateEnd = React.useCallback((finalRotation: number) => {
@@ -1490,18 +1413,14 @@ export function IdealloApp() {
 			Math.abs(normalizedRotation - initial.rotation) > 0.5 ||
 			normalizedRotation !== initial.rotation
 		) {
-			// Origin on the OUTER transaction, as for move and resize: Yjs discards a nested one's,
-			// leaving the rotation absent from the undo stack.
-			yDoc.transact(() => {
-				initial.originalObjects.forEach((_origObj, objectId) => {
-					updateObjectFields(yDoc, doc, objectId, {
-						rotation: normalizedRotation === 0 ? undefined : normalizedRotation
-					})
+			editSelected(() => {
+				updateObjectFields(yDoc, doc, initial.id, {
+					rotation: normalizedRotation === 0 ? undefined : normalizedRotation
 				})
-			}, yDoc.clientID)
+			})
 		}
 
-		clearEditingStateRef.current()
+		idealloRef.current.live?.clear('editing')
 		setTempObjectState(null)
 		setLockedHookState(null)
 		interactionStartRef.current = null
@@ -1685,7 +1604,7 @@ export function IdealloApp() {
 			pointerType?: string
 		) => {
 			// A click on the canvas finishes whichever editor is open
-			if (textEditor.editing) endTextEdit()
+			if (textEditor.editing) textEditor.endEditing()
 
 			if (
 				ideallo.activeTool === 'select' &&
@@ -1714,8 +1633,7 @@ export function IdealloApp() {
 			shapeHandler,
 			textHandler,
 			stickyHandler,
-			textEditor,
-			endTextEdit
+			textEditor
 		]
 	)
 
@@ -1805,21 +1723,32 @@ export function IdealloApp() {
 		if (!renderMode || !synced || !renderDoc) return
 		const bus = getAppBus()
 		return bus.onRenderRequest(async (req) => {
+			const deadline = req.deadline - RENDER_ANSWER_MARGIN_MS
+			const render = async (objects: IdealloObject[]) => {
+				// Legacy centre/zoom navs are sized from the hidden iframe's viewport
+				const rect = resolveEmbedRect(parseIdealloNav(req.nav), objects, {
+					w: window.innerWidth,
+					h: window.innerHeight
+				})
+				if (!rect) throw new Error(`View not found: ${req.nav}`)
+				const svg = await renderBoardSvg(objects, rect, {
+					doc: renderDoc,
+					ownerTag,
+					token,
+					embeds: nestedEmbedCtx(bus, fileId, req.deadline),
+					deadline
+				})
+				return { pages: [svg], natural: { w: rect.w, h: rect.h } }
+			}
 			const objects = resolvedObjectsRef.current
-			// Legacy centre/zoom navs are sized from the hidden iframe's viewport
-			const rect = resolveEmbedRect(parseIdealloNav(req.nav), objects, {
-				w: window.innerWidth,
-				h: window.innerHeight
-			})
-			if (!rect) throw new Error(`View not found: ${req.nav}`)
-			const svg = await renderBoardSvg(objects, rect, {
-				doc: renderDoc,
-				ownerTag,
-				token,
-				embeds: nestedEmbedCtx(bus, fileId, req.deadline),
-				deadline: req.deadline - RENDER_ANSWER_MARGIN_MS
-			})
-			return { pages: [svg], natural: { w: rect.w, h: rect.h } }
+			const result = await render(objects)
+			// The heights were measured before the render loaded the fonts
+			clearTextMeasurements()
+			const heights = (list: IdealloObject[]) =>
+				list.map((o) => ('height' in o ? o.height : 0)).join()
+			const measured = getAllResolvedObjects(renderDoc)
+			if (heights(measured) === heights(objects) || Date.now() >= deadline) return result
+			return render(measured)
 		})
 	}, [renderMode, synced, renderDoc, ownerTag, token, fileId])
 
@@ -1948,7 +1877,7 @@ export function IdealloApp() {
 		const r = embedShown
 		const frame = embedFrame
 		const raf = requestAnimationFrame(() => {
-			const svg = document.querySelector('.ideallo-app svg')
+			const svg = boardSvg()
 			if (!svg) return
 			pickPositionedRef.current = true
 			if (frame) setSelectedIds(new Set([frame.id]))
@@ -2063,7 +1992,7 @@ export function IdealloApp() {
 				return
 			}
 
-			yDoc.transact(() => {
+			editSelected(() => {
 				// The compensation is a real MOVE - for a polygon that means the vertex array, not
 				// the inert xy - so it goes through translateObject rather than being folded into
 				// the pivot write. Kept as two writes because a fully bound connector's early
@@ -2073,7 +2002,7 @@ export function IdealloApp() {
 					pivotX: finalPivot.x,
 					pivotY: finalPivot.y
 				})
-			}, yDoc.clientID)
+			})
 			isPivotDraggingRef.current = false
 			setIsPivotDragging(false)
 			setTempObjectState(null)
@@ -2087,24 +2016,26 @@ export function IdealloApp() {
 	 */
 	const connectSelected = React.useCallback(() => {
 		if (isReadOnly || !ideallo.yDoc || !ideallo.doc || selectedIds.size < 2) return
-		const created = connectObjects(ideallo.yDoc, ideallo.doc, Array.from(selectedIds), {
-			style: {
-				strokeColor: ideallo.currentStyle.strokeColor,
-				fillColor: 'transparent',
-				strokeWidth: ideallo.currentStyle.strokeWidth,
-				strokeStyle: DEFAULT_STYLE.strokeStyle,
-				opacity: DEFAULT_STYLE.opacity
-			},
-			routing: ideallo.currentStyle.routing,
-			startArrow: ideallo.currentStyle.startArrow,
-			endArrow: ideallo.currentStyle.endArrow
-		})
+		const created = editSelected(() =>
+			connectObjects(ideallo.yDoc, ideallo.doc, Array.from(selectedIds), {
+				style: {
+					strokeColor: ideallo.currentStyle.strokeColor,
+					fillColor: 'transparent',
+					strokeWidth: ideallo.currentStyle.strokeWidth,
+					strokeStyle: DEFAULT_STYLE.strokeStyle,
+					opacity: DEFAULT_STYLE.opacity
+				},
+				routing: ideallo.currentStyle.routing,
+				startArrow: ideallo.currentStyle.startArrow,
+				endArrow: ideallo.currentStyle.endArrow
+			})
+		)
 		// Select what was made, so the PropertyBar is immediately about the new connector
-		if (created.length) selectObjects(created)
+		if (created?.length) selectObjects(created)
 	}, [isReadOnly, ideallo.yDoc, ideallo.doc, ideallo.currentStyle, selectObjects, selectedIds])
 
 	/**
-	 * The four z-order commands, in one transaction so reordering N objects is ONE undo - the same
+	 * The four z-order commands, in one edit so reordering N objects is ONE undo - the same
 	 * rule every other multi-object action follows (see PropertyBar's updateSelectedStyle).
 	 *
 	 * The backward/to-back directions iterate in reverse so the selection keeps its own relative
@@ -2123,11 +2054,11 @@ export function IdealloApp() {
 				backward: sendBackward,
 				back: sendToBack
 			}[action]
-			yDoc.transact(() => {
+			editSelected(() => {
 				ordered.forEach((id) => {
 					op(yDoc, doc, id)
 				})
-			}, yDoc.clientID)
+			})
 		},
 		[isReadOnly, ideallo.yDoc, ideallo.doc, selectedIds]
 	)
@@ -2179,21 +2110,23 @@ export function IdealloApp() {
 					const dy = evt.key === 'ArrowUp' ? -step : evt.key === 'ArrowDown' ? step : 0
 					const yDoc = ideallo.yDoc
 					const doc = ideallo.doc
-					// One outer transaction carrying the origin, so the nudge is one undo step.
 					// deletableObjectIds is the "not locked" filter: a drag skips locked objects too.
-					yDoc.transact(() => {
+					const nudge = () => {
 						for (const id of deletableObjectIds(doc, Array.from(selectedIds))) {
 							const obj = getObject(doc, id)
 							if (obj) translateObject(yDoc, doc, id, obj, dx, dy)
 						}
-					}, yDoc.clientID)
+					}
+					editSelected(nudge, nudgeKey(evt.repeat))
 					evt.preventDefault()
 					return
 				}
 			}
 
+			// Lower case: with Shift held the key arrives as 'Z'
+			const letter = evt.key.toLowerCase()
 			// Cmd/Ctrl+Z for undo
-			if (!isReadOnly && (evt.ctrlKey || evt.metaKey) && evt.key === 'z' && !evt.shiftKey) {
+			if (!isReadOnly && (evt.ctrlKey || evt.metaKey) && letter === 'z' && !evt.shiftKey) {
 				handleUndo()
 				evt.preventDefault()
 			}
@@ -2201,7 +2134,7 @@ export function IdealloApp() {
 			if (
 				!isReadOnly &&
 				(evt.ctrlKey || evt.metaKey) &&
-				(evt.key === 'y' || (evt.key === 'z' && evt.shiftKey))
+				(letter === 'y' || (letter === 'z' && evt.shiftKey))
 			) {
 				handleRedo()
 				evt.preventDefault()
@@ -2264,12 +2197,12 @@ export function IdealloApp() {
 				evt.preventDefault()
 				if (selectedIds.size > 0 && ideallo.yDoc && ideallo.doc) {
 					const created: ObjectId[] = []
-					ideallo.yDoc.transact(() => {
+					editSelected(() => {
 						selectedIds.forEach((id) => {
 							const newId = duplicateObject(ideallo.yDoc, ideallo.doc, id)
 							if (newId) created.push(newId)
 						})
-					}, ideallo.yDoc.clientID)
+					})
 					if (created.length) selectObjects(created)
 				}
 			}
@@ -2299,8 +2232,11 @@ export function IdealloApp() {
 					// Locked members are skipped, so an all-locked selection deletes nothing
 					const deletable = deletableObjectIds(ideallo.doc, Array.from(selectedIds))
 					if (deletable.length > 0) {
-						deleteObjectsWithBindingCleanup(ideallo.yDoc, ideallo.doc, deletable)
-						clearSelection()
+						const done = editSelected(() => {
+							deleteObjectsWithBindingCleanup(ideallo.yDoc, ideallo.doc, deletable)
+							return true
+						})
+						if (done) clearSelection()
 					}
 				}
 				// Always swallow the key: Backspace must never navigate the iframe back
@@ -2362,7 +2298,7 @@ export function IdealloApp() {
 				 * every keystroke is already in the CRDT, so Ctrl+Z is the only coherent rollback.
 				 */
 				if (textEditor.editing) {
-					endTextEdit()
+					textEditor.endEditing()
 					return
 				}
 				if (ideallo.activeTool !== 'select') {
@@ -2394,8 +2330,7 @@ export function IdealloApp() {
 			shapeHandler.shapePreview,
 			shapeHandler.cancelPreview,
 			ideallo.doc,
-			textEditor,
-			endTextEdit
+			textEditor
 		]
 	)
 
@@ -2414,8 +2349,6 @@ export function IdealloApp() {
 		return () => window.removeEventListener('keydown', onKey)
 	}, [])
 
-	// Throttled cursor position broadcast
-	const cursorThrottleRef = React.useRef<number | null>(null)
 	const handleCursorMove = React.useCallback(
 		(x: number, y: number) => {
 			lastPointerRef.current = [x, y]
@@ -2431,21 +2364,14 @@ export function IdealloApp() {
 			if (ideallo.activeTool === 'eraser') {
 				eraserHandler.handlePointerMove(x, y)
 			}
-			// Connector drop-target highlight. Deliberately ABOVE the throttle below: that
-			// throttle is for the awareness broadcast, and running the local highlight at 20 Hz
-			// feels laggy.
+			// Connector drop-target highlight
 			if (ideallo.activeTool === 'connector') {
 				shapeHandler.handleHover(x, y, altKeyRef.current)
 			}
 
-			if (!ideallo.awareness || cursorThrottleRef.current) return
-
-			cursorThrottleRef.current = window.setTimeout(() => {
-				cursorThrottleRef.current = null
-				ideallo.awareness?.setLocalStateField('cursor', { x, y })
-			}, CURSOR_BROADCAST_THROTTLE_MS)
+			ideallo.live?.publish({ cursor: { x, y } })
 		},
-		[ideallo.awareness, ideallo.activeTool, selectHandler, eraserHandler, shapeHandler]
+		[ideallo.live, ideallo.activeTool, selectHandler, eraserHandler, shapeHandler]
 	)
 
 	/**
@@ -2509,15 +2435,6 @@ export function IdealloApp() {
 		)
 	}, [selectedIds, ideallo.doc, t])
 
-	// Cleanup throttle on unmount
-	React.useEffect(() => {
-		return () => {
-			if (cursorThrottleRef.current) {
-				clearTimeout(cursorThrottleRef.current)
-			}
-		}
-	}, [])
-
 	// A headless render draws nothing: renderBoardSvg answers the requests
 	if (renderMode) return null
 
@@ -2550,7 +2467,7 @@ export function IdealloApp() {
 				doc={ideallo.doc}
 				objects={ideallo.objects}
 				order={ideallo.order}
-				textContent={ideallo.textContent}
+				geometryRev={ideallo.geometryRev}
 				activeStroke={drawingHandler.activeStroke}
 				shapePreview={shapeHandler.shapePreview}
 				connectorTarget={shapeHandler.connectorTarget ?? connectorDrag.dragState?.target}
@@ -2576,8 +2493,10 @@ export function IdealloApp() {
 				onCursorMove={handleCursorMove}
 				// Text editing - one slot for stickies, labels and shape captions alike
 				editing={textEditor.editing}
-				onEditSave={endTextEdit}
-				onEditHeightChange={handleEditHeightChange}
+				onEditSave={textEditor.endEditing}
+				// Not handleUndo: undoing inside an open editor leaves the selection alone
+				onEditUndo={textEditor.undoWhileEditing}
+				onEditRedo={textEditor.redoWhileEditing}
 				onObjectDoubleClick={!isReadOnly ? handleObjectDoubleClick : undefined}
 				shouldIgnoreEditorBlur={shouldIgnoreEditorBlur}
 				quillRef={quillRef}
@@ -2657,7 +2576,9 @@ export function IdealloApp() {
 					onCopyFrameLink={copyFrameLink}
 					onRenameFrame={(frame, name) => {
 						if (ideallo.yDoc && ideallo.doc) {
-							renameFrame(ideallo.yDoc, ideallo.doc, frame.id, name)
+							editSelected(() =>
+								renameFrame(ideallo.yDoc, ideallo.doc, frame.id, name)
+							)
 						}
 					}}
 					smartInk={smartInk}
@@ -2670,6 +2591,7 @@ export function IdealloApp() {
 				<PropertyBar
 					yDoc={ideallo.yDoc}
 					doc={ideallo.doc}
+					edit={editSelected}
 					objects={ideallo.objects}
 					selectedIds={selectedIds}
 					screenBounds={selectHandler.isPressed ? null : screenSelectionBounds}

@@ -18,7 +18,8 @@ import {
 	clipboardFileRef,
 	collectClipboard,
 	type IdealloClipboard,
-	pasteClipboard
+	pasteClipboard,
+	readTextDelta
 } from '../clipboard.js'
 import { getOrCreateDocument } from '../crdt/document.js'
 import type { ObjectId, StoredObject } from '../crdt/index.js'
@@ -52,7 +53,8 @@ describe('ideallo collect / paste', () => {
 			doc.r.push([id])
 		}
 		const shared = new Y.Text()
-		shared.insert(0, 'hello')
+		shared.insert(0, 'hel')
+		shared.insert(3, 'lo', { bold: true })
 		doc.txt.set('shared', shared)
 		put('rect', { t: 'R', xy: [10, 20], wh: [100, 50], tid: 'shared' })
 		put('other', { t: 'R', xy: [500, 500], wh: [10, 10] })
@@ -88,6 +90,10 @@ describe('ideallo collect / paste', () => {
 		expect(r.xy).toEqual([15, 27])
 		expect(r.tid).toBeUndefined()
 		expect(doc.txt.get(rect)?.toString()).toBe('hello')
+		expect(doc.txt.get(rect)?.toDelta()).toEqual([
+			{ insert: 'hel' },
+			{ insert: 'lo', attributes: { bold: true } }
+		])
 		expect(doc.paths.get(fh)).toBe('M0 0 L10 10')
 		expect(doc.geo.get(poly)?.toArray()).toEqual([5, 7, 15, 7, 10, 17])
 
@@ -135,6 +141,63 @@ describe('ideallo collect / paste', () => {
 		own.insert(0, 'edited')
 		doc.txt.set(id, own)
 		expect(doc.txt.get('victim')?.toString()).toBe('secret')
+	})
+
+	it('copies an id stored twice in the z-order once', () => {
+		const src = source()
+		src.r.push(['rect'])
+		expect(collectClipboard(src, ['rect'] as ObjectId[])?.objects).toHaveLength(1)
+	})
+
+	it('keeps only string inserts and known primitive formats of a delta', () => {
+		expect(
+			readTextDelta([
+				{ insert: 'a', attributes: { bold: true, evil: 'x', color: { a: 1 }, size: null } },
+				{ insert: { image: 'https://evil.example/x.png' } },
+				{ retain: 5, attributes: { bold: true } },
+				{ delete: 5 },
+				null,
+				{ insert: 'b', attributes: { link: 'javascript:alert(1)' } },
+				{ insert: 'c', attributes: { link: 'https://ok.example/' } },
+				{ insert: '\n', attributes: { list: 'bullet', indent: 1 } }
+			])
+		).toEqual([
+			{ insert: 'a', attributes: { bold: true } },
+			{ insert: 'b' },
+			{ insert: 'c', attributes: { link: 'https://ok.example/' } },
+			{ insert: '\n', attributes: { list: 'bullet', indent: 1 } }
+		])
+		for (const bad of [undefined, null, 'x', { ops: [] }, [], [{ insert: { image: 'x' } }]]) {
+			expect(readTextDelta(bad)).toBeUndefined()
+		}
+	})
+
+	it('falls back to the plain text when the delta is missing or hostile', () => {
+		const paste = (extra: object) => {
+			const yDoc = new Y.Doc()
+			const doc = getOrCreateDocument(yDoc)
+			const [id] = pasteClipboard(
+				yDoc,
+				doc,
+				{
+					objects: [
+						{
+							id: 'x',
+							stored: { t: 'R', xy: [0, 0], wh: [10, 10] } as unknown as StoredObject,
+							txt: 'plain',
+							...extra
+						}
+					],
+					bounds: { x: 0, y: 0, width: 10, height: 10 }
+				},
+				0,
+				0
+			)
+			return doc.txt.get(id)?.toDelta()
+		}
+		expect(paste({})).toEqual([{ insert: 'plain' }])
+		expect(paste({ rt: { insert: 'no array' } })).toEqual([{ insert: 'plain' }])
+		expect(paste({ rt: [{ insert: { video: 'x' } }] })).toEqual([{ insert: 'plain' }])
 	})
 
 	it('returns null for ids that do not exist', () => {

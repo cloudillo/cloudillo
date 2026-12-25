@@ -28,7 +28,10 @@ export interface ClipboardObject {
 	/** Source id, only used to remap connector bindings inside the copy */
 	id: string
 	stored: StoredObject
+	/** Plain text, all that an older ideallo reads */
 	txt?: string
+	/** The same text as a Quill delta; preferred over `txt` when readTextDelta accepts it */
+	rt?: unknown
 	path?: string
 	geo?: number[]
 }
@@ -46,7 +49,8 @@ export function collectClipboard(
 	ids: Iterable<ObjectId>
 ): IdealloClipboard | null {
 	const wanted = new Set<string>(ids as Iterable<string>)
-	const order = doc.r.toArray().filter((id) => wanted.has(id) && doc.o.has(id))
+	// An id can be stored twice after concurrent reorders; first copy wins, as in getAllObjects
+	const order = [...new Set(doc.r.toArray())].filter((id) => wanted.has(id) && doc.o.has(id))
 	if (!order.length) return null
 	const copied = new Set(order)
 
@@ -81,7 +85,10 @@ export function collectClipboard(
 
 		if (TEXT_BEARING_CODES.has(src.t)) {
 			const text = doc.txt.get((src as { tid?: string }).tid ?? id)
-			if (text) item.txt = text.toString()
+			if (text) {
+				item.txt = text.toString()
+				item.rt = text.toDelta()
+			}
 			delete (stored as { tid?: string }).tid
 		}
 		if (src.t === 'F') {
@@ -135,6 +142,67 @@ const isSize = (v: unknown): v is [number, number] => isPair(v) && v[0] >= 0 && 
 
 /** Type codes collect emits (ObjectTypeCode minus the legacy line/arrow `L`/`A`) */
 const PASTE_CODES = new Set(['F', 'R', 'E', 'C', 'T', 'P', 'S', 'I', 'D', 'M'])
+
+/**
+ * Text formats a pasted delta may carry: every format RichTextEditor's Quill registers, minus the
+ * embeds (image, video, formula). That editor sets no `formats` whitelist of its own.
+ */
+const TEXT_FORMATS = new Set([
+	'align',
+	'background',
+	'blockquote',
+	'bold',
+	'code',
+	'code-block',
+	'color',
+	'direction',
+	'font',
+	'header',
+	'indent',
+	'italic',
+	'link',
+	'list',
+	'script',
+	'size',
+	'strike',
+	'underline'
+])
+
+/** The protocols Quill's own link format accepts; a viewer may render a link as a live href */
+const SAFE_LINK = /^(https?|mailto|tel|sms):/i
+
+function isTextAttribute(name: string, value: unknown): value is string | number | boolean {
+	if (!TEXT_FORMATS.has(name)) return false
+	if (name === 'link') return typeof value === 'string' && SAFE_LINK.test(value)
+	return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+}
+
+interface TextDeltaOp {
+	insert: string
+	attributes?: Record<string, string | number | boolean>
+}
+
+/**
+ * The usable part of an untrusted text delta, or undefined when there is none. Ops are rebuilt, so
+ * nothing but string inserts and known formats gets through - no embeds, no retain / delete.
+ */
+export function readTextDelta(rt: unknown): TextDeltaOp[] | undefined {
+	if (!Array.isArray(rt)) return undefined
+	const ops: TextDeltaOp[] = []
+	for (const op of rt) {
+		if (typeof op?.insert !== 'string' || !op.insert) continue
+		const attributes: TextDeltaOp['attributes'] = {}
+		for (const [name, value] of Object.entries(op.attributes ?? {})) {
+			if (isTextAttribute(name, value)) attributes[name] = value
+		}
+		ops.push(
+			Object.keys(attributes).length
+				? { insert: op.insert, attributes }
+				: { insert: op.insert }
+		)
+	}
+	return ops.length ? ops : undefined
+}
 
 /** Objects beyond this many in one paste are dropped */
 const MAX_PASTE_OBJECTS = 5000
@@ -205,9 +273,11 @@ export function pasteClipboard(
 				}
 			}
 
-			if (typeof item.txt === 'string') {
+			const delta = readTextDelta(item.rt)
+			if (delta || typeof item.txt === 'string') {
 				const text = new Y.Text()
-				text.insert(0, item.txt)
+				if (delta) text.applyDelta(delta)
+				else text.insert(0, item.txt as string)
 				doc.txt.set(newId, text)
 			}
 			if (typeof item.path === 'string') doc.paths.set(newId, item.path)

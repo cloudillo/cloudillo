@@ -11,11 +11,13 @@
 import {
 	findStackedObjects,
 	findStackedObjectsForSelection,
+	MAX_PRESENCE_BOXES,
+	type PresenceBox,
 	type StackableObject
 } from '@cloudillo/canvas-tools'
+import type { EditFn, LivePresence } from '@cloudillo/crdt'
 import * as React from 'react'
 import { boundsFromPoints, getObjectsIntersectingRect } from 'react-svg-canvas'
-import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 
 import type { IdealloObject, ObjectId, StoredObject, YIdealloDocument } from '../crdt/index.js'
@@ -24,6 +26,7 @@ import { DRAG_THRESHOLD_PX, takePending } from '../tools/lifecycle.js'
 import { getObjectBounds, getRotatedObjectBounds } from '../utils/bounds.js'
 import type { Point } from '../utils/geometry.js'
 import { hitTestObject } from '../utils/hit-testing.js'
+import type { IdealloPresence } from './useIdealloDocument.js'
 import { useLatestRef } from './useLatestRef.js'
 
 const HIT_TOLERANCE = 8
@@ -31,7 +34,8 @@ const HIT_TOLERANCE = 8
 export interface UseSelectHandlerOptions {
 	yDoc: Y.Doc
 	doc: YIdealloDocument
-	awareness: Awareness | null
+	edit: EditFn
+	live: LivePresence | null
 	selectedIds: Set<ObjectId>
 	selectObject: (id: ObjectId, addToSelection?: boolean) => void
 	clearSelection: () => void
@@ -40,6 +44,8 @@ export interface UseSelectHandlerOptions {
 	enabled: boolean
 	/** Pass objects state to trigger stacked-highlight recomputation on changes */
 	objects?: Record<string, StoredObject> | null
+	/** The same for changes outside the records: outlines, and texts that make their box grow */
+	geometryRev?: number
 	/**
 	 * Shared, already-resolved objects for hit testing.
 	 *
@@ -74,13 +80,17 @@ interface DragState {
 	 * Whether the press has travelled far enough to be a move rather than a click.
 	 *
 	 * A press on a movable object arms a drag immediately (originals snapshotted then and there) but
-	 * stays invisible until it crosses DRAG_THRESHOLD_PX: no preview, no awareness, no commit. Lets
+	 * stays invisible until it crosses DRAG_THRESHOLD_PX: no preview, no presence, no commit. Lets
 	 * one gesture both select and move without every slightly wobbly click nudging the object.
 	 */
 	active: boolean
 	objectIds: Set<ObjectId>
 	// Store original object data for committing on release
 	originalObjects: Map<ObjectId, IdealloObject>
+	/** Boxes of the originals, which every broadcast shifts by the current offset */
+	originalBounds: PresenceBox[]
+	/** Pressed member of a multi-selection: a release without a drag selects only this one */
+	collapseToId?: ObjectId
 }
 
 /**
@@ -120,13 +130,15 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 	const {
 		yDoc,
 		doc,
-		awareness,
+		edit,
+		live,
 		selectedIds,
 		selectObject,
 		clearSelection,
 		selectObjects,
 		enabled,
 		objects,
+		geometryRev,
 		getResolvedObjects,
 		scale = 1
 	} = options
@@ -156,13 +168,18 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 		dragStateRef.current = dragState
 	}, [dragState])
 
-	// A band armed in select mode must not survive a tool switch: pointer-up bails on !enabled
-	// before clearing it, so it would otherwise commit on the next move back in select mode
+	// A band or drag armed in select mode must not survive a tool switch or the loss of write
+	// access: pointer-up bails on !enabled before clearing it, so it would otherwise go on with the
+	// next move back in select mode. The clear also covers app.tsx's resize and rotate, which are
+	// switched off together with this tool.
 	React.useEffect(() => {
 		if (enabled) return
 		marqueeRef.current = null
 		setMarquee(null)
-	}, [enabled])
+		dragStateRef.current = null
+		setDragState(null)
+		live?.clear('editing')
+	}, [enabled, live])
 
 	// Compute drag offset for rendering
 	const dragOffset = React.useMemo<DragOffset | null>(() => {
@@ -199,31 +216,7 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 		} else {
 			setStackedHighlightIds(new Set())
 		}
-	}, [enabled, doc, objects, hoveredId, selectedIds])
-
-	// Broadcast editing state via awareness
-	const broadcastEditing = React.useCallback(
-		(
-			objectIds: Set<ObjectId> | null,
-			action: 'drag' | 'resize' | 'rotate' | null,
-			dx?: number,
-			dy?: number
-		) => {
-			if (!awareness) return
-
-			if (objectIds && objectIds.size > 0 && action && dx !== undefined && dy !== undefined) {
-				awareness.setLocalStateField('editing', {
-					objectIds: Array.from(objectIds),
-					action,
-					dx,
-					dy
-				})
-			} else {
-				awareness.setLocalStateField('editing', undefined)
-			}
-		},
-		[awareness]
-	)
+	}, [enabled, doc, objects, geometryRev, hoveredId, selectedIds])
 
 	const handlePointerDown = React.useCallback(
 		(
@@ -239,8 +232,14 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 			const hitObject = findObjectAtPoint(resolveAll(), point, scaleRef.current)
 
 			if (hitObject) {
-				// Select the object
-				selectObject(hitObject.id, shiftKey)
+				// Pressing a member of a multi-selection may start a drag of all of it, so the
+				// selection is kept until the release tells a click from a drag
+				const keepSelection =
+					!shiftKey &&
+					!hitObject.locked &&
+					selectedIds.size > 1 &&
+					selectedIds.has(hitObject.id)
+				if (!keepSelection) selectObject(hitObject.id, shiftKey)
 
 				/*
 				 * A locked object is SELECTABLE but not movable.
@@ -256,9 +255,10 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 				}
 
 				// Determine which objects to drag (base selection)
-				const baseDragIds = shiftKey
-					? new Set([...selectedIds, hitObject.id])
-					: new Set([hitObject.id])
+				const baseDragIds =
+					shiftKey || keepSelection
+						? new Set([...selectedIds, hitObject.id])
+						: new Set([hitObject.id])
 
 				// Find stacked objects (unless Alt is held to suppress stacking)
 				let idsToTrack: Set<ObjectId>
@@ -299,7 +299,11 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 					currentY: y,
 					active: false,
 					objectIds: dragIds,
-					originalObjects
+					originalObjects,
+					originalBounds: Array.from(originalObjects.values())
+						.slice(0, MAX_PRESENCE_BOXES)
+						.map((obj) => ({ id: obj.id, ...getObjectBounds(obj) })),
+					collapseToId: keepSelection ? hitObject.id : undefined
 				})
 			} else if (pointerType === 'touch') {
 				// One finger on empty canvas pans: decline, and SvgCanvas starts a pan instead
@@ -355,7 +359,7 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 				}
 
 				// The duplicate delivery carries identical coordinates and has nothing to add: a
-				// second DragState allocation and a second awareness broadcast per frame. Below
+				// second DragState allocation and a second publish per frame. Below
 				// the threshold check, so a sub-threshold press still records no point.
 				if (lastMovePointRef.current?.x === x && lastMovePointRef.current?.y === y) return
 				lastMovePointRef.current = { x, y }
@@ -368,8 +372,15 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 					prev ? { ...prev, active: true, currentX: x, currentY: y } : null
 				)
 
-				// Broadcast offset via awareness for other clients
-				broadcastEditing(drag.objectIds, 'drag', dx, dy)
+				// Targets, not the offset: a peer that already has the commit then sees no jump
+				const editing: IdealloPresence['editing'] = {
+					action: 'drag',
+					objects: drag.originalBounds.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy })),
+					objectIds: drag.originalBounds.map((b) => b.id),
+					dx,
+					dy
+				}
+				live?.publish({ editing })
 
 				// Clear hover during drag
 				setHoveredId(null)
@@ -380,7 +391,7 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 				setHoveredId(hitObj?.id ?? null)
 			}
 		},
-		[enabled, resolveAll, broadcastEditing]
+		[enabled, resolveAll, live]
 	)
 
 	const handlePointerUp = React.useCallback(() => {
@@ -422,20 +433,20 @@ export function useSelectHandler(options: UseSelectHandlerOptions) {
 		// A drag that never crossed the threshold was a click: it selected the object and nothing
 		// more, so nothing reaches the CRDT or the undo stack. State still has to be cleared below.
 		if (drag.active && (dx !== 0 || dy !== 0)) {
-			// The origin has to be on THIS transaction: Yjs discards a nested one's origin, so
-			// without it the object and geometry writes inside land untracked and the whole move
-			// is missing from the undo stack. With it they undo together, as one step.
-			yDoc.transact(() => {
+			// One edit for all of them, so the whole move undoes together, as one step
+			edit(() => {
 				drag.originalObjects.forEach((origObj, objectId) => {
 					translateObject(yDoc, doc, objectId, origObj, dx, dy)
 				})
-			}, yDoc.clientID)
+			})
 		}
 
-		// Clear drag state and awareness
+		if (!drag.active && drag.collapseToId) selectObject(drag.collapseToId)
+
+		// After the commit, so peers never see the objects jump back
 		setDragState(null)
-		broadcastEditing(null, null)
-	}, [enabled, yDoc, doc, broadcastEditing, resolveAll, selectObjects])
+		live?.clear('editing')
+	}, [enabled, yDoc, doc, edit, live, resolveAll, selectObject, selectObjects])
 
 	// Clear hover on pointer leave
 	const handlePointerLeave = React.useCallback(() => {

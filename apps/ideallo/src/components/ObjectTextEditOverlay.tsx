@@ -22,6 +22,9 @@ export interface ObjectTextEditOverlayProps {
 	object: TextBearingObject
 	yText?: Y.Text
 	onSave: () => void
+	/** Undo/redo keys pressed inside the editor */
+	onUndo?: () => void
+	onRedo?: () => void
 	/** Where the pointer was when editing started, so the caret lands there */
 	caretPoint?: CaretPoint
 	/** Blur into the property bar is the user styling what they are editing, not leaving it */
@@ -33,6 +36,8 @@ export function ObjectTextEditOverlay({
 	object,
 	yText,
 	onSave,
+	onUndo,
+	onRedo,
 	caretPoint,
 	shouldIgnoreBlur,
 	quillRef
@@ -52,6 +57,8 @@ export function ObjectTextEditOverlay({
 			yText={yText}
 			baseStyle={baseStyle}
 			onSave={onSave}
+			onUndo={onUndo}
+			onRedo={onRedo}
 			caretPoint={caretPoint}
 			shouldIgnoreBlur={shouldIgnoreBlur}
 			quillRef={quillRef}

@@ -34,6 +34,7 @@
 			"!scripts/**/*.html",
 			// Working docs (scratch HTML/JSON), not shipped code.
 			"!claude-docs/**",
+			"!.claude/**",
 			"!local/**"
 		],
 		"rules": {

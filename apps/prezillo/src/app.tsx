@@ -105,7 +105,7 @@ import {
 	updateDocumentEditable,
 	updateDocumentNavState
 } from './crdt'
-import { getBulletIcon, migrateBullet } from './data/bullet-icons'
+import { buildBulletIconUrl } from './data/bullet-icons'
 import {
 	type TempObjectState,
 	useDocumentHandler,
@@ -120,11 +120,13 @@ import {
 	useTemplateGuides,
 	useTemplates,
 	useTextEditing,
+	useTextFitRev,
 	useTextStyling,
 	useViewNavigation
 } from './hooks'
 import { useCanvasEventHandlers } from './hooks/useCanvasEventHandlers'
 import { useCanvasViewport } from './hooks/useCanvasViewport'
+import { EditProvider } from './hooks/useEdit'
 import { useInteractionHooks } from './hooks/useInteractionHooks'
 import { useTemplateLayout } from './hooks/useTemplateLayout'
 import { useToolHandlers } from './hooks/useToolHandlers'
@@ -190,6 +192,8 @@ import {
 	getStackedObjects,
 	getView,
 	getViewsUsingTemplate,
+	isLocked,
+	resolveActiveContainer,
 	resolveShapeStyle,
 	resolveTextStyle,
 	sendBackward,
@@ -232,10 +236,14 @@ export function PrezilloApp() {
 			updateDocumentAspect(prezillo.yDoc, prezillo.doc, objectId as ObjectId, natural)
 		},
 		setNav: (objectId, nav) => {
-			updateDocumentNavState(prezillo.yDoc, prezillo.doc, objectId as ObjectId, nav)
+			prezillo.edit(() =>
+				updateDocumentNavState(prezillo.yDoc, prezillo.doc, objectId as ObjectId, nav)
+			)
 		},
 		setEditable: (objectId, editable) => {
-			updateDocumentEditable(prezillo.yDoc, prezillo.doc, objectId as ObjectId, editable)
+			prezillo.edit(() =>
+				updateDocumentEditable(prezillo.yDoc, prezillo.doc, objectId as ObjectId, editable)
+			)
 		},
 		isOtherEditable: (objectId, targetFileId) => {
 			for (const [id, o] of prezillo.doc.o.entries()) {
@@ -416,6 +424,8 @@ export function PrezilloApp() {
 					ctx.yDoc,
 					ctx.doc,
 					bytes.buffer,
+					// Not the hook's `access`, which lags until React re-renders
+					() => bus.access === 'write' && !bus.embedded,
 					ctx.ownerTag && ctx.token && ctx.fileId
 						? {
 								ownerTag: ctx.ownerTag,
@@ -581,10 +591,14 @@ export function PrezilloApp() {
 	const {
 		editingTextId,
 		setEditingTextId,
+		editingText,
+		editingHint,
 		quillRef,
 		selectedTextObject,
 		selectedTextStyle,
-		handleTextEditSave
+		startTextEdit,
+		handleTextEditSave,
+		undoWhileEditing
 	} = useTextEditing({ prezillo })
 
 	// Wrap handleTextEditSave to set justFinishedInteractionRef
@@ -630,6 +644,12 @@ export function PrezilloApp() {
 		return () => document.removeEventListener('pointerdown', handleClickOutside, true)
 	}, [editingTextId, handleTextEditSaveWithFlag])
 
+	// Not memoised, see `selectionLocked`
+	const editableTextObject =
+		selectedTextObject && !isLocked(prezillo.doc, selectedTextObject.id as ObjectId)
+			? selectedTextObject
+			: null
+
 	// Text styling (extracted hook)
 	const {
 		handleTextAlignChange,
@@ -638,7 +658,7 @@ export function PrezilloApp() {
 		handleBoldToggle,
 		handleItalicToggle,
 		handleUnderlineToggle
-	} = useTextStyling({ prezillo, selectedTextObject, selectedTextStyle })
+	} = useTextStyling({ prezillo, selectedTextObject: editableTextObject, selectedTextStyle })
 
 	// Hover state - which object is being hovered (only active when nothing selected)
 	const [hoveredObjectId, setHoveredObjectId] = React.useState<ObjectId | null>(null)
@@ -671,8 +691,10 @@ export function PrezilloApp() {
 	// Property preview state for live feedback during property scrubbing (doesn't persist)
 	const [propertyPreview, setPropertyPreview] = React.useState<PropertyPreview | null>(null)
 
-	// Selected container (layer) for creating objects inside
-	const [selectedContainerId, setSelectedContainerId] = React.useState<ContainerId | null>(null)
+	// The layer new objects go into. Derived on each render: the chosen one can be removed or, when
+	// none was chosen, the first one locked
+	const [chosenContainerId, setChosenContainerId] = React.useState<ContainerId | null>(null)
+	const selectedContainerId = resolveActiveContainer(prezillo.doc, chosenContainerId)
 
 	// Temporary object state during drag/resize/rotate (local visual only, not persisted)
 	const [tempObjectState, setTempObjectState] = React.useState<TempObjectState | null>(null)
@@ -795,6 +817,8 @@ export function PrezilloApp() {
 	const imageHandler = useImageHandler({
 		yDoc: prezillo.yDoc,
 		doc: prezillo.doc,
+		edit: prezillo.edit,
+		followUp: prezillo.docEditor.followUp,
 		enabled: prezillo.activeTool === 'image',
 		documentFileId: prezillo.cloudillo.fileId,
 		onObjectCreated: (id) => {
@@ -825,6 +849,8 @@ export function PrezilloApp() {
 	const documentHandler = useDocumentHandler({
 		yDoc: prezillo.yDoc,
 		doc: prezillo.doc,
+		edit: prezillo.edit,
+		followUp: prezillo.docEditor.followUp,
 		enabled: prezillo.activeTool === 'document',
 		documentFileId: prezillo.cloudillo.fileId,
 		onObjectCreated: (id) => {
@@ -891,7 +917,7 @@ export function PrezilloApp() {
 
 		const pasteImage = async (file: File, cx: number, cy: number) => {
 			// Read at paste time: the token renews while the effect stays mounted
-			const { yDoc, doc, cloudillo, selectObject } = pasteRef.current.prezillo
+			const { yDoc, doc, edit, cloudillo, selectObject } = pasteRef.current.prezillo
 			try {
 				const res = await uploadPastedImage(
 					{ ownerTag: cloudillo.ownerTag, token: cloudillo.token, fileId },
@@ -899,7 +925,7 @@ export function PrezilloApp() {
 					300
 				)
 				const { width, height } = res
-				const id = addCrdtObject(yDoc, doc, {
+				const image = {
 					type: 'image',
 					x: cx - width / 2,
 					y: cy - height / 2,
@@ -913,7 +939,9 @@ export function PrezilloApp() {
 					visible: true,
 					locked: false,
 					hidden: false
-				} as PrezilloObject)
+				} as PrezilloObject
+				const id = edit(() => addCrdtObject(yDoc, doc, image))
+				if (!id) return
 				if (res.fileId.startsWith('@')) {
 					registerPendingImageTempId(res.fileId, yDoc, doc, id)
 				}
@@ -955,8 +983,8 @@ export function PrezilloApp() {
 				)
 				const viewId = activeView.id
 				const paste = (pl: PrezilloClipboard) => {
-					const ids = pasteClipboard(p.yDoc, p.doc, pl, dx, dy, viewId)
-					if (ids.length) p.selectObjects(ids)
+					const ids = p.edit(() => pasteClipboard(p.yDoc, p.doc, pl, dx, dy, viewId))
+					if (ids?.length) p.selectObjects(ids)
 				}
 				// From another presentation: its images and embeds must be linked to this one first.
 				// One claiming this deck is trusted only for files it already references.
@@ -1134,16 +1162,19 @@ export function PrezilloApp() {
 		selectedContainerId,
 		selectedSymbolId,
 		isReadOnly,
-		setEditingTextId
+		startTextEdit,
+		onLockedLayer: () => {
+			toast({
+				variant: 'warning',
+				message: t('This layer is locked. Unlock it or select another one.')
+			})
+		}
 	})
 
 	// With no tool armed, a press on the svg is empty canvas (objects stopPropagation): mouse and
 	// pen start a marquee, touch declines so one-finger pan keeps working
 	function handleCanvasToolStart(evt: ToolEvent): undefined | false {
-		if (prezillo.activeTool) {
-			handleToolStart(evt)
-			return
-		}
+		if (prezillo.activeTool) return handleToolStart(evt)
 		if (evt.pointerType === 'touch') return false
 		marqueeRef.current = evt
 		setMarquee(evt)
@@ -1213,6 +1244,7 @@ export function PrezilloApp() {
 		dialog,
 		handleDuplicate,
 		setEditingTextId,
+		startTextEdit,
 		setActiveDocumentId,
 		justFinishedInteractionRef,
 		objectMenuRef,
@@ -1307,6 +1339,8 @@ export function PrezilloApp() {
 			window.matchMedia('(pointer: coarse)').matches
 	)
 
+	const textFitRev = useTextFitRev(prezillo.doc)
+
 	// Get selection bounds (use tempObjectState for immediate visual feedback during drag/resize)
 	const selectionBounds = React.useMemo(() => {
 		if (prezillo.selectedIds.size === 0) return null
@@ -1354,7 +1388,14 @@ export function PrezilloApp() {
 			width: maxX - minX,
 			height: maxY - minY
 		}
-	}, [prezillo.selectedIds, prezillo.doc.o, canvasObjects, tempObjectState, templateLayouts])
+	}, [
+		prezillo.selectedIds,
+		prezillo.doc.o,
+		canvasObjects,
+		tempObjectState,
+		templateLayouts,
+		textFitRev
+	])
 
 	// Get selected object rotation and pivot (for single selection only)
 	const selectedObjectTransform = React.useMemo(() => {
@@ -1369,6 +1410,9 @@ export function PrezilloApp() {
 			pivotY: tempObjectState?.pivotY ?? obj.pv?.[1] ?? 0.5
 		}
 	}, [prezillo.selectedIds, prezillo.doc.o, tempObjectState])
+	// Not memoised: `doc.o` and `doc.c` keep their identity when a lock changes
+	const selectionLocked =
+		selectedObjectTransform !== null && isLocked(prezillo.doc, selectedObjectTransform.id)
 
 	// The wire `viewIndex` counts every slide; map the presenter's slide by id instead
 	const followedIndex = followedPresenter
@@ -1452,7 +1496,7 @@ export function PrezilloApp() {
 	if (!prezillo.cloudillo.synced) return <LoadingSpinner />
 
 	return (
-		<>
+		<EditProvider value={prezillo.edit}>
 			{/* Outside the read-only guard below: a viewer still needs the
 			    document's name, the roster, and export. */}
 			<AppDocBar awareness={prezillo.awareness}>
@@ -1539,33 +1583,37 @@ export function PrezilloApp() {
 					}}
 					zCmds={{
 						onBringToFront: () => {
-							prezillo.selectedIds.forEach((id) => {
-								bringToFront(prezillo.yDoc, prezillo.doc, id)
+							prezillo.edit(() => {
+								for (const id of prezillo.selectedIds) {
+									bringToFront(prezillo.yDoc, prezillo.doc, id)
+								}
 							})
 						},
 						onBringForward: () => {
-							prezillo.selectedIds.forEach((id) => {
-								bringForward(prezillo.yDoc, prezillo.doc, id)
+							prezillo.edit(() => {
+								for (const id of prezillo.selectedIds) {
+									bringForward(prezillo.yDoc, prezillo.doc, id)
+								}
 							})
 						},
 						onSendBackward: () => {
-							Array.from(prezillo.selectedIds)
-								.reverse()
-								.forEach((id) => {
+							prezillo.edit(() => {
+								for (const id of Array.from(prezillo.selectedIds).reverse()) {
 									sendBackward(prezillo.yDoc, prezillo.doc, id)
-								})
+								}
+							})
 						},
 						onSendToBack: () => {
-							Array.from(prezillo.selectedIds)
-								.reverse()
-								.forEach((id) => {
+							prezillo.edit(() => {
+								for (const id of Array.from(prezillo.selectedIds).reverse()) {
 									sendToBack(prezillo.yDoc, prezillo.doc, id)
-								})
+								}
+							})
 						}
 					}}
 					snap={snapSettings}
 					textStyle={
-						selectedTextObject
+						editableTextObject
 							? {
 									hasSelection: true,
 									align: selectedTextStyle?.textAlign,
@@ -1664,63 +1712,69 @@ export function PrezilloApp() {
 										pivotX={selectedObjectTransform?.pivotX ?? 0.5}
 										pivotY={selectedObjectTransform?.pivotY ?? 0.5}
 										onResizeStart={handleResizeStart}
+										showHandles={!selectionLocked}
 										handleSize={coarsePointer ? 12 : 8}
 										handleHitSize={coarsePointer ? 44 : undefined}
 									/>
 								)}
 								{/* Rotation and pivot handles - fixed layer for constant screen size */}
-								{!isReadOnly && selectionBounds && selectedObjectTransform && (
-									<>
-										<FixedRotationHandle
-											canvasBounds={selectionBounds}
-											rotation={selectedObjectTransform.rotation}
-											pivotX={selectedObjectTransform.pivotX}
-											pivotY={selectedObjectTransform.pivotY}
-											onRotateStart={hookRotateStart}
-											onSnapClick={(angle) => {
-												updateObjectRotation(
-													prezillo.yDoc,
-													prezillo.doc,
-													selectedObjectTransform.id,
-													angle
-												)
-											}}
-											isRotating={rotationState.isRotating}
-											isSnapActive={rotationState.isInSnapZone}
-										/>
-										<FixedPivotHandle
-											canvasBounds={selectionBounds}
-											canvasOriginalBounds={
-												storedSelection?.bounds ?? undefined
-											}
-											initialPivot={
-												storedSelection
-													? {
-															x: storedSelection.pivotX,
-															y: storedSelection.pivotY
-														}
-													: undefined
-											}
-											rotation={selectedObjectTransform.rotation}
-											pivotX={
-												tempObjectState?.pivotX ??
-												selectedObjectTransform.pivotX
-											}
-											pivotY={
-												tempObjectState?.pivotY ??
-												selectedObjectTransform.pivotY
-											}
-											onPivotDragStart={(e) => {
-												// Set flag immediately to prevent canvas click from clearing selection
-												justFinishedInteractionRef.current = true
-												hookPivotDragStart(e)
-											}}
-											isDragging={pivotState.isDragging}
-											snapEnabled={snapSettings.settings.snapToObjects}
-											snappedPoint={pivotState.snappedPoint}
-										/>
-									</>
-								)}
+								{!isReadOnly &&
+									!selectionLocked &&
+									selectionBounds &&
+									selectedObjectTransform && (
+										<>
+											<FixedRotationHandle
+												canvasBounds={selectionBounds}
+												rotation={selectedObjectTransform.rotation}
+												pivotX={selectedObjectTransform.pivotX}
+												pivotY={selectedObjectTransform.pivotY}
+												onRotateStart={hookRotateStart}
+												onSnapClick={(angle) => {
+													prezillo.edit(() =>
+														updateObjectRotation(
+															prezillo.yDoc,
+															prezillo.doc,
+															selectedObjectTransform.id,
+															angle
+														)
+													)
+												}}
+												isRotating={rotationState.isRotating}
+												isSnapActive={rotationState.isInSnapZone}
+											/>
+											<FixedPivotHandle
+												canvasBounds={selectionBounds}
+												canvasOriginalBounds={
+													storedSelection?.bounds ?? undefined
+												}
+												initialPivot={
+													storedSelection
+														? {
+																x: storedSelection.pivotX,
+																y: storedSelection.pivotY
+															}
+														: undefined
+												}
+												rotation={selectedObjectTransform.rotation}
+												pivotX={
+													tempObjectState?.pivotX ??
+													selectedObjectTransform.pivotX
+												}
+												pivotY={
+													tempObjectState?.pivotY ??
+													selectedObjectTransform.pivotY
+												}
+												onPivotDragStart={(e) => {
+													// Set flag immediately to prevent canvas click from clearing selection
+													justFinishedInteractionRef.current = true
+													hookPivotDragStart(e)
+												}}
+												isDragging={pivotState.isDragging}
+												snapEnabled={snapSettings.settings.snapToObjects}
+												snappedPoint={pivotState.snappedPoint}
+											/>
+										</>
+									)}
 								{/* Text edit handle - fixed layer for constant screen size during drag */}
 								{editingTextId &&
 									(() => {
@@ -1772,17 +1826,15 @@ export function PrezilloApp() {
 									onCreateTemplate={() => {
 										// Create a default template
 										if (!isReadOnly) {
-											const templateId = createTemplate(
-												prezillo.yDoc,
-												prezillo.doc,
-												{
+											const templateId = prezillo.edit(() =>
+												createTemplate(prezillo.yDoc, prezillo.doc, {
 													name: `${t('Template')} 1`,
 													width: 1920,
 													height: 1080,
 													backgroundColor: '#ffffff'
-												}
+												})
 											)
-											prezillo.selectTemplate(templateId)
+											if (templateId) prezillo.selectTemplate(templateId)
 										}
 									}}
 								/>
@@ -1889,10 +1941,8 @@ export function PrezilloApp() {
 
 							// If this object is being text-edited, render the overlay instead
 							if (editingTextId === object.id) {
-								// Get or create Y.Text for this object
-								const editYText = prezillo.doc.rt.get(object.id)
-								if (!editYText) {
-									// Should not happen after migration, but handle gracefully
+								if (!editingText) {
+									// Its entry is gone, e.g. a peer deleted the object
 									setEditingTextId(null)
 									return null
 								}
@@ -1920,16 +1970,7 @@ export function PrezilloApp() {
 										: undefined
 
 								// Build bullet icon URL for custom list markers
-								const editBulletIconUrl = (() => {
-									const lb = textStyle.listBullet
-									if (!lb) return undefined
-									const bulletId = migrateBullet(lb)
-									if (!bulletId) return undefined
-									const icon = getBulletIcon(bulletId)
-									if (!icon) return undefined
-									const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${icon.viewBox.join(' ')}'><path d='${icon.pathData}' fill='black'/></svg>`
-									return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
-								})()
+								const editBulletIconUrl = buildBulletIconUrl(textStyle.listBullet)
 
 								return (
 									<RichTextEditor
@@ -1938,10 +1979,13 @@ export function PrezilloApp() {
 										y={editObject.y}
 										width={editObject.width}
 										height={editObject.height}
-										yText={editYText}
+										yText={editingText}
+										placeholder={editingHint}
 										baseStyle={textStyle}
 										bulletIconUrl={editBulletIconUrl}
 										onSave={handleTextEditSaveWithFlag}
+										onUndo={() => undoWhileEditing('undo')}
+										onRedo={() => undoWhileEditing('redo')}
 										quillRef={quillRef}
 										onDragStart={(
 											e: React.PointerEvent,
@@ -2048,7 +2092,7 @@ export function PrezilloApp() {
 						prezillo={prezillo}
 						onPreview={setPropertyPreview}
 						selectedContainerId={selectedContainerId}
-						onSelectContainer={setSelectedContainerId}
+						onSelectContainer={setChosenContainerId}
 						quillRef={quillRef}
 						editingTextId={editingTextId}
 						onSelectTemplate={(id) => {
@@ -2151,7 +2195,7 @@ export function PrezilloApp() {
 				cancelable={pdfExport.cancelable}
 				onCancel={pdfExport.abort}
 			/>
-		</>
+		</EditProvider>
 	)
 }
 

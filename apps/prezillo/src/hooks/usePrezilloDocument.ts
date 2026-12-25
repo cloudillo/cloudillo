@@ -11,18 +11,20 @@ import {
 	nestedEmbedCtx,
 	RENDER_ANSWER_MARGIN_MS
 } from '@cloudillo/core'
-import { initPresence } from '@cloudillo/crdt'
+import { type EditFn, type Editor, initPresence, type LivePresence } from '@cloudillo/crdt'
 import {
 	useCloudilloEditor,
+	useDocEditor,
 	useDocSchemaGate,
 	useMigrateMode,
+	useSelectionEdit,
 	useViewReport
 } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useY } from 'react-yjs'
 import type { Awareness } from 'y-protocols/awareness'
-import * as Y from 'yjs'
+import type * as Y from 'yjs'
 
 import type { PresenterInfo, PrezilloPresence } from '../awareness'
 import {
@@ -37,7 +39,13 @@ import {
 	updatePresentingView
 } from '../awareness'
 import type { ContainerId, ObjectId, TemplateId, ViewId, YPrezilloDocument } from '../crdt'
-import { getOrCreateDocument, getTemplateIdForPrototype, getView, toViewId } from '../crdt'
+import {
+	createCanvasUndo,
+	getOrCreateDocument,
+	getTemplateIdForPrototype,
+	getView,
+	toViewId
+} from '../crdt'
 import { renderViewSvg } from '../export/pdf-export'
 import { PREZILLO_MIN_SCHEMA, PREZILLO_SCHEMA } from '../schema'
 
@@ -78,10 +86,22 @@ export interface UsePrezilloDocumentResult {
 	activeTool: string | null
 	setActiveTool: (tool: string | null) => void
 
+	// Editing
+	/**
+	 * A user action: one undo step that remembers the selection of the moment. Returns undefined,
+	 * without running `fn`, once write access is gone. Stable, so async code may hold it.
+	 */
+	edit: EditFn
+	/** Merge key of an arrow key press: the repeats of a held key share its undo step */
+	nudgeKey: (repeat: boolean) => symbol
+	/** The guarded editor itself: its `undo`/`redo` leave the selection alone */
+	docEditor: Editor<ObjectId[]>
+	undoManager: Y.UndoManager
+
 	// Undo/redo
-	undoManager: Y.UndoManager | null
 	canUndo: boolean
 	canRedo: boolean
+	/** Undo one step and select what was selected when it was made */
 	undo: () => void
 	redo: () => void
 
@@ -105,6 +125,8 @@ export interface UsePrezilloDocumentResult {
 
 	// Awareness/presence
 	awareness: Awareness | null
+	/** Throttled publishing of our own `editing` preview; null while there is no provider */
+	live: LivePresence | null
 	remotePresence: Map<number, PrezilloPresence>
 
 	// Remote presentation
@@ -118,6 +140,9 @@ export interface UsePrezilloDocumentResult {
 }
 
 const APP_NAME = 'Prezillo'
+
+/** Gesture previews in `PrezilloPresence` */
+const LIVE_FIELDS = ['editing'] as const
 
 export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	const editor = useCloudilloEditor(APP_NAME)
@@ -254,53 +279,47 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	useViewReport(embedReport)
 
 	// Undo manager
-	const undoManager = React.useMemo(() => {
-		return new Y.UndoManager(
-			[doc.o, doc.c, doc.r, doc.v, doc.vo, doc.vn, doc.st, doc.ch, doc.tpl, doc.tpo],
-			{
-				trackedOrigins: new Set([cloudillo.yDoc.clientID])
-			}
-		)
-	}, [cloudillo.yDoc, doc])
+	const undoManager = React.useMemo(
+		() => createCanvasUndo(cloudillo.yDoc, doc),
+		[cloudillo.yDoc, doc]
+	)
 
-	// After sync, clientID may change (reused clientId assigned post-sync in openYDoc).
-	// Update UndoManager to also track the new clientID.
-	React.useEffect(() => {
-		if (cloudillo.synced) {
-			undoManager.trackedOrigins.add(cloudillo.yDoc.clientID)
-		}
-	}, [cloudillo.synced, cloudillo.yDoc, undoManager])
+	const awareness = cloudillo.provider?.awareness ?? null
+	const {
+		editor: docEditor,
+		live,
+		canUndo,
+		canRedo
+	} = useDocEditor<ObjectId[]>({
+		yDoc: cloudillo.yDoc,
+		synced: cloudillo.synced,
+		access: cloudillo.access,
+		awareness,
+		undoManager,
+		liveFields: LIVE_FIELDS
+	})
 
-	const [canUndo, setCanUndo] = React.useState(false)
-	const [canRedo, setCanRedo] = React.useState(false)
+	const selection = useSelectionEdit<ObjectId>({
+		editor: docEditor,
+		selectedIds,
+		exists: (id) => doc.o.has(id)
+	})
 
-	// Update undo/redo state
-	React.useEffect(() => {
-		const updateState = () => {
-			setCanUndo(undoManager.undoStack.length > 0)
-			setCanRedo(undoManager.redoStack.length > 0)
-		}
-
-		undoManager.on('stack-item-added', updateState)
-		undoManager.on('stack-item-popped', updateState)
-		undoManager.on('stack-cleared', updateState)
-
-		return () => {
-			undoManager.off('stack-item-added', updateState)
-			undoManager.off('stack-item-popped', updateState)
-			undoManager.off('stack-cleared', updateState)
-		}
-	}, [undoManager])
+	const restoreSelection = React.useCallback((ids: ObjectId[]) => {
+		setSelectedIds(new Set(ids))
+		if (ids.length === 0) return
+		// A focused slide or template would hide the objects in the properties panel
+		setIsViewFocused(false)
+		setIsTemplateFocused(false)
+	}, [])
 
 	const undo = React.useCallback(() => {
-		setSelectedIds(new Set())
-		undoManager.undo()
-	}, [undoManager])
+		restoreSelection(selection.undo())
+	}, [restoreSelection, selection])
 
 	const redo = React.useCallback(() => {
-		setSelectedIds(new Set())
-		undoManager.redo()
-	}, [undoManager])
+		restoreSelection(selection.redo())
+	}, [restoreSelection, selection])
 
 	// Selection helpers
 	// Automatically selects the appropriate context (template or page) based on the object
@@ -415,9 +434,6 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	const [remotePresence, setRemotePresence] = React.useState<Map<number, PrezilloPresence>>(
 		new Map()
 	)
-
-	// Get awareness instance
-	const awareness = cloudillo.provider?.awareness ?? null
 
 	const { headless } = getAppBus()
 
@@ -601,8 +617,13 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		activeTool,
 		setActiveTool,
 
-		// Undo/redo
+		// Editing
+		edit: selection.edit,
+		nudgeKey: selection.nudgeKey,
+		docEditor,
 		undoManager,
+
+		// Undo/redo
 		canUndo,
 		canRedo,
 		undo,
@@ -628,6 +649,7 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 
 		// Awareness/presence
 		awareness,
+		live,
 		remotePresence,
 
 		// Remote presentation

@@ -15,7 +15,8 @@ import type {
 	ViewId,
 	YPrezilloDocument
 } from '../../crdt'
-import { getObject } from '../../crdt'
+import { getObject, isLocked } from '../../crdt'
+import { LockedFields } from './LockedFields'
 import type { PropertyPreview } from './PrezilloPropertiesPanel'
 import { QRCodeSection } from './QRCodeSection'
 import { ShapeSection } from './ShapeSection'
@@ -62,6 +63,8 @@ export function PropertyEditor({
 	const { t } = useTranslation()
 	// Subscribe to object changes - useY returns a version number that changes on updates
 	useY(doc.o)
+	// A layer's lock covers its objects
+	useY(doc.c)
 
 	// Get selected object if single selection
 	// No useMemo - we want to recalculate on every render triggered by useY
@@ -129,7 +132,7 @@ export function PropertyEditor({
 	const isTableGridObject = selectedObject.type === 'tablegrid'
 
 	return (
-		<div className="c-vbox g-2">
+		<LockedFields locked={isLocked(doc, selectedObject.id)}>
 			<TransformSection doc={doc} yDoc={yDoc} object={selectedObject} onPreview={onPreview} />
 
 			{!isQrCodeObject && <StyleSection doc={doc} yDoc={yDoc} object={selectedObject} />}
@@ -156,7 +159,7 @@ export function PropertyEditor({
 					object={selectedObject as TableGridObject}
 				/>
 			)}
-		</div>
+		</LockedFields>
 	)
 }
 

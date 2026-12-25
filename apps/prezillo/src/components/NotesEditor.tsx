@@ -82,7 +82,8 @@ export function NotesEditor({ yDoc, doc, viewId, synced, ariaLabel }: NotesEdito
 		host.appendChild(el)
 		const quill = new Quill(el, {
 			theme: false as unknown as string, // No theme, styled by the app
-			modules: { toolbar: false, history: false },
+			// Quill loads its history even for `false`; it must record nothing, or Ctrl+Z undoes twice
+			modules: { toolbar: false, history: { maxStack: 0 } },
 			formats: ['bold', 'italic', 'list'],
 			placeholder
 		})

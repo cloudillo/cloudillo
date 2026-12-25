@@ -7,8 +7,9 @@ import { useTranslation } from 'react-i18next'
 import { useY } from 'react-yjs'
 
 import type { PrezilloObject } from '../../crdt'
-import { getObject } from '../../crdt'
+import { getObject, lockedContainerOf, toggleContainerLock, toggleObjectLock } from '../../crdt'
 import type { UsePrezilloDocumentResult } from '../../hooks/usePrezilloDocument'
+import { LockedFields } from './LockedFields'
 import type { PropertyPreview } from './PrezilloPropertiesPanel'
 import { ShapeSection } from './ShapeSection'
 import { StyleSection } from './StyleSection'
@@ -32,9 +33,11 @@ export function MobilePropertyPanel({
 	onPreview
 }: MobilePropertyPanelProps) {
 	const { t } = useTranslation()
-	const { doc, yDoc, selectedIds, activeViewId, isViewFocused } = prezillo
+	const { doc, yDoc, edit, selectedIds, activeViewId, isViewFocused } = prezillo
 	// Subscribe to object changes
 	useY(doc.o)
+	// A layer's lock covers its objects
+	useY(doc.c)
 
 	const [activeTab, setActiveTab] = React.useState<PropertyTab>('transform')
 
@@ -130,6 +133,14 @@ export function MobilePropertyPanel({
 			return <div className="c-mobile-property-empty">{t('Select an object to edit')}</div>
 		}
 
+		// The object's own lock goes first; the button then offers the layer's
+		const { id, locked: ownLock } = selectedObject
+		const lockedContainer = lockedContainerOf(doc, doc.o.get(id)?.p)
+		const handleUnlock = () => {
+			if (ownLock) edit(() => toggleObjectLock(yDoc, doc, id))
+			else if (lockedContainer) edit(() => toggleContainerLock(yDoc, doc, lockedContainer))
+		}
+
 		// Single selection - show property editor
 		return (
 			<div className="c-mobile-property-content">
@@ -155,25 +166,31 @@ export function MobilePropertyPanel({
 
 				{/* Tab content */}
 				<div className="c-mobile-property-tab-content">
-					{activeTab === 'transform' && (
-						<TransformSection
-							doc={doc}
-							yDoc={yDoc}
-							object={selectedObject}
-							onPreview={onPreview}
-						/>
-					)}
-					{activeTab === 'style' && (
-						<>
-							<StyleSection doc={doc} yDoc={yDoc} object={selectedObject} />
-							{isRectObject && (
-								<ShapeSection doc={doc} yDoc={yDoc} object={selectedObject} />
-							)}
-						</>
-					)}
-					{activeTab === 'text' && isTextObject && (
-						<TextStyleSection doc={doc} yDoc={yDoc} object={selectedObject} />
-					)}
+					<LockedFields
+						locked={ownLock || lockedContainer !== undefined}
+						onUnlock={handleUnlock}
+						unlockLabel={ownLock ? t('Unlock') : t('Unlock layer')}
+					>
+						{activeTab === 'transform' && (
+							<TransformSection
+								doc={doc}
+								yDoc={yDoc}
+								object={selectedObject}
+								onPreview={onPreview}
+							/>
+						)}
+						{activeTab === 'style' && (
+							<>
+								<StyleSection doc={doc} yDoc={yDoc} object={selectedObject} />
+								{isRectObject && (
+									<ShapeSection doc={doc} yDoc={yDoc} object={selectedObject} />
+								)}
+							</>
+						)}
+						{activeTab === 'text' && isTextObject && (
+							<TextStyleSection doc={doc} yDoc={yDoc} object={selectedObject} />
+						)}
+					</LockedFields>
 				</div>
 			</div>
 		)

@@ -18,6 +18,7 @@ import {
 	getStackedObjects,
 	getViewOrigin,
 	isInstance,
+	isLocked,
 	isPropertyGroupLocked,
 	removeObjectFromTemplate,
 	updateObjectPageAssociation,
@@ -220,6 +221,9 @@ export function useObjectDrag({
 				return
 			}
 
+			// A locked object can be selected (to unlock it), but not dragged
+			if (isLocked(prezillo.doc, objectId)) return
+
 			// Calculate stacked objects (unless Alt key is held to bypass)
 			const stackedObjects: StackedObjectInfo[] = []
 			if (!e.altKey) {
@@ -340,6 +344,14 @@ export function useObjectDrag({
 				const deltaX = currentX - initialDragState.objectStartX
 				const deltaY = currentY - initialDragState.objectStartY
 
+				const stackedTargets = initialDragState.stackedObjects.map((so) => ({
+					id: so.id,
+					x: so.startX + deltaX,
+					y: so.startY + deltaY,
+					width: so.width,
+					height: so.height
+				}))
+
 				// Update local temp state (visual only) - including stacked objects
 				setTempObjectState({
 					objectId: initialDragState.objectId,
@@ -347,25 +359,24 @@ export function useObjectDrag({
 					y: currentY,
 					width: initialDragState.objectWidth,
 					height: initialDragState.objectHeight,
-					stackedObjects: initialDragState.stackedObjects?.map((so) => ({
-						objectId: so.id,
-						x: so.startX + deltaX,
-						y: so.startY + deltaY,
-						width: so.width,
-						height: so.height
+					stackedObjects: stackedTargets.map(({ id, ...bounds }) => ({
+						objectId: id,
+						...bounds
 					}))
 				})
 
 				// Broadcast to other clients via awareness
-				if (prezillo.awareness) {
+				if (prezillo.live) {
 					setEditingState(
-						prezillo.awareness,
+						prezillo.live,
 						initialDragState.objectId,
 						'drag',
 						currentX,
 						currentY,
 						initialDragState.objectWidth,
-						initialDragState.objectHeight
+						initialDragState.objectHeight,
+						undefined,
+						stackedTargets
 					)
 				}
 			}
@@ -396,9 +407,8 @@ export function useObjectDrag({
 						saveY -= initialDragState.pageOffset.y
 					}
 
-					// Update all positions in a single transaction for atomicity
-					// Note: yDoc.clientID origin is required for UndoManager to track this change
-					prezillo.yDoc.transact(() => {
+					// One edit, so one undo step: the positions, then any template or page change
+					prezillo.edit(() => {
 						// Update primary object
 						updateObjectPosition(
 							prezillo.yDoc,
@@ -429,27 +439,22 @@ export function useObjectDrag({
 								)
 							}
 						}
-					}, prezillo.yDoc.clientID)
 
-					// Check if object should transfer to a template or different page
-					const obj = prezillo.doc.o.get(initialDragState.objectId)
-					if (obj) {
-						const currentPageId = obj.vi as ViewId | undefined
-						// Resolve dimensions from prototype if needed
-						let objWh: [number, number] | undefined = obj.wh
-						if (!objWh && obj.proto) {
-							const proto = prezillo.doc.o.get(obj.proto)
-							objWh = proto?.wh
-						}
-						if (objWh) {
-							const objWidth = objWh[0]
-							const objHeight = objWh[1]
+						// Check if object should transfer to a template or different page
+						const obj = prezillo.doc.o.get(initialDragState.objectId)
+						if (obj) {
+							const currentPageId = obj.vi as ViewId | undefined
+							// The box as shown, for its center
+							const objBounds = getAbsoluteBounds(
+								prezillo.doc,
+								initialDragState.objectId
+							)
+							if (objBounds) {
+								const { width: objWidth, height: objHeight } = objBounds
 
-							// Calculate object center in global coords
-							const centerX = currentX + objWidth / 2
-							const centerY = currentY + objHeight / 2
+								const centerX = currentX + objWidth / 2
+								const centerY = currentY + objHeight / 2
 
-							prezillo.yDoc.transact(() => {
 								// Check if dropped on a template frame (convert to prototype)
 								const templateAtDrop = findTemplateAtPoint(centerX, centerY)
 								if (templateAtDrop) {
@@ -544,14 +549,14 @@ export function useObjectDrag({
 										)
 									}
 								}
-							}, prezillo.yDoc.clientID)
+							}
 						}
-					}
+					})
 				}
 
-				// Clear awareness
-				if (prezillo.awareness) {
-					clearEditingState(prezillo.awareness)
+				// Commit first, clear second, so peers see no jump back
+				if (prezillo.live) {
+					clearEditingState(prezillo.live)
 				}
 
 				// Clear snapping state
@@ -588,8 +593,9 @@ export function useObjectDrag({
 			prezillo.selectObject,
 			grabPointRef,
 			snapDragRef,
-			prezillo.awareness,
+			prezillo.live,
 			prezillo.yDoc,
+			prezillo.edit,
 			findTemplateAtPoint,
 			clearSnaps,
 			justFinishedInteractionRef,

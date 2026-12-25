@@ -19,6 +19,7 @@ import {
 	toViewId
 } from './ids'
 import { removeChildRef } from './object-ops'
+import { copyRichText } from './prototype-ops'
 import type { ResolvedViewBackground, SnapGuide, ViewNode } from './runtime-types'
 import type { ChildRef, LegacyStoredView, StoredView, YPrezilloDocument } from './stored-types'
 import { applyTemplateToView } from './template-ops'
@@ -276,11 +277,8 @@ export function duplicateView(
 				obj.p ? { ...obj, vi: newId, p: remap(obj.p) } : { ...obj, vi: newId }
 			)
 			const text = doc.rt.get(id)
-			if (text) {
-				const copy = new Y.Text()
-				copy.applyDelta(text.toDelta())
-				doc.rt.set(copyId, copy)
-			}
+			if (text) doc.rt.set(copyId, copyRichText(text))
+			else if (obj.t === 'T') doc.rt.set(copyId, new Y.Text())
 		}
 		for (const [id, copyId] of groupMap) {
 			const c = doc.c.get(id)!

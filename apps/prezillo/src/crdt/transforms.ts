@@ -12,6 +12,7 @@ import type { ObjectId, ViewId } from './ids'
 import { getResolvedWh, getResolvedXy } from './prototype-ops'
 import type { Bounds, Point } from './runtime-types'
 import type { StoredObject, YPrezilloDocument } from './stored-types'
+import { effectiveHeight } from './text-fit'
 import { getViewOrigin, getViewPositions } from './view-layout'
 
 // Re-export generic geometry utilities from react-svg-canvas
@@ -123,9 +124,7 @@ export function findViewAtPoint(
 	return null
 }
 
-/**
- * Get absolute bounds for an object
- */
+/** Get absolute bounds for an object, as tall as it is shown */
 export function getAbsoluteBounds(doc: YPrezilloDocument, objectId: ObjectId): Bounds | null {
 	const object = doc.o.get(objectId)
 	if (!object) return null
@@ -140,13 +139,11 @@ export function getAbsoluteBounds(doc: YPrezilloDocument, objectId: ObjectId): B
 		x: pos.x,
 		y: pos.y,
 		width: wh[0],
-		height: wh[1]
+		height: effectiveHeight(doc, objectId, object) ?? wh[1]
 	}
 }
 
-/**
- * Get absolute bounds for a stored object
- */
+/** Get absolute bounds for a stored object, with its stored height */
 export function getAbsoluteBoundsStored(
 	doc: YPrezilloDocument,
 	object: StoredObject
@@ -170,10 +167,10 @@ export function getAbsoluteBoundsStored(
  */
 export function objectIntersectsView(
 	doc: YPrezilloDocument,
-	object: StoredObject,
+	objectId: ObjectId,
 	view: Bounds
 ): boolean {
-	const bounds = getAbsoluteBoundsStored(doc, object)
+	const bounds = getAbsoluteBounds(doc, objectId)
 	if (!bounds) return false
 	return boundsIntersectsView(bounds, view)
 }

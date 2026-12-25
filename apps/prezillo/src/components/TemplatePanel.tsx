@@ -23,6 +23,7 @@ import {
 	getTemplatePrototypeObjects,
 	getViewsUsingTemplate
 } from '../crdt'
+import { useEdit } from '../hooks/useEdit'
 import { IcTemplate } from '../icons.js'
 import { mergeClasses } from '../utils'
 
@@ -51,6 +52,7 @@ export function TemplatePanel({
 	readOnly
 }: TemplatePanelProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	// Subscribe to templates for reactivity
 	useY(doc.tpl)
 	useY(doc.v)
@@ -99,15 +101,17 @@ export function TemplatePanel({
 
 	// Handle create new template
 	const handleCreate = React.useCallback(() => {
-		const templateId = createTemplate(yDoc, doc, {
-			// Persisted into Yjs in the creator's language (calcillo default sheet name precedent)
-			name: `${t('Template')} ${templates.length + 1}`,
-			width: 1920,
-			height: 1080,
-			backgroundColor: '#ffffff'
-		})
-		onSelectTemplate(templateId)
-	}, [yDoc, doc, templates.length, onSelectTemplate, t])
+		const templateId = edit(() =>
+			createTemplate(yDoc, doc, {
+				// Persisted into Yjs in the creator's language (calcillo default sheet name precedent)
+				name: `${t('Template')} ${templates.length + 1}`,
+				width: 1920,
+				height: 1080,
+				backgroundColor: '#ffffff'
+			})
+		)
+		if (templateId) onSelectTemplate(templateId)
+	}, [edit, yDoc, doc, templates.length, onSelectTemplate, t])
 
 	// Handle template click (select on canvas)
 	const handleClick = React.useCallback(
@@ -127,11 +131,22 @@ export function TemplatePanel({
 	// Handle duplicate
 	const handleDuplicate = React.useCallback(
 		(templateId: TemplateId) => {
-			const newId = duplicateTemplate(yDoc, doc, templateId)
-			onSelectTemplate(newId)
+			const newId = edit(() => duplicateTemplate(yDoc, doc, templateId))
+			if (newId) onSelectTemplate(newId)
 			setMenuState(null)
 		},
-		[yDoc, doc, onSelectTemplate]
+		[edit, yDoc, doc, onSelectTemplate]
+	)
+
+	const removeTemplate = React.useCallback(
+		(templateId: TemplateId, viewAction: 'detach' | 'remove-instances' | 'keep-background') => {
+			const removed = edit(() => {
+				deleteTemplate(yDoc, doc, templateId, { viewAction })
+				return true
+			})
+			if (removed && selectedTemplateId === templateId) onSelectTemplate(null)
+		},
+		[edit, yDoc, doc, selectedTemplateId, onSelectTemplate]
 	)
 
 	// Handle delete confirmation
@@ -141,27 +156,21 @@ export function TemplatePanel({
 			if (usageCount > 0) {
 				setDeleteConfirm(templateId)
 			} else {
-				deleteTemplate(yDoc, doc, templateId, { viewAction: 'detach' })
-				if (selectedTemplateId === templateId) {
-					onSelectTemplate(null)
-				}
+				removeTemplate(templateId, 'detach')
 			}
 			setMenuState(null)
 		},
-		[doc, yDoc, selectedTemplateId, onSelectTemplate]
+		[doc, removeTemplate]
 	)
 
 	// Handle delete with option
 	const handleDelete = React.useCallback(
 		(viewAction: 'detach' | 'remove-instances' | 'keep-background') => {
 			if (!deleteConfirm) return
-			deleteTemplate(yDoc, doc, deleteConfirm, { viewAction })
-			if (selectedTemplateId === deleteConfirm) {
-				onSelectTemplate(null)
-			}
+			removeTemplate(deleteConfirm, viewAction)
 			setDeleteConfirm(null)
 		},
-		[yDoc, doc, deleteConfirm, selectedTemplateId, onSelectTemplate]
+		[deleteConfirm, removeTemplate]
 	)
 
 	// Get template stats

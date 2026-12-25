@@ -12,7 +12,7 @@
  * - Local fields override prototype fields
  */
 
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 
 import type { ContainerId, ObjectId, ViewId } from './ids'
 import { toObjectId, toStyleId } from './ids'
@@ -24,7 +24,8 @@ import type {
 	TextObject
 } from './runtime-types'
 import type { QrErrorCorrectionLevel, StoredObject, YPrezilloDocument } from './stored-types'
-import { expandObject, expandShapeStyle, expandTextStyle } from './type-converters'
+import { effectiveHeight } from './text-fit'
+import { expandObject, expandShapeStyle, expandTextFit, expandTextStyle } from './type-converters'
 
 /** Map stored QR error correction levels to runtime names */
 const QR_ECL_MAP: Record<QrErrorCorrectionLevel, QrErrorCorrection> = {
@@ -36,15 +37,24 @@ const QR_ECL_MAP: Record<QrErrorCorrectionLevel, QrErrorCorrection> = {
 
 /**
  * Resolve an object with prototype inheritance (single level)
- * If the object has a prototype, merges prototype values with local overrides
+ * If the object has a prototype, merges prototype values with local overrides.
+ * The height is the effective one, for reading only: see `effectiveHeight`.
  */
 export function resolveObject(
 	doc: YPrezilloDocument,
 	objectId: ObjectId
 ): PrezilloObject | undefined {
 	const stored = doc.o.get(objectId)
-	if (!stored) return undefined
+	const object = stored && resolveStored(doc, objectId, stored)
+	if (object) object.height = effectiveHeight(doc, objectId, stored) ?? object.height
+	return object
+}
 
+function resolveStored(
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	stored: StoredObject
+): PrezilloObject | undefined {
 	// No prototype - return expanded object directly
 	if (!stored.proto) {
 		// Check for required fields (prototype objects may lack these)
@@ -164,8 +174,8 @@ function mergeTypeSpecificFields(
 			if ('tx' in instance && instance.tx !== undefined) {
 				;(result as TextObject).text = instance.tx
 			}
-			if ('mh' in instance && instance.mh !== undefined) {
-				;(result as TextObject).minHeight = instance.mh
+			if ('tf' in instance && instance.tf !== undefined) {
+				;(result as TextObject).textFit = expandTextFit(instance.tf)
 			}
 			break
 
@@ -236,6 +246,86 @@ export function getResolvedWh(
 	return null
 }
 
+/** Attribute on an own `Y.Text`: a box that is blank on purpose. It counts only while the text is empty */
+const BLANK = 'blank'
+
+/**
+ * The text to show for an object:
+ *
+ * | Own `Y.Text`     | Mark | Shown                |
+ * |------------------|------|----------------------|
+ * | has content      | any  | own text             |
+ * | empty or missing | no   | the prototype's text |
+ * | empty            | yes  | blank                |
+ *
+ * The prototype's text is only shown, never written into the instance: two clients that each write
+ * a copy lose text or double it. The mark is on the text, not in `doc.o`, whose records are replaced
+ * whole, so that a concurrent move would erase it.
+ */
+export function resolveRichText(doc: YPrezilloDocument, objectId: ObjectId): Y.Text | undefined {
+	const own = doc.rt.get(objectId)
+	if (own && (own.length > 0 || own.getAttribute(BLANK))) return own
+	const proto = doc.o.get(objectId)?.proto
+	return (proto ? doc.rt.get(proto) : undefined) ?? own
+}
+
+/** Whether a text object is an instance that shows its prototype's text */
+export function isTextInherited(doc: YPrezilloDocument, objectId: ObjectId): boolean {
+	const stored = doc.o.get(objectId)
+	if (stored?.t !== 'T' || !stored.proto) return false
+	const own = doc.rt.get(objectId)
+	return !own || (own.length === 0 && !own.getAttribute(BLANK))
+}
+
+/** Mark an object's empty text as blank on purpose, so that it does not show the prototype's */
+export function setTextBlank(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
+	yDoc.transact(() => {
+		let own = doc.rt.get(objectId)
+		if (!own) {
+			own = new Y.Text()
+			doc.rt.set(objectId, own)
+		}
+		own.setAttribute(BLANK, true)
+	}, yDoc.clientID)
+}
+
+/** Drop an instance's own text, so that it shows the prototype's again */
+export function resetText(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
+	const own = doc.rt.get(objectId)
+	if (!own || !isInstance(doc, objectId)) return
+	yDoc.transact(() => {
+		own.delete(0, own.length)
+		own.removeAttribute(BLANK)
+	}, yDoc.clientID)
+}
+
+/** A new `Y.Text` with the content and the blank mark of `text` */
+export function copyRichText(text: Y.Text): Y.Text {
+	const copy = new Y.Text()
+	copy.applyDelta(text.toDelta())
+	if (text.getAttribute(BLANK)) copy.setAttribute(BLANK, true)
+	return copy
+}
+
+/**
+ * Give a text object that shows its prototype's text a copy of its own. Opens no transaction, so
+ * the caller's origin decides about undo; a detach calls it while `proto` is still set and the
+ * prototype still exists.
+ *
+ * Always a new `Y.Text`, never a write into the existing one: of two concurrent detaches one wins,
+ * where two inserts into one text would double it. The limit of that: the first text a peer types
+ * into the box concurrently with the detach can be lost.
+ */
+export function copyInheritedText(doc: YPrezilloDocument, objectId: ObjectId): void {
+	if (doc.o.get(objectId)?.t !== 'T') return
+	const own = doc.rt.get(objectId)
+	const shown = resolveRichText(doc, objectId)
+	if (own && shown === own) return
+	const copy = new Y.Text()
+	if (shown) copy.applyDelta(shown.toDelta())
+	doc.rt.set(objectId, copy)
+}
+
 /**
  * Get all instances of a prototype object
  */
@@ -263,13 +353,19 @@ export function detachInstance(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: Ob
 	yDoc.transact(() => {
 		const obj = doc.o.get(objectId)
 		if (!obj) return
+		copyInheritedText(doc, objectId)
 		doc.o.set(objectId, detachedObject(obj, protoStored))
 	}, yDoc.clientID)
 }
 
-/** An instance as a plain object: prototype fields as base, instance overrides, its own parent kept */
+/**
+ * An instance as a plain object: prototype fields as base, instance overrides, its own parent kept.
+ * Styles merge per property, as on the canvas, so one override does not drop the prototype's others.
+ */
 export function detachedObject(obj: StoredObject, proto: StoredObject | undefined): StoredObject {
 	const merged = { ...proto, ...obj } as StoredObject
+	if (proto?.s) merged.s = { ...proto.s, ...obj.s }
+	if (proto?.ts) merged.ts = { ...proto.ts, ...obj.ts }
 	delete merged.proto
 	if (obj.p === undefined) delete merged.p
 	return merged
@@ -289,6 +385,7 @@ export type PropertyGroup =
 	| 'opacity'
 	| 'shapeStyle' // Combined fill + stroke
 	| 'textStyle'
+	| 'textFit'
 	| 'cornerRadius'
 	| 'qrUrl'
 	| 'qrColors'
@@ -304,6 +401,7 @@ const propertyGroupFields: Record<PropertyGroup, string[]> = {
 	opacity: ['o'],
 	shapeStyle: ['si', 's'], // Shape style contains fill + stroke
 	textStyle: ['ti', 'ts'],
+	textFit: ['tf'],
 	cornerRadius: ['cr'],
 	qrUrl: ['url'],
 	qrColors: ['fg', 'bg'],

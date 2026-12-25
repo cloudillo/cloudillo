@@ -30,6 +30,7 @@ import type {
 import {
 	DEFAULT_SHAPE_STYLE,
 	DEFAULT_TEXT_STYLE,
+	resolveRichText,
 	resolveShapeStyle,
 	resolveTextStyle
 } from '../crdt'
@@ -251,7 +252,7 @@ function addText(
 	textStyle: ResolvedTextStyle,
 	pos: PosProps
 ): void {
-	const yText = doc.rt.get(obj.id)
+	const yText = resolveRichText(doc, obj.id)
 
 	let textRuns: PptxGenJS.TextProps[] | string
 
@@ -276,7 +277,8 @@ function addText(
 
 	slide.addText(textRuns, {
 		...pos,
-		...textOpts
+		...textOpts,
+		...(obj.textFit === 'grow' && { fit: 'resize' })
 	})
 }
 

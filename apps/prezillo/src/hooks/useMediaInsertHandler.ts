@@ -14,6 +14,7 @@ import {
 	type MediaFileResolvedPush,
 	type MediaPickResult
 } from '@cloudillo/core'
+import type { EditFn, Editor } from '@cloudillo/crdt'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import type * as Y from 'yjs'
@@ -32,8 +33,12 @@ export type MediaInsertKind = 'image' | 'document'
 export interface UseMediaInsertHandlerOptions {
 	yDoc: Y.Doc
 	doc: YPrezilloDocument
+	edit: EditFn
+	/** Swaps in the final file id within the undo step of the insert; does nothing when read-only */
+	followUp: Editor<unknown>['followUp']
 	enabled: boolean
 	documentFileId?: string // For visibility comparison in the picker
+	/** Runs inside the insert's `edit`, so its writes join that undo step */
 	onObjectCreated?: (id: ObjectId) => void
 	onInsertComplete?: () => void // Called after insertion to switch tool
 }
@@ -63,7 +68,16 @@ export function registerPendingImageTempId(
 }
 
 function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHandlerOptions) {
-	const { yDoc, doc, enabled, documentFileId, onObjectCreated, onInsertComplete } = options
+	const {
+		yDoc,
+		doc,
+		edit,
+		followUp,
+		enabled,
+		documentFileId,
+		onObjectCreated,
+		onInsertComplete
+	} = options
 	const { t } = useTranslation()
 
 	// Track if we're currently inserting (to prevent double-opens)
@@ -82,7 +96,10 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 
 			if (pending) {
 				console.log('[ImageHandler] Resolving temp ID:', tempId, '->', finalId)
-				updateObject(pending.yDoc, pending.doc, pending.objectId, { fileId: finalId })
+				// Refused when write access was lost during the upload
+				followUp(pending.doc.o, pending.objectId, () =>
+					updateObject(pending.yDoc, pending.doc, pending.objectId, { fileId: finalId })
+				)
 				pendingTempIds.delete(tempId)
 			}
 		}
@@ -92,7 +109,7 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 		return () => {
 			bus.off('media:file.resolved', handleFileResolved)
 		}
-	}, [kind])
+	}, [kind, followUp])
 
 	const insert = React.useCallback(
 		async (centerX: number = 0, centerY: number = 0, link?: DocLinkResult) => {
@@ -163,13 +180,20 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 					}
 				}
 
-				const objectId = addObject(yDoc, doc, obj as PrezilloObject)
+				const objectId = edit(() => {
+					const id = addObject(yDoc, doc, obj as PrezilloObject)
+					onObjectCreated?.(id)
+					return id
+				})
 
-				if (kind === 'image' && (result as MediaPickResult).fileId.startsWith('@')) {
+				if (
+					objectId &&
+					kind === 'image' &&
+					(result as MediaPickResult).fileId.startsWith('@')
+				) {
 					pendingTempIds.set(result.fileId, { yDoc, doc, objectId })
 				}
 
-				onObjectCreated?.(objectId)
 				// A paste didn't start from the tool, so it has no tool to switch back
 				if (!link) onInsertComplete?.()
 			} catch (error) {
@@ -191,6 +215,7 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 			kind,
 			yDoc,
 			doc,
+			edit,
 			documentFileId,
 			onObjectCreated,
 			onInsertComplete,

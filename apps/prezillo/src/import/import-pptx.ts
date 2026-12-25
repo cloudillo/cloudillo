@@ -74,14 +74,19 @@ export interface ImportUploadContext {
 }
 
 /**
- * Import a PPTX file into an existing Prezillo Y.Doc
+ * Import a PPTX file into an existing Prezillo Y.Doc, replacing its slides. Throws when `canWrite` is
+ * false: before anything is written, or between two shapes when access is lost meanwhile.
  */
 export async function importPptx(
 	yDoc: Y.Doc,
 	doc: YPrezilloDocument,
 	data: ArrayBuffer,
+	canWrite: () => boolean,
 	uploadCtx?: ImportUploadContext
 ): Promise<ImportResult> {
+	const checkAccess = () => {
+		if (!canWrite()) throw new Error('Import failed: no write access')
+	}
 	const zip = await JSZip.loadAsync(data)
 	const warnings: string[] = []
 	let objectsCreated = 0
@@ -111,6 +116,7 @@ export async function importPptx(
 		}
 	}
 
+	checkAccess()
 	// Clear existing views and objects (fresh import into empty doc)
 	yDoc.transact(() => {
 		// Clear view order
@@ -140,6 +146,8 @@ export async function importPptx(
 	// Create views and objects
 	for (let i = 0; i < parsedSlides.length; i++) {
 		const slide = parsedSlides[i]
+		// Pictures are awaited, so access can be lost on the way
+		checkAccess()
 
 		// Create view
 		const viewId = generateViewId()
@@ -157,6 +165,7 @@ export async function importPptx(
 
 		// Create objects for each shape on the slide
 		for (const shape of slide.shapes) {
+			checkAccess()
 			try {
 				const count = await createObjectFromShape(
 					yDoc,
@@ -489,6 +498,7 @@ function parseShape(sp: Record<string, unknown>, type: ParsedShape['type']): Par
 	const text = txBody ? parseParagraphs(txBody) : undefined
 	const bodyPr = txBody?.['a:bodyPr'] as Record<string, string> | undefined
 	const verticalAnchor = bodyPr?.['@_anchor']
+	const growToText = bodyPr?.['a:spAutoFit'] !== undefined
 
 	// For pictures: get image reference
 	let imageRId: string | undefined
@@ -508,7 +518,8 @@ function parseShape(sp: Record<string, unknown>, type: ParsedShape['type']): Par
 		line,
 		text,
 		imageRId,
-		verticalAnchor
+		verticalAnchor,
+		growToText
 	}
 }
 
@@ -986,7 +997,8 @@ function createTextObject(
 		wh: [w, h],
 		r: rotation || undefined,
 		s: shapeStyle,
-		ts: textStyle
+		ts: textStyle,
+		...(shape.growToText && { tf: 'G' })
 	}
 
 	yDoc.transact(() => {

@@ -151,4 +151,15 @@ export function migrateBullet(bullet: string | undefined): string | undefined {
 	return UNICODE_TO_BULLET_ID[bullet]
 }
 
+/** Build a CSS url(...) value for a bullet icon SVG */
+export function buildBulletIconUrl(listBullet: string | undefined): string | undefined {
+	if (!listBullet) return undefined
+	const bulletId = migrateBullet(listBullet)
+	if (!bulletId) return undefined
+	const icon = getBulletIcon(bulletId)
+	if (!icon) return undefined
+	const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${icon.viewBox.join(' ')}'><path d='${icon.pathData}' fill='black'/></svg>`
+	return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+}
+
 // vim: ts=4

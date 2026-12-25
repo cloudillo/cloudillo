@@ -2035,24 +2035,13 @@ span.view-picker-counter {
 	cursor: not-allowed;
 }
 
-/* ==========================================================================
-   Templates Row (Canvas)
-   ========================================================================== */
-
-/* Template Thumbnail - SVG-based component on canvas */
-.c-template-thumbnail {
-	cursor: pointer;
+/* Every field of a locked object (LockedFields) */
+.c-property-editor--locked {
+	opacity: 0.5;
 }
 
-.c-template-thumbnail--selected rect:first-of-type {
-	stroke: var(--col-primary);
-	stroke-width: 3;
-}
-
-.c-template-thumbnail--editing rect:first-of-type {
-	stroke: var(--col-warning);
-	stroke-width: 3;
-	stroke-dasharray: 6 3;
+.c-property-editor--locked .c-property-field--locked {
+	opacity: 1;
 }
 
 /* ==========================================================================
@@ -2550,6 +2539,24 @@ span.view-picker-counter {
 	line-height: inherit;
 	outline: none;
 	counter-reset: list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9;
+}
+
+/* The hint of an empty text box. It shares a grid cell with the empty line, not absolute: the box
+   must be as high as a hint of several lines, or it is clipped and not aligned vertically */
+[data-rich-text-editor] .ql-editor.ql-blank {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+[data-rich-text-editor] .ql-editor.ql-blank::before {
+	content: attr(data-placeholder);
+	pointer-events: none;
+	opacity: 0.5;
+}
+
+[data-rich-text-editor] .ql-editor.ql-blank::before,
+[data-rich-text-editor] .ql-editor.ql-blank > * {
+	grid-area: 1 / 1;
 }
 
 .ql-editor p,

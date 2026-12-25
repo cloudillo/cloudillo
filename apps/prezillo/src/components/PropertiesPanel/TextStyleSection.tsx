@@ -29,13 +29,21 @@ import type * as Y from 'yjs'
 import type { ObjectId, PrezilloObject, TextStyleField, YPrezilloDocument } from '../../crdt'
 import {
 	isInstance,
+	isPropertyGroupLocked,
+	isTextInherited,
 	isTextStyleFieldOverridden,
+	resetPropertyGroup,
+	resetText,
 	resetTextStyleField,
 	resolveTextStyle,
+	setTextBlank,
 	unlockTextStyleField,
+	updateObject,
 	updateObjectTextStyle
 } from '../../crdt'
 import { BULLET_ICONS, getBulletIcon, migrateBullet } from '../../data/bullet-icons'
+import { useEdit } from '../../hooks/useEdit'
+import { useResolvedRichText } from '../../hooks/useResolvedRichText'
 import { IcNone } from '../../icons.js'
 import { mergeClasses } from '../../utils'
 import { FONT_SIZES } from '../../utils/text-styles'
@@ -83,11 +91,15 @@ export function TextStyleSection({
 	isEditing
 }: TextStyleSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const objectId = object.id as ObjectId
 	const [showBulletPicker, setShowBulletPicker] = React.useState(false)
 
 	// Check if this object is an instance of a template prototype
 	const objectIsInstance = isInstance(doc, objectId)
+	// Re-renders when the object switches between its own text and the template's
+	useResolvedRichText(doc, objectId)
+	const textInherited = isTextInherited(doc, objectId)
 
 	// Check per-field override state
 	const isFontOverridden = isTextStyleFieldOverridden(doc, objectId, 'ff')
@@ -100,16 +112,16 @@ export function TextStyleSection({
 	// Per-field unlock/reset handlers
 	const handleUnlockField = React.useCallback(
 		(field: TextStyleField) => {
-			unlockTextStyleField(yDoc, doc, objectId, field)
+			edit(() => unlockTextStyleField(yDoc, doc, objectId, field))
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	const handleResetField = React.useCallback(
 		(field: TextStyleField) => {
-			resetTextStyleField(yDoc, doc, objectId, field)
+			edit(() => resetTextStyleField(yDoc, doc, objectId, field))
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	// Get resolved text style
@@ -123,54 +135,65 @@ export function TextStyleSection({
 
 	const handleBulletChange = React.useCallback(
 		(bulletId: string) => {
-			updateObjectTextStyle(yDoc, doc, objectId, {
-				lb: bulletId || null
-			})
+			edit(() =>
+				updateObjectTextStyle(yDoc, doc, objectId, {
+					lb: bulletId || null
+				})
+			)
 			setShowBulletPicker(false)
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	const handleFontFamilyChange = React.useCallback(
 		(family: string) => {
-			updateObjectTextStyle(yDoc, doc, objectId, { ff: family })
+			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { ff: family }))
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	const handleFontSizeChange = React.useCallback(
 		(e: React.ChangeEvent<HTMLSelectElement>) => {
 			const size = parseInt(e.target.value, 10)
-			updateObjectTextStyle(yDoc, doc, objectId, { fs: size })
+			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { fs: size }))
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	const handleTextAlignChange = React.useCallback(
 		(align: 'left' | 'center' | 'right' | 'justify') => {
 			const taMap = { left: 'l', center: 'c', right: 'r', justify: 'j' } as const
-			updateObjectTextStyle(yDoc, doc, objectId, { ta: taMap[align] })
+			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { ta: taMap[align] }))
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	const handleVerticalAlignChange = React.useCallback(
 		(align: 'top' | 'middle' | 'bottom') => {
 			const vaMap = { top: 't', middle: 'm', bottom: 'b' } as const
-			updateObjectTextStyle(yDoc, doc, objectId, { va: vaMap[align] })
+			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { va: vaMap[align] }))
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
+
+	const textFit = (object.type === 'text' && object.textFit) || 'fixed'
+	const setTextFit = (value: string) =>
+		edit(() =>
+			updateObject(yDoc, doc, objectId, { textFit: value === 'grow' ? 'grow' : 'fixed' })
+		)
 
 	const handleLineHeightChange = React.useCallback(
 		(value: number) => {
 			// Round to 2 decimals to avoid floating point errors
 			const rounded = Math.round(value * 100) / 100
-			updateObjectTextStyle(yDoc, doc, objectId, { lh: rounded })
+			edit(
+				() => updateObjectTextStyle(yDoc, doc, objectId, { lh: rounded }),
+				`${objectId}:lineHeight`
+			)
 			// Clear preview on commit
 			onPreview?.(null)
 		},
-		[yDoc, doc, objectId, onPreview]
+		[edit, yDoc, doc, objectId, onPreview]
 	)
 
 	const handleLineHeightScrub = React.useCallback(
@@ -257,9 +280,27 @@ export function TextStyleSection({
 	const vAlignLocked = objectIsInstance && !isVAlignOverridden
 	const bulletLocked = objectIsInstance && !isBulletOverridden
 	const lineHeightLocked = objectIsInstance && !isLineHeightOverridden
+	const textFitLocked = isPropertyGroupLocked(doc, objectId, 'textFit')
 
 	return (
 		<PropertySection title={t('Text')} defaultExpanded>
+			{/* Whose text the box shows. Unlocking makes it blank */}
+			{object.type === 'text' && objectIsInstance && (
+				<PropertyField label={t('Content')} labelWidth={80}>
+					<div className="c-hbox ai-center g-1 f-1">
+						<span className="flex-fill">
+							{textInherited ? t('From template') : t('Own text')}
+						</span>
+						<PropertyLockButton
+							isInstance={objectIsInstance}
+							isLocked={textInherited}
+							onUnlock={() => edit(() => setTextBlank(yDoc, doc, objectId))}
+							onReset={() => edit(() => resetText(yDoc, doc, objectId))}
+						/>
+					</div>
+				</PropertyField>
+			)}
+
 			{/* Font Family */}
 			<PropertyField label={t('Font')} labelWidth={40}>
 				<div className="c-hbox ai-center g-1 f-1">
@@ -474,6 +515,32 @@ export function TextStyleSection({
 					/>
 				</div>
 			</PropertyField>
+
+			{/* What happens to text that does not fit the box */}
+			{object.type === 'text' && (
+				<PropertyField label={t('Overflow')} labelWidth={80}>
+					<div className="c-hbox ai-center g-1 f-1">
+						<NativeSelect
+							value={textFit}
+							onChange={(e) => setTextFit(e.target.value)}
+							className="c-input--full"
+							disabled={textFitLocked}
+						>
+							<option value="fixed">{t('Keep box size')}</option>
+							<option value="grow">{t('Grow box to fit')}</option>
+						</NativeSelect>
+						<PropertyLockButton
+							isInstance={objectIsInstance}
+							isLocked={textFitLocked}
+							// The prototype may have no value to copy, so write the one in effect
+							onUnlock={() => setTextFit(textFit)}
+							onReset={() =>
+								edit(() => resetPropertyGroup(yDoc, doc, objectId, 'textFit'))
+							}
+						/>
+					</div>
+				</PropertyField>
+			)}
 
 			{/* Line Height */}
 			<PropertyField label={t('Line')} labelWidth={40}>

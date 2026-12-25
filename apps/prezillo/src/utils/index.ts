@@ -6,7 +6,6 @@
  */
 
 export * from './constants'
-export * from './measure-text'
 export * from './style-props'
 export * from './text-styles'
 export * from './transforms'

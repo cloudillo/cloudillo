@@ -22,6 +22,7 @@ import {
 	getViewTemplate,
 	removeTemplateFromView
 } from '../crdt'
+import { useEdit } from '../hooks/useEdit'
 import { IcTemplate } from '../icons.js'
 import { mergeClasses } from '../utils'
 
@@ -34,6 +35,7 @@ export interface TemplateSelectorProps {
 
 export function TemplateSelector({ doc, yDoc, viewId, disabled }: TemplateSelectorProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	// Subscribe to templates and views for reactivity
 	useY(doc.tpl)
 	useY(doc.v)
@@ -54,24 +56,26 @@ export function TemplateSelector({ doc, yDoc, viewId, disabled }: TemplateSelect
 	// Handle template selection
 	const handleSelectTemplate = React.useCallback(
 		(templateId: TemplateId) => {
-			// Remove old template instances first if switching templates
-			if (currentTemplateId && currentTemplateId !== templateId) {
-				removeTemplateFromView(yDoc, doc, viewId, { instanceAction: 'delete' })
-			}
-			applyTemplateToView(yDoc, doc, viewId, templateId)
+			edit(() => {
+				// Remove old template instances first if switching templates
+				if (currentTemplateId && currentTemplateId !== templateId) {
+					removeTemplateFromView(yDoc, doc, viewId, { instanceAction: 'delete' })
+				}
+				applyTemplateToView(yDoc, doc, viewId, templateId)
+			})
 			setIsOpen(false)
 		},
-		[yDoc, doc, viewId, currentTemplateId]
+		[edit, yDoc, doc, viewId, currentTemplateId]
 	)
 
 	// Handle template removal
 	const handleRemoveTemplate = React.useCallback(
 		(e: React.MouseEvent) => {
 			e.stopPropagation()
-			removeTemplateFromView(yDoc, doc, viewId, { instanceAction: 'detach' })
+			edit(() => removeTemplateFromView(yDoc, doc, viewId, { instanceAction: 'detach' }))
 			setIsOpen(false)
 		},
-		[yDoc, doc, viewId]
+		[edit, yDoc, doc, viewId]
 	)
 
 	if (templates.length === 0 && !currentTemplate) {

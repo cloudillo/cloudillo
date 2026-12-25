@@ -12,11 +12,11 @@ import { useY } from 'react-yjs'
 import type { ObjectId, PrezilloObject, StoredObject, ViewId, YPrezilloDocument } from '../crdt'
 import {
 	getAbsolutePositionStored,
-	getObjectIdsInView,
 	getObjectsInViewInZOrder,
 	getViewOrigin,
 	resolveObject
 } from '../crdt'
+import { useTextFitRev } from './useTextFitRev'
 
 /**
  * Resolve global position for an object.
@@ -57,6 +57,7 @@ export function useViewObjects(doc: YPrezilloDocument, viewId: ViewId | null): P
 	const containers = useY(doc.c)
 	const rootChildren = useY(doc.r)
 	const containerChildren = useY(doc.ch)
+	const textFitRev = useTextFitRev(doc)
 
 	return React.useMemo(() => {
 		if (!viewId || !objects) return []
@@ -69,19 +70,17 @@ export function useViewObjects(doc: YPrezilloDocument, viewId: ViewId | null): P
 			if (!stored) return obj
 			return resolveGlobalPosition(doc, obj, stored)
 		})
-	}, [doc, objects, views, viewOrder, containers, rootChildren, containerChildren, viewId])
-}
-
-/**
- * Get object IDs visible in a view
- */
-export function useViewObjectIds(doc: YPrezilloDocument, viewId: ViewId | null): ObjectId[] {
-	const objects = useY(doc.o)
-
-	return React.useMemo(() => {
-		if (!viewId || !objects) return []
-		return getObjectIdsInView(doc, viewId)
-	}, [doc, objects, viewId])
+	}, [
+		doc,
+		objects,
+		views,
+		viewOrder,
+		containers,
+		rootChildren,
+		containerChildren,
+		textFitRev,
+		viewId
+	])
 }
 
 /**
@@ -101,6 +100,7 @@ export function useVisibleViewObjects(
 	const rootChildren = useY(doc.r)
 	const containerChildren = useY(doc.ch)
 	const templatePrototypes = useY(doc.tpo) // Subscribe to prototype changes
+	const textFitRev = useTextFitRev(doc)
 
 	return React.useMemo(() => {
 		if (!objects || visibleViewIds.length === 0) return []
@@ -161,6 +161,7 @@ export function useVisibleViewObjects(
 		rootChildren,
 		containerChildren,
 		templatePrototypes,
+		textFitRev,
 		visibleViewIds
 	])
 }

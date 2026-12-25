@@ -14,6 +14,7 @@ import {
 	unlockPropertyGroup,
 	updateObject
 } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 import { PropertyLockButton } from './PropertyLockButton'
 
 export interface ShapeSectionProps {
@@ -24,6 +25,7 @@ export interface ShapeSectionProps {
 
 export function ShapeSection({ doc, yDoc, object }: ShapeSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const objectId = object.id as ObjectId
 
 	// Check if this object is an instance of a template prototype
@@ -34,12 +36,12 @@ export function ShapeSection({ doc, yDoc, object }: ShapeSectionProps) {
 
 	// Unlock/reset handlers
 	const handleUnlockCornerRadius = React.useCallback(() => {
-		unlockPropertyGroup(yDoc, doc, objectId, 'cornerRadius')
-	}, [yDoc, doc, objectId])
+		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'cornerRadius'))
+	}, [edit, yDoc, doc, objectId])
 
 	const handleResetCornerRadius = React.useCallback(() => {
-		resetPropertyGroup(yDoc, doc, objectId, 'cornerRadius')
-	}, [yDoc, doc, objectId])
+		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'cornerRadius'))
+	}, [edit, yDoc, doc, objectId])
 
 	// Determine if editing is disabled
 	const isDisabled = objectIsInstance && cornerRadiusLocked
@@ -55,11 +57,15 @@ export function ShapeSection({ doc, yDoc, object }: ShapeSectionProps) {
 	const handleCornerRadiusChange = React.useCallback(
 		(value: number) => {
 			if (isDisabled) return
-			updateObject(yDoc, doc, objectId, {
-				cornerRadius: Math.max(0, value)
-			})
+			edit(
+				() =>
+					updateObject(yDoc, doc, objectId, {
+						cornerRadius: Math.max(0, value)
+					}),
+				`${objectId}:cornerRadius`
+			)
 		},
-		[yDoc, doc, objectId, isDisabled]
+		[edit, yDoc, doc, objectId, isDisabled]
 	)
 
 	// Only show for rect objects

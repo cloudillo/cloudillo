@@ -12,6 +12,7 @@ import type * as Y from 'yjs'
 
 import type { ObjectId, TableGridObject, YPrezilloDocument } from '../../crdt'
 import { updateObject } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 
 export interface TableGridSectionProps {
 	doc: YPrezilloDocument
@@ -21,22 +22,23 @@ export interface TableGridSectionProps {
 
 export function TableGridSection({ doc, yDoc, object }: TableGridSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const objectId = object.id as ObjectId
 
 	const handleColsChange = React.useCallback(
 		(cols: number) => {
 			const newCols = Math.max(1, Math.min(20, Math.round(cols)))
-			updateObject(yDoc, doc, objectId, { cols: newCols })
+			edit(() => updateObject(yDoc, doc, objectId, { cols: newCols }), `${objectId}:cols`)
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	const handleRowsChange = React.useCallback(
 		(rows: number) => {
 			const newRows = Math.max(1, Math.min(20, Math.round(rows)))
-			updateObject(yDoc, doc, objectId, { rows: newRows })
+			edit(() => updateObject(yDoc, doc, objectId, { rows: newRows }), `${objectId}:rows`)
 		},
-		[yDoc, doc, objectId]
+		[edit, yDoc, doc, objectId]
 	)
 
 	return (

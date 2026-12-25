@@ -100,6 +100,8 @@ export interface ParsedShape {
 	children?: ParsedShape[]
 	/** Vertical text anchor */
 	verticalAnchor?: string // t, ctr, b
+	/** "Resize shape to fit text" */
+	growToText?: boolean
 }
 
 /** Parsed slide */

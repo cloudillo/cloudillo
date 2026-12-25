@@ -8,7 +8,14 @@
  * without creating CRDT history entries.
  */
 
+import {
+	isPresenceBox,
+	isSize,
+	MAX_PRESENCE_BOXES,
+	type PresenceBox
+} from '@cloudillo/canvas-tools'
 import { presenceColor } from '@cloudillo/core'
+import type { LivePresence } from '@cloudillo/crdt'
 import type { Awareness } from 'y-protocols/awareness'
 
 import type { ViewId } from './crdt/index.js'
@@ -36,6 +43,8 @@ export interface PrezilloPresence {
 		width?: number
 		height?: number
 		rotation?: number
+		/** Objects moving along with a dragged one, in canvas coordinates; older clients omit it */
+		stacked?: PresenceBox[]
 	}
 	// Slide the user is on (shown on the rail thumbnails)
 	view?: ViewId
@@ -78,31 +87,56 @@ export interface PresenterInfo {
  * Set the local editing state (during drag/resize/rotate)
  */
 export function setEditingState(
-	awareness: Awareness,
+	live: LivePresence,
 	objectId: string,
 	action: 'drag' | 'resize' | 'rotate',
 	x: number,
 	y: number,
 	width?: number,
 	height?: number,
-	rotation?: number
+	rotation?: number,
+	stacked?: PresenceBox[]
 ): void {
-	awareness.setLocalStateField('editing', {
-		objectId,
-		action,
-		x,
-		y,
-		width,
-		height,
-		rotation
+	live.publish({
+		editing: {
+			objectId,
+			action,
+			x,
+			y,
+			width,
+			height,
+			rotation,
+			stacked: stacked?.slice(0, MAX_PRESENCE_BOXES)
+		}
 	})
 }
 
 /**
- * Clear the local editing state (when drag/resize ends)
+ * Clear the local editing state. Call it AFTER the commit, so peers never see the object jump back.
  */
-export function clearEditingState(awareness: Awareness): void {
-	awareness.setLocalStateField('editing', undefined)
+export function clearEditingState(live: LivePresence): void {
+	live.clear('editing')
+}
+
+/**
+ * Awareness is peer-controlled and never runtime-validated, so an editing state that cannot be drawn
+ * is dropped whole. Only the part of `stacked` that gets drawn is checked.
+ */
+export function isRenderableEditing(
+	editing: PrezilloPresence['editing']
+): editing is NonNullable<PrezilloPresence['editing']> {
+	return (
+		!!editing &&
+		typeof editing.objectId === 'string' &&
+		Number.isFinite(editing.x) &&
+		Number.isFinite(editing.y) &&
+		(editing.width === undefined || isSize(editing.width)) &&
+		(editing.height === undefined || isSize(editing.height)) &&
+		(editing.rotation === undefined || Number.isFinite(editing.rotation)) &&
+		(editing.stacked === undefined ||
+			(Array.isArray(editing.stacked) &&
+				editing.stacked.slice(0, MAX_PRESENCE_BOXES).every(isPresenceBox)))
+	)
 }
 
 /**

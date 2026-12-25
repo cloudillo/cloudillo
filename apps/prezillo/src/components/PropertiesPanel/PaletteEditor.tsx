@@ -24,6 +24,7 @@ import {
 	updatePaletteGradientSlot
 } from '../../crdt'
 import { usePaletteValue } from '../../hooks'
+import { useEdit } from '../../hooks/useEdit'
 
 /**
  * Get a valid gradient for a slot, falling back to default if undefined or solid
@@ -84,6 +85,7 @@ export function PaletteEditor({
 	className = ''
 }: PaletteEditorProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const palette = usePaletteValue(doc)
 	const usageCounts = React.useMemo(() => getPaletteUsageCounts(doc), [doc])
 
@@ -93,9 +95,9 @@ export function PaletteEditor({
 	// Handle color slot change
 	const handleColorChange = React.useCallback(
 		(slotName: PaletteColorSlotName, color: string) => {
-			updatePaletteColorSlot(yDoc, doc, slotName, color)
+			edit(() => updatePaletteColorSlot(yDoc, doc, slotName, color))
 		},
-		[yDoc, doc]
+		[edit, yDoc, doc]
 	)
 
 	// Handle gradient slot change (ensure not solid)
@@ -103,28 +105,28 @@ export function PaletteEditor({
 		(slotName: PaletteGradientSlotName, gradient: Gradient) => {
 			// Convert solid to linear if needed
 			const validGradient = ensureNotSolid(gradient)
-			updatePaletteGradientSlot(yDoc, doc, slotName, validGradient)
+			edit(() => updatePaletteGradientSlot(yDoc, doc, slotName, validGradient))
 		},
-		[yDoc, doc]
+		[edit, yDoc, doc]
 	)
 
 	// Reset palette to default
 	const handleResetToDefault = React.useCallback(() => {
-		// Reset each color slot
-		COLOR_SLOT_NAMES.forEach((slotName) => {
-			const defaultColor = DEFAULT_PALETTE[slotName]
-			if (defaultColor) {
-				updatePaletteColorSlot(yDoc, doc, slotName, defaultColor.color)
-			}
+		edit(() => {
+			COLOR_SLOT_NAMES.forEach((slotName) => {
+				const defaultColor = DEFAULT_PALETTE[slotName]
+				if (defaultColor) {
+					updatePaletteColorSlot(yDoc, doc, slotName, defaultColor.color)
+				}
+			})
+			GRADIENT_SLOT_NAMES.forEach((slotName) => {
+				const defaultGradient = DEFAULT_PALETTE[slotName]
+				if (defaultGradient) {
+					updatePaletteGradientSlot(yDoc, doc, slotName, defaultGradient)
+				}
+			})
 		})
-		// Reset each gradient slot
-		GRADIENT_SLOT_NAMES.forEach((slotName) => {
-			const defaultGradient = DEFAULT_PALETTE[slotName]
-			if (defaultGradient) {
-				updatePaletteGradientSlot(yDoc, doc, slotName, defaultGradient)
-			}
-		})
-	}, [yDoc, doc])
+	}, [edit, yDoc, doc])
 
 	const content = (
 		<div className={`c-palette-editor ${className}`}>

@@ -143,14 +143,6 @@ export function updatePaletteGradientSlot(
 }
 
 /**
- * Update the palette name
- */
-export function updatePaletteName(yDoc: Y.Doc, doc: YPrezilloDocument, name: string): void {
-	const palette = getPalette(doc)
-	setPalette(yDoc, doc, { ...palette, name })
-}
-
-/**
  * Apply a preset palette to the document
  * This replaces the entire palette with the preset's colors and gradients
  */

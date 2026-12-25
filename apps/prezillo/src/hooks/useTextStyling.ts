@@ -31,71 +31,65 @@ export function useTextStyling({
 	selectedTextObject,
 	selectedTextStyle
 }: UseTextStylingOptions): UseTextStylingResult {
+	const setStyle = React.useCallback(
+		(style: Parameters<typeof updateObjectTextStyle>[3]) => {
+			if (!selectedTextObject) return
+			const id = selectedTextObject.id as ObjectId
+			prezillo.edit(() => updateObjectTextStyle(prezillo.yDoc, prezillo.doc, id, style))
+		},
+		[prezillo.edit, prezillo.yDoc, prezillo.doc, selectedTextObject]
+	)
+
 	// Handle text alignment change
 	const handleTextAlignChange = React.useCallback(
 		(align: 'left' | 'center' | 'right' | 'justify') => {
-			if (!selectedTextObject) return
 			const taMap = { left: 'l', center: 'c', right: 'r', justify: 'j' } as const
-			updateObjectTextStyle(prezillo.yDoc, prezillo.doc, selectedTextObject.id as ObjectId, {
-				ta: taMap[align]
-			})
+			setStyle({ ta: taMap[align] })
 		},
-		[prezillo.yDoc, prezillo.doc, selectedTextObject]
+		[setStyle]
 	)
 
 	// Handle vertical alignment change
 	const handleVerticalAlignChange = React.useCallback(
 		(align: 'top' | 'middle' | 'bottom') => {
-			if (!selectedTextObject) return
 			const vaMap = { top: 't', middle: 'm', bottom: 'b' } as const
-			updateObjectTextStyle(prezillo.yDoc, prezillo.doc, selectedTextObject.id as ObjectId, {
-				va: vaMap[align]
-			})
+			setStyle({ va: vaMap[align] })
 		},
-		[prezillo.yDoc, prezillo.doc, selectedTextObject]
+		[setStyle]
 	)
 
 	// Handle font size change
 	const handleFontSizeChange = React.useCallback(
 		(size: number) => {
-			if (!selectedTextObject) return
-			updateObjectTextStyle(prezillo.yDoc, prezillo.doc, selectedTextObject.id as ObjectId, {
-				fs: size
-			})
+			setStyle({ fs: size })
 		},
-		[prezillo.yDoc, prezillo.doc, selectedTextObject]
+		[setStyle]
 	)
 
 	// Handle bold toggle
 	const handleBoldToggle = React.useCallback(() => {
-		if (!selectedTextObject || !selectedTextStyle) return
+		if (!selectedTextStyle) return
 		// Toggle bold: if currently bold, remove it (null to reset to default); otherwise set bold
 		const newWeight = selectedTextStyle.fontWeight === 'bold' ? null : 'bold'
-		updateObjectTextStyle(prezillo.yDoc, prezillo.doc, selectedTextObject.id as ObjectId, {
-			fw: newWeight
-		})
-	}, [prezillo.yDoc, prezillo.doc, selectedTextObject, selectedTextStyle])
+		setStyle({ fw: newWeight })
+	}, [setStyle, selectedTextStyle])
 
 	// Handle italic toggle
 	const handleItalicToggle = React.useCallback(() => {
-		if (!selectedTextObject || !selectedTextStyle) return
+		if (!selectedTextStyle) return
 		// Toggle italic: if currently italic, remove it (null); otherwise set true
 		const newItalic = selectedTextStyle.fontItalic ? null : true
-		updateObjectTextStyle(prezillo.yDoc, prezillo.doc, selectedTextObject.id as ObjectId, {
-			fi: newItalic
-		})
-	}, [prezillo.yDoc, prezillo.doc, selectedTextObject, selectedTextStyle])
+		setStyle({ fi: newItalic })
+	}, [setStyle, selectedTextStyle])
 
 	// Handle underline toggle
 	const handleUnderlineToggle = React.useCallback(() => {
-		if (!selectedTextObject || !selectedTextStyle) return
+		if (!selectedTextStyle) return
 		const currentDecoration = selectedTextStyle.textDecoration
 		// Toggle underline: if currently underline, remove it (null); otherwise set underline
 		const newDecoration = currentDecoration === 'underline' ? null : 'u'
-		updateObjectTextStyle(prezillo.yDoc, prezillo.doc, selectedTextObject.id as ObjectId, {
-			td: newDecoration
-		})
-	}, [prezillo.yDoc, prezillo.doc, selectedTextObject, selectedTextStyle])
+		setStyle({ td: newDecoration })
+	}, [setStyle, selectedTextStyle])
 
 	return {
 		handleTextAlignChange,

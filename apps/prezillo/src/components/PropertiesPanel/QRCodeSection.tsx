@@ -24,6 +24,7 @@ import {
 	unlockPropertyGroup,
 	updateObject
 } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 import { PropertyGroupHeader } from './PropertyGroupHeader'
 
 export interface QRCodeSectionProps {
@@ -41,6 +42,7 @@ const ERROR_CORRECTION_OPTIONS: { value: QrErrorCorrection; label: string }[] = 
 
 export function QRCodeSection({ doc, yDoc, object }: QRCodeSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const objectId = object.id as ObjectId
 
 	const qrObject = object as QrCodeObject
@@ -55,28 +57,28 @@ export function QRCodeSection({ doc, yDoc, object }: QRCodeSectionProps) {
 
 	// Unlock/reset handlers
 	const handleUnlockUrl = React.useCallback(() => {
-		unlockPropertyGroup(yDoc, doc, objectId, 'qrUrl')
-	}, [yDoc, doc, objectId])
+		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'qrUrl'))
+	}, [edit, yDoc, doc, objectId])
 
 	const handleResetUrl = React.useCallback(() => {
-		resetPropertyGroup(yDoc, doc, objectId, 'qrUrl')
-	}, [yDoc, doc, objectId])
+		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'qrUrl'))
+	}, [edit, yDoc, doc, objectId])
 
 	const handleUnlockColors = React.useCallback(() => {
-		unlockPropertyGroup(yDoc, doc, objectId, 'qrColors')
-	}, [yDoc, doc, objectId])
+		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'qrColors'))
+	}, [edit, yDoc, doc, objectId])
 
 	const handleResetColors = React.useCallback(() => {
-		resetPropertyGroup(yDoc, doc, objectId, 'qrColors')
-	}, [yDoc, doc, objectId])
+		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'qrColors'))
+	}, [edit, yDoc, doc, objectId])
 
 	const handleUnlockErrorCorrection = React.useCallback(() => {
-		unlockPropertyGroup(yDoc, doc, objectId, 'qrErrorCorrection')
-	}, [yDoc, doc, objectId])
+		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'qrErrorCorrection'))
+	}, [edit, yDoc, doc, objectId])
 
 	const handleResetErrorCorrection = React.useCallback(() => {
-		resetPropertyGroup(yDoc, doc, objectId, 'qrErrorCorrection')
-	}, [yDoc, doc, objectId])
+		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'qrErrorCorrection'))
+	}, [edit, yDoc, doc, objectId])
 
 	// Determine disabled states
 	const urlDisabled = objectIsInstance && urlLocked
@@ -93,13 +95,12 @@ export function QRCodeSection({ doc, yDoc, object }: QRCodeSectionProps) {
 
 	// Flush pending URL change to CRDT
 	const flushPendingUrl = React.useCallback(() => {
-		if (pendingUrlRef.current !== null && !urlDisabled) {
-			updateObject(yDoc, doc, objectIdRef.current as ObjectId, {
-				url: pendingUrlRef.current
-			})
+		const url = pendingUrlRef.current
+		if (url !== null && !urlDisabled) {
+			edit(() => updateObject(yDoc, doc, objectIdRef.current as ObjectId, { url }))
 			pendingUrlRef.current = null
 		}
-	}, [yDoc, doc, urlDisabled])
+	}, [edit, yDoc, doc, urlDisabled])
 
 	// Flush pending changes on unmount
 	React.useEffect(() => {
@@ -132,31 +133,37 @@ export function QRCodeSection({ doc, yDoc, object }: QRCodeSectionProps) {
 	const handleErrorCorrectionChange = React.useCallback(
 		(e: React.ChangeEvent<HTMLSelectElement>) => {
 			if (errorCorrectionDisabled) return
-			updateObject(yDoc, doc, objectId, {
-				errorCorrection: e.target.value as QrErrorCorrection
-			})
+			edit(() =>
+				updateObject(yDoc, doc, objectId, {
+					errorCorrection: e.target.value as QrErrorCorrection
+				})
+			)
 		},
-		[yDoc, doc, objectId, errorCorrectionDisabled]
+		[edit, yDoc, doc, objectId, errorCorrectionDisabled]
 	)
 
 	const handleForegroundChange = React.useCallback(
 		(color: string) => {
 			if (colorsDisabled) return
-			updateObject(yDoc, doc, objectId, {
-				foreground: color
-			})
+			edit(() =>
+				updateObject(yDoc, doc, objectId, {
+					foreground: color
+				})
+			)
 		},
-		[yDoc, doc, objectId, colorsDisabled]
+		[edit, yDoc, doc, objectId, colorsDisabled]
 	)
 
 	const handleBackgroundChange = React.useCallback(
 		(color: string) => {
 			if (colorsDisabled) return
-			updateObject(yDoc, doc, objectId, {
-				background: color
-			})
+			edit(() =>
+				updateObject(yDoc, doc, objectId, {
+					background: color
+				})
+			)
 		},
-		[yDoc, doc, objectId, colorsDisabled]
+		[edit, yDoc, doc, objectId, colorsDisabled]
 	)
 
 	// Only show for qrcode objects

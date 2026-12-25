@@ -26,14 +26,18 @@ import type { ChildRef, ContainerId, ObjectId, ViewId, YPrezilloDocument } from 
 import {
 	createContainer,
 	expandContainer,
+	getLayerRows,
 	moveContainer,
 	moveObject,
 	reorderContainer,
 	reorderObject,
 	resolveObject,
+	toggleContainerLock,
+	toggleContainerVisibility,
 	toggleObjectLock,
 	toggleObjectVisibility
 } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 import { IcFolderOpen, IcShape } from '../../icons.js'
 
 // Extended drag data with parent info
@@ -95,10 +99,12 @@ export function LayerBrowser({
 	onSelectContainer
 }: LayerBrowserProps) {
 	const { t } = useTranslation()
-	// Subscribe to changes in objects and containers
+	const edit = useEdit()
+	// Subscribe to changes in objects, containers and their order
 	const _objectsMap = useY(doc.o)
 	const _containersMap = useY(doc.c)
-	const rootChildren = useY(doc.r)
+	const _rootChildren = useY(doc.r)
+	const _containerChildren = useY(doc.ch)
 
 	// Track expanded state locally
 	const [expandedContainers, setExpandedContainers] = React.useState<Set<string>>(new Set())
@@ -111,56 +117,34 @@ export function LayerBrowser({
 	const handleToggleObjectVisibility = React.useCallback(
 		(e: React.MouseEvent, id: ObjectId) => {
 			e.stopPropagation()
-			toggleObjectVisibility(yDoc, doc, id)
+			edit(() => toggleObjectVisibility(yDoc, doc, id))
 		},
-		[doc, yDoc]
+		[edit, doc, yDoc]
 	)
 
 	const handleToggleObjectLock = React.useCallback(
 		(e: React.MouseEvent, id: ObjectId) => {
 			e.stopPropagation()
-			toggleObjectLock(yDoc, doc, id)
+			edit(() => toggleObjectLock(yDoc, doc, id))
 		},
-		[doc, yDoc]
+		[edit, doc, yDoc]
 	)
 
 	// Container visibility and lock handlers
 	const handleToggleContainerVisibility = React.useCallback(
 		(e: React.MouseEvent, id: ContainerId) => {
 			e.stopPropagation()
-			const container = doc.c.get(id)
-			if (!container) return
-			const visible = container.v !== false
-			yDoc.transact(() => {
-				if (visible) {
-					doc.c.set(id, { ...container, v: false })
-				} else {
-					const updated = { ...container }
-					delete updated.v
-					doc.c.set(id, updated)
-				}
-			}, yDoc.clientID)
+			edit(() => toggleContainerVisibility(yDoc, doc, id))
 		},
-		[doc, yDoc]
+		[edit, doc, yDoc]
 	)
 
 	const handleToggleContainerLock = React.useCallback(
 		(e: React.MouseEvent, id: ContainerId) => {
 			e.stopPropagation()
-			const container = doc.c.get(id)
-			if (!container) return
-			const locked = container.k === true
-			yDoc.transact(() => {
-				if (locked) {
-					const updated = { ...container }
-					delete updated.k
-					doc.c.set(id, updated)
-				} else {
-					doc.c.set(id, { ...container, k: true })
-				}
-			}, yDoc.clientID)
+			edit(() => toggleContainerLock(yDoc, doc, id))
 		},
-		[doc, yDoc]
+		[edit, doc, yDoc]
 	)
 
 	// Toggle expanded state
@@ -178,12 +162,15 @@ export function LayerBrowser({
 
 	// Create new layer (container)
 	const handleCreateLayer = React.useCallback(() => {
-		const containerId = createContainer(yDoc, doc, 'layer', {
-			name: `${t('Layer')} ${doc.r.length + 1}`
-		})
+		const containerId = edit(() =>
+			createContainer(yDoc, doc, 'layer', {
+				name: `${t('Layer')} ${doc.r.length + 1}`
+			})
+		)
+		if (!containerId) return
 		// Auto-expand the new layer
 		setExpandedContainers((prev) => new Set(prev).add(containerId))
-	}, [yDoc, doc, t])
+	}, [edit, yDoc, doc, t])
 
 	// Drag-drop handlers
 	const handleDragStart = React.useCallback(
@@ -268,14 +255,9 @@ export function LayerBrowser({
 				}
 
 				const children = getChildren(targetParentId)
-				let targetIndex = -1
-
-				// Find the target item's index
-				children.forEach((ref: [number, string], i: number) => {
-					if (ref[1] === targetId) {
-						targetIndex = i
-					}
-				})
+				// Repeated entries do not count: the write drops them before it uses the index
+				const ids = [...new Set(children.toArray().map(([, id]) => id))]
+				const targetIndex = ids.indexOf(targetId)
 
 				if (targetIndex < 0) return 0
 
@@ -296,24 +278,36 @@ export function LayerBrowser({
 			if (draggedItem.type === 'object') {
 				if (sameParent && !movingIntoContainer) {
 					// Reorder within same parent
-					reorderObject(yDoc, doc, draggedItem.id as ObjectId, targetIndex)
+					edit(() => reorderObject(yDoc, doc, draggedItem.id as ObjectId, targetIndex))
 				} else {
 					// Move to different parent
-					moveObject(yDoc, doc, draggedItem.id as ObjectId, newParent, targetIndex)
+					edit(() =>
+						moveObject(yDoc, doc, draggedItem.id as ObjectId, newParent, targetIndex)
+					)
 				}
 			} else {
 				// Container
 				if (sameParent && !movingIntoContainer) {
-					reorderContainer(yDoc, doc, draggedItem.id as ContainerId, targetIndex)
+					edit(() =>
+						reorderContainer(yDoc, doc, draggedItem.id as ContainerId, targetIndex)
+					)
 				} else {
-					moveContainer(yDoc, doc, draggedItem.id as ContainerId, newParent, targetIndex)
+					edit(() =>
+						moveContainer(
+							yDoc,
+							doc,
+							draggedItem.id as ContainerId,
+							newParent,
+							targetIndex
+						)
+					)
 				}
 			}
 
 			setDraggedItem(null)
 			setDropTarget(null)
 		},
-		[doc, yDoc, draggedItem]
+		[edit, doc, yDoc, draggedItem]
 	)
 
 	const handleDragEnd = React.useCallback((_e: React.DragEvent) => {
@@ -321,24 +315,8 @@ export function LayerBrowser({
 		setDropTarget(null)
 	}, [])
 
-	// Build tree structure from root children
-	const rootItems = React.useMemo(() => {
-		const items: Array<{ type: 'object' | 'container'; id: string }> = []
-
-		// rootChildren is Y.Array of [type, id] tuples
-		// type: 0 = object, 1 = container
-		rootChildren.forEach((ref: [number, string]) => {
-			const [type, id] = ref
-			if (type === 0) {
-				items.push({ type: 'object', id })
-			} else if (type === 1) {
-				items.push({ type: 'container', id })
-			}
-		})
-
-		// Reverse to show top items first (last in z-order = top)
-		return items.reverse()
-	}, [rootChildren])
+	const rows = getLayerRows(doc)
+	const rootItems = rows.get('') ?? []
 
 	// Render a container and its children
 	const renderContainer = (
@@ -358,17 +336,7 @@ export function LayerBrowser({
 		const dropPos = isDropTarget ? dropTarget.position : null
 		const isSelected = selectedContainerId === containerId
 
-		// Get children from doc.ch
-		const childrenArray = doc.ch?.get(containerId)
-		const children: Array<{ type: 'object' | 'container'; id: string }> = []
-		if (childrenArray) {
-			childrenArray.forEach((ref: [number, string]) => {
-				const [type, id] = ref
-				children.push({ type: type === 0 ? 'object' : 'container', id })
-			})
-		}
-		// Reverse children to show top items first
-		children.reverse()
+		const children = rows.get(containerId) ?? []
 
 		return (
 			<TreeItem
@@ -427,13 +395,11 @@ export function LayerBrowser({
 				}
 			>
 				{isExpanded &&
-					children.map((child) => {
-						if (child.type === 'object') {
-							return renderObject(child.id, depth + 1, containerId as ContainerId)
-						} else {
-							return renderContainer(child.id, depth + 1, containerId as ContainerId)
-						}
-					})}
+					children.map(([type, id]) =>
+						type === 0
+							? renderObject(id, depth + 1, containerId as ContainerId)
+							: renderContainer(id, depth + 1, containerId as ContainerId)
+					)}
 			</TreeItem>
 		)
 	}
@@ -510,13 +476,9 @@ export function LayerBrowser({
 				</button>
 			</div>
 			<TreeView>
-				{rootItems.map((item) => {
-					if (item.type === 'object') {
-						return renderObject(item.id, 0, undefined)
-					} else {
-						return renderContainer(item.id, 0, undefined)
-					}
-				})}
+				{rootItems.map(([type, id]) =>
+					type === 0 ? renderObject(id, 0, undefined) : renderContainer(id, 0, undefined)
+				)}
 				{rootItems.length === 0 && <div className="c-empty-message">{t('No objects')}</div>}
 			</TreeView>
 		</div>

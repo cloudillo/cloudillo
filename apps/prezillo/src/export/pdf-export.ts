@@ -10,7 +10,7 @@
  */
 
 import type { BaseTextStyle, DeltaOp } from '@cloudillo/canvas-text'
-import { createRichTextSVGElement } from '@cloudillo/canvas-text'
+import { clearTextMeasurements, createRichTextSVGElement } from '@cloudillo/canvas-text'
 import type { Gradient } from '@cloudillo/canvas-tools'
 import { createLinearGradientDef, createRadialGradientDef } from '@cloudillo/canvas-tools'
 import {
@@ -53,6 +53,7 @@ import type {
 import {
 	DEFAULT_SHAPE_STYLE,
 	DEFAULT_TEXT_STYLE,
+	resolveRichText,
 	resolveShapeStyle,
 	resolveTextStyle
 } from '../crdt'
@@ -239,7 +240,7 @@ async function renderObjectToSVG(
 
 		case 'text': {
 			// Try rich text from Y.Text first, fall back to plain text
-			const yText = context.doc.rt.get(object.id)
+			const yText = resolveRichText(context.doc, object.id)
 			const pdfFontFamily = resolveFontFamily(textStyle.fontFamily || 'Lato')
 
 			if (yText && yText.length > 0) {
@@ -641,7 +642,7 @@ export async function renderViewSvg(
 	/** deadline: epoch ms to stop waiting for fonts by */
 	opts: { ownerTag?: string; token?: string; embeds?: EmbedRenderContext; deadline?: number }
 ): Promise<string> {
-	const objects = visibleViewObjects(doc, view)
+	let objects = visibleViewObjects(doc, view)
 	const imageCache = await preloadImages(
 		collectImageObjectsFromArray(objects),
 		opts.ownerTag,
@@ -653,7 +654,11 @@ export async function renderViewSvg(
 	let svg = await render()
 	// Text is laid out with whatever font is loaded: redo it once the slide's faces are in
 	const wait = Math.min(3000, (opts.deadline ?? Number.POSITIVE_INFINITY) - Date.now())
-	if (wait > 0 && (await loadFontFaces(collectSvgFonts(svg), wait))) svg = await render()
+	if (wait > 0 && (await loadFontFaces(collectSvgFonts(svg), wait))) {
+		clearTextMeasurements()
+		objects = visibleViewObjects(doc, view)
+		svg = await render()
+	}
 	// XMLSerializer writes control characters as is, which the host's parse rejects
 	return stripXmlControl(new XMLSerializer().serializeToString(svg))
 }
@@ -761,6 +766,7 @@ export async function exportToPDF(
 	}
 	// Slides were laid out with whatever font was loaded: redo them once their faces are in
 	if (await loadFontFaces([...faces.values()])) {
+		clearTextMeasurements()
 		for (let i = 0; i < views.length; i++) {
 			signal?.throwIfAborted()
 			slides[i] = await renderSlideToSVG(views[i], visibleViewObjects(doc, views[i]), context)

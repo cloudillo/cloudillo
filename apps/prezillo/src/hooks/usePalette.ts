@@ -5,82 +5,13 @@
  * Hook for accessing the document's palette
  */
 
-import type { Gradient } from '@cloudillo/canvas-tools'
 import * as React from 'react'
 import { useY } from 'react-yjs'
-import type * as Y from 'yjs'
 
-import type {
-	Palette,
-	PaletteColorSlotName,
-	PaletteGradientSlotName,
-	PaletteSlotName,
-	YPrezilloDocument
-} from '../crdt'
-import {
-	getPalette,
-	getPaletteUsageCounts,
-	setPalette,
-	updatePaletteColorSlot,
-	updatePaletteGradientSlot,
-	updatePaletteName
-} from '../crdt'
+import type { Palette, YPrezilloDocument } from '../crdt'
+import { getPalette } from '../crdt'
 
-export interface UsePaletteReturn {
-	/** The current palette */
-	palette: Palette
-	/** Update the entire palette */
-	setPalette: (palette: Palette) => void
-	/** Update a single color slot */
-	updateColorSlot: (slot: PaletteColorSlotName, color: string) => void
-	/** Update a single gradient slot */
-	updateGradientSlot: (slot: PaletteGradientSlotName, gradient: Gradient) => void
-	/** Update the palette name */
-	updateName: (name: string) => void
-	/** Get usage counts for all slots */
-	getUsageCounts: () => Record<PaletteSlotName, number>
-}
-
-/**
- * Get the document's palette with reactive updates
- */
-export function usePalette(doc: YPrezilloDocument, yDoc: Y.Doc): UsePaletteReturn {
-	const paletteMap = useY(doc.pl)
-
-	const palette = React.useMemo(() => {
-		// Trigger recalculation when paletteMap changes
-		if (!paletteMap) return getPalette(doc)
-		return getPalette(doc)
-	}, [doc, paletteMap])
-
-	const handlers = React.useMemo(
-		() => ({
-			setPalette: (newPalette: Palette) => {
-				setPalette(yDoc, doc, newPalette)
-			},
-			updateColorSlot: (slot: PaletteColorSlotName, color: string) => {
-				updatePaletteColorSlot(yDoc, doc, slot, color)
-			},
-			updateGradientSlot: (slot: PaletteGradientSlotName, gradient: Gradient) => {
-				updatePaletteGradientSlot(yDoc, doc, slot, gradient)
-			},
-			updateName: (name: string) => {
-				updatePaletteName(yDoc, doc, name)
-			},
-			getUsageCounts: () => getPaletteUsageCounts(doc)
-		}),
-		[yDoc, doc]
-	)
-
-	return {
-		palette,
-		...handlers
-	}
-}
-
-/**
- * Get just the palette value (read-only, no update functions)
- */
+/** The document's palette, with reactive updates */
 export function usePaletteValue(doc: YPrezilloDocument): Palette {
 	const paletteMap = useY(doc.pl)
 

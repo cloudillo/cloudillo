@@ -35,13 +35,16 @@ export interface UseViewNavigationResult {
 	handlePrevView: () => void
 	handleNextView: () => void
 	handleAddView: () => void
-	/** New slide right after `viewId`, on its template; returns the new (now active) slide */
-	handleAddViewAfter: (viewId: ViewId) => ViewId
+	/**
+	 * New slide right after `viewId`, on its template; returns the new (now active) slide,
+	 * undefined without write access
+	 */
+	handleAddViewAfter: (viewId: ViewId) => ViewId | undefined
 	handleDuplicate: () => void
 	handleReorderView: (viewId: ViewId, newIndex: number) => void
-	/** Returns the new (now active) slide */
-	handleDuplicateView: (viewId: ViewId) => ViewId
-	/** Resolves false when nothing was deleted (last slide, or the user cancelled) */
+	/** Returns the new (now active) slide, undefined without write access */
+	handleDuplicateView: (viewId: ViewId) => ViewId | undefined
+	/** Resolves false when nothing was deleted (last slide, cancelled, or no write access) */
 	handleDeleteView: (viewId: ViewId) => Promise<boolean>
 	/** Flips "skip in presentation" (`ViewNode.hidden`) */
 	handleToggleSkip: (viewId: ViewId) => void
@@ -80,22 +83,33 @@ export function useViewNavigation({
 
 	// Add new view (copies template from current view)
 	const handleAddView = React.useCallback(() => {
-		const viewId = createView(prezillo.yDoc, prezillo.doc, {
-			copyFromViewId: prezillo.activeViewId || undefined
-		})
+		const viewId = prezillo.edit(() =>
+			createView(prezillo.yDoc, prezillo.doc, {
+				copyFromViewId: prezillo.activeViewId || undefined
+			})
+		)
+		if (!viewId) return
 		forceZoomRef.current = true
 		prezillo.setActiveViewId(viewId)
-	}, [prezillo.yDoc, prezillo.doc, prezillo.activeViewId, prezillo.setActiveViewId, forceZoomRef])
+	}, [
+		prezillo.edit,
+		prezillo.yDoc,
+		prezillo.doc,
+		prezillo.activeViewId,
+		prezillo.setActiveViewId,
+		forceZoomRef
+	])
 
 	// New slide after `viewId`, using its template (one undo step)
 	const handleAddViewAfter = React.useCallback(
 		(viewId: ViewId) => {
-			const newId = createViewAfter(prezillo.yDoc, prezillo.doc, viewId)
+			const newId = prezillo.edit(() => createViewAfter(prezillo.yDoc, prezillo.doc, viewId))
+			if (!newId) return undefined
 			forceZoomRef.current = true
 			prezillo.setActiveViewId(newId)
 			return newId
 		},
-		[prezillo.yDoc, prezillo.doc, prezillo.setActiveViewId, forceZoomRef]
+		[prezillo.edit, prezillo.yDoc, prezillo.doc, prezillo.setActiveViewId, forceZoomRef]
 	)
 
 	// Duplicate selected objects
@@ -104,17 +118,19 @@ export function useViewNavigation({
 		if (prezillo.selectedIds.size === 0) return
 
 		const newIds: ObjectId[] = []
-		prezillo.selectedIds.forEach((id) => {
-			// Pass activeViewId so prototype objects (templates) get placed on current page
-			const newId = duplicateObject(
-				prezillo.yDoc,
-				prezillo.doc,
-				id,
-				20,
-				20,
-				prezillo.activeViewId ?? undefined
-			)
-			if (newId) newIds.push(newId)
+		prezillo.edit(() => {
+			for (const id of prezillo.selectedIds) {
+				// Pass activeViewId so prototype objects (templates) get placed on current page
+				const newId = duplicateObject(
+					prezillo.yDoc,
+					prezillo.doc,
+					id,
+					20,
+					20,
+					prezillo.activeViewId ?? undefined
+				)
+				if (newId) newIds.push(newId)
+			}
 		})
 
 		// Select the duplicated objects
@@ -123,6 +139,7 @@ export function useViewNavigation({
 		}
 	}, [
 		isReadOnly,
+		prezillo.edit,
 		prezillo.selectedIds,
 		prezillo.yDoc,
 		prezillo.doc,
@@ -137,32 +154,37 @@ export function useViewNavigation({
 			const before = prezillo.activeViewId
 				? getViewOrigin(prezillo.doc, prezillo.activeViewId)
 				: undefined
-			reorderView(prezillo.yDoc, prezillo.doc, viewId, newIndex)
+			prezillo.edit(() => reorderView(prezillo.yDoc, prezillo.doc, viewId, newIndex))
 			const after = prezillo.activeViewId
 				? getViewOrigin(prezillo.doc, prezillo.activeViewId)
 				: undefined
 			if (before?.x !== after?.x || before?.y !== after?.y) forceZoomRef.current = true
 		},
-		[prezillo.yDoc, prezillo.doc, prezillo.activeViewId, forceZoomRef]
+		[prezillo.edit, prezillo.yDoc, prezillo.doc, prezillo.activeViewId, forceZoomRef]
 	)
 
 	// Duplicate a view
 	const handleDuplicateView = React.useCallback(
 		(viewId: ViewId) => {
-			const newViewId = duplicateView(prezillo.yDoc, prezillo.doc, viewId)
+			const newViewId = prezillo.edit(() =>
+				duplicateView(prezillo.yDoc, prezillo.doc, viewId)
+			)
+			if (!newViewId) return undefined
 			forceZoomRef.current = true
 			prezillo.setActiveViewId(newViewId)
 			return newViewId
 		},
-		[prezillo.yDoc, prezillo.doc, prezillo.setActiveViewId, forceZoomRef]
+		[prezillo.edit, prezillo.yDoc, prezillo.doc, prezillo.setActiveViewId, forceZoomRef]
 	)
 
 	const handleToggleSkip = React.useCallback(
 		(viewId: ViewId) => {
 			const hidden = prezillo.doc.v.get(viewId)?.hidden
-			updateView(prezillo.yDoc, prezillo.doc, viewId, { hidden: !hidden })
+			prezillo.edit(() =>
+				updateView(prezillo.yDoc, prezillo.doc, viewId, { hidden: !hidden })
+			)
 		},
-		[prezillo.yDoc, prezillo.doc]
+		[prezillo.edit, prezillo.yDoc, prezillo.doc]
 	)
 
 	const activeViewIdRef = React.useRef(prezillo.activeViewId)
@@ -187,21 +209,32 @@ export function useViewNavigation({
 			// The confirm awaited: re-check the live doc
 			if (prezillo.doc.vo.length <= 1 || !prezillo.doc.v.has(viewId)) return false
 
-			// If deleting current view, switch to previous or next first
-			if (viewId === activeViewIdRef.current) {
-				const prev = getPreviousView(prezillo.doc, viewId)
-				const next = getNextView(prezillo.doc, viewId)
-				if (prev) {
-					prezillo.setActiveViewId(prev)
-				} else if (next) {
-					prezillo.setActiveViewId(next)
+			const deleted = prezillo.edit(() => {
+				// If deleting current view, switch to previous or next first
+				if (viewId === activeViewIdRef.current) {
+					const prev = getPreviousView(prezillo.doc, viewId)
+					const next = getNextView(prezillo.doc, viewId)
+					if (prev) {
+						prezillo.setActiveViewId(prev)
+					} else if (next) {
+						prezillo.setActiveViewId(next)
+					}
 				}
-			}
 
-			deleteView(prezillo.yDoc, prezillo.doc, viewId)
-			return true
+				deleteView(prezillo.yDoc, prezillo.doc, viewId)
+				return true
+			})
+			return deleted ?? false
 		},
-		[viewsLength, prezillo.doc, prezillo.yDoc, prezillo.setActiveViewId, dialog, t]
+		[
+			viewsLength,
+			prezillo.edit,
+			prezillo.doc,
+			prezillo.yDoc,
+			prezillo.setActiveViewId,
+			dialog,
+			t
+		]
 	)
 
 	return {

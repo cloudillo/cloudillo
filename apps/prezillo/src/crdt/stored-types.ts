@@ -190,7 +190,8 @@ export interface StoredPolygon extends StoredObjectBase {
 export interface StoredText extends StoredObjectBase {
 	t: 'T'
 	tx?: string // legacy plain text content (migrated to doc.rt on load)
-	mh?: number // minHeight - original height at creation for auto-sizing
+	mh?: number // legacy minimum height, neither read nor written
+	tf?: 'F' | 'G' // text fit: fixed box (default) or grow to the text; a newer client may add codes
 }
 
 // Image

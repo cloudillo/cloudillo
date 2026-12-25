@@ -9,7 +9,7 @@
  * and canvas coordinate transforms.
  */
 
-import { calculateArcRadius } from '@cloudillo/canvas-tools'
+import { type Bounds, calculateArcRadius, refitHeight } from '@cloudillo/canvas-tools'
 import * as React from 'react'
 import {
 	DEFAULT_PIVOT_SNAP_POINTS,
@@ -26,11 +26,13 @@ import {
 import { clearEditingState, setEditingState } from '../awareness'
 import type { ObjectId, PrezilloObject, TemplateId } from '../crdt'
 import {
+	effectiveHeight,
 	getResolvedWh,
 	getViewOrigin,
 	isInstance,
+	isLocked,
 	isPropertyGroupLocked,
-	updateObjectBounds,
+	resizeObject,
 	updateObjectPivot,
 	updateObjectRotation
 } from '../crdt'
@@ -230,6 +232,30 @@ export function useInteractionHooks({
 		[canvasContextRef]
 	)
 
+	// The three hooks below ignore a gesture start when disabled
+	const gesturesDisabled =
+		isReadOnly || !storedSelection || isLocked(prezillo.doc, storedSelection.id)
+
+	/** Whether a resize changed the height, beyond the rounding of a rotated one */
+	const heightChanged = (initial: StoredSelection, height: number) =>
+		Math.abs(height - initial.bounds.height) > 0.01
+
+	/**
+	 * The dragged box as it shows: a new width alone rewraps the text, and a growing box follows it
+	 * with the edge opposite the handle in place
+	 */
+	const fitResize = (initial: StoredSelection, handle: ResizeHandle, dragged: Bounds): Bounds => {
+		const stored = prezillo.doc.o.get(initial.id)
+		const height =
+			stored && !heightChanged(initial, dragged.height)
+				? effectiveHeight(prezillo.doc, initial.id, stored, dragged.width)
+				: undefined
+		if (height === undefined) return dragged
+		const pivot = { x: initial.pivotX, y: initial.pivotY }
+		const { x, y } = refitHeight(dragged, height, handle, pivot, initial.rotation)
+		return { x, y, width: dragged.width, height }
+	}
+
 	// Resize hook - provides rotation-aware resize with snapping
 	const { isResizing, activeHandle, handleResizeStart } = useResizable({
 		bounds: storedSelection?.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
@@ -239,7 +265,7 @@ export function useInteractionHooks({
 		objectId: storedSelection?.id,
 		snapResize: snapResizeRef.current ?? undefined,
 		transformCoordinates: resizeTransformCoordinates,
-		disabled: isReadOnly || !storedSelection,
+		disabled: gesturesDisabled,
 		aspectRatio: selectionAspectRatio,
 		cornerAspectLock,
 		onResizeStart: ({ bounds }) => {
@@ -262,10 +288,11 @@ export function useInteractionHooks({
 				height: bounds.height
 			})
 		},
-		onResize: ({ bounds }) => {
+		onResize: ({ handle, bounds: dragged }) => {
 			// Use captured initial state to prevent stale closure issues
 			const initial = interactionStartRef.current
 			if (!initial) return
+			const bounds = fitResize(initial, handle, dragged)
 			setTempObjectState({
 				objectId: initial.id,
 				x: bounds.x,
@@ -274,9 +301,9 @@ export function useInteractionHooks({
 				height: bounds.height
 			})
 			// Broadcast to other clients
-			if (prezillo.awareness) {
+			if (prezillo.live) {
 				setEditingState(
-					prezillo.awareness,
+					prezillo.live,
 					initial.id,
 					'resize',
 					bounds.x,
@@ -286,11 +313,12 @@ export function useInteractionHooks({
 				)
 			}
 		},
-		onResizeEnd: ({ bounds }) => {
+		onResizeEnd: ({ handle, bounds: dragged }) => {
 			// Use captured initial state to prevent stale closure issues
 			const initial = interactionStartRef.current
 			if (!initial) return
 
+			const bounds = fitResize(initial, handle, dragged)
 			// Convert canvas coords back to stored coords for CRDT
 			let saveX = bounds.x
 			let saveY = bounds.y
@@ -308,18 +336,17 @@ export function useInteractionHooks({
 			}
 
 			// Commit to CRDT with stored coords
-			updateObjectBounds(
-				prezillo.yDoc,
-				prezillo.doc,
-				initial.id,
-				saveX,
-				saveY,
-				bounds.width,
-				bounds.height
+			prezillo.edit(() =>
+				resizeObject(prezillo.yDoc, prezillo.doc, initial.id, {
+					x: saveX,
+					y: saveY,
+					width: bounds.width,
+					...(heightChanged(initial, dragged.height) && { height: dragged.height })
+				})
 			)
 			// Clear awareness and temp state
-			if (prezillo.awareness) {
-				clearEditingState(prezillo.awareness)
+			if (prezillo.live) {
+				clearEditingState(prezillo.live)
 			}
 			clearSnaps()
 			setTempObjectState(null)
@@ -347,7 +374,7 @@ export function useInteractionHooks({
 		translateTo: translateToRef,
 		translateFrom: translateFromRef,
 		screenSpaceSnapZone: true,
-		disabled: isReadOnly || !storedSelection,
+		disabled: gesturesDisabled,
 		onRotateStart: (_angle) => {
 			// Use ref to get latest storedSelection (react-yjs keeps it updated)
 			const current = storedSelectionRef.current
@@ -382,9 +409,9 @@ export function useInteractionHooks({
 				rotation: newRotation
 			})
 			// Broadcast to other clients
-			if (prezillo.awareness) {
+			if (prezillo.live) {
 				setEditingState(
-					prezillo.awareness,
+					prezillo.live,
 					initial.id,
 					'rotate',
 					initial.bounds.x,
@@ -400,10 +427,12 @@ export function useInteractionHooks({
 			const initial = interactionStartRef.current
 			if (!initial) return
 			// Commit to CRDT
-			updateObjectRotation(prezillo.yDoc, prezillo.doc, initial.id, finalRotation)
+			prezillo.edit(() =>
+				updateObjectRotation(prezillo.yDoc, prezillo.doc, initial.id, finalRotation)
+			)
 			// Clear awareness and temp state
-			if (prezillo.awareness) {
-				clearEditingState(prezillo.awareness)
+			if (prezillo.live) {
+				clearEditingState(prezillo.live)
 			}
 			setTempObjectState(null)
 			interactionStartRef.current = null
@@ -420,7 +449,7 @@ export function useInteractionHooks({
 		translateTo: translateToRef,
 		snapPoints: snapSettings.settings.snapToObjects ? DEFAULT_PIVOT_SNAP_POINTS : [],
 		snapThreshold: DEFAULT_PIVOT_SNAP_THRESHOLD,
-		disabled: isReadOnly || !storedSelection,
+		disabled: gesturesDisabled,
 		onPointerDown: () => {
 			// Set flag immediately on pointer down to prevent canvas click from clearing selection
 			// This is needed even if the user doesn't actually drag (just clicks)
@@ -463,7 +492,9 @@ export function useInteractionHooks({
 			const initial = interactionStartRef.current
 			if (!initial) return
 			// Commit to CRDT - updateObjectPivot handles position compensation internally
-			updateObjectPivot(prezillo.yDoc, prezillo.doc, initial.id, pivot.x, pivot.y)
+			prezillo.edit(() =>
+				updateObjectPivot(prezillo.yDoc, prezillo.doc, initial.id, pivot.x, pivot.y)
+			)
 			setTempObjectState(null)
 			interactionStartRef.current = null
 			justFinishedInteractionRef.current = true

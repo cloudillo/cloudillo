@@ -10,9 +10,9 @@ import * as Y from 'yjs'
 
 import { PREZILLO_MIN_SCHEMA, PREZILLO_SCHEMA } from '../schema'
 import type { ContainerId } from './ids'
-import { generateContainerId, generateStyleId, generateViewId } from './ids'
+import { generateContainerId, generateStyleId, generateViewId, toObjectId } from './ids'
 import { DEFAULT_PALETTE } from './palette-ops'
-import { detachedObject } from './prototype-ops'
+import { copyInheritedText, detachedObject } from './prototype-ops'
 import type {
 	ChildRef,
 	LegacyStoredView,
@@ -108,7 +108,8 @@ export function getContainerChildren(
 }
 
 /**
- * Initialize a new empty document
+ * Initialize a new empty document. No origin, like the migrations: undo must not remove the first
+ * slide, not even merged into the step of an edit made right after opening.
  */
 function initializeDocument(yDoc: Y.Doc, doc: YPrezilloDocument): void {
 	yDoc.transact(() => {
@@ -151,7 +152,7 @@ function initializeDocument(yDoc: Y.Doc, doc: YPrezilloDocument): void {
 
 		// Add default styles
 		addDefaultStyles(doc)
-	}, yDoc.clientID)
+	})
 }
 
 /**
@@ -277,7 +278,8 @@ function migrateTextToRichText(yDoc: Y.Doc, doc: YPrezilloDocument): void {
 			if (textObj.tx !== undefined && !doc.rt.has(id)) {
 				toMigrate.push({ id, text: textObj.tx })
 			}
-			// Also ensure objects without tx have an entry in doc.rt
+			// Also ensure objects without tx have an entry in doc.rt; in an instance an empty one
+			// shows the prototype's text
 			if (textObj.tx === undefined && !doc.rt.has(id)) {
 				toMigrate.push({ id, text: '' })
 			}
@@ -380,6 +382,7 @@ function repairTemplateRefs(yDoc: Y.Doc, doc: YPrezilloDocument): void {
 		for (const id of objects) {
 			const obj = doc.o.get(id)
 			if (!obj?.proto) continue
+			copyInheritedText(doc, toObjectId(id))
 			doc.o.set(id, detachedObject(obj, doc.o.get(obj.proto)))
 		}
 	})
@@ -486,7 +489,8 @@ export function lostConcurrentCreate(winner: Y.Text, ours: Y.Text): boolean {
 
 /**
  * Get or create a Y.Text entry in doc.rt for a text object.
- * Creates a new Y.Text if one doesn't exist.
+ * Creates a new Y.Text if one doesn't exist. No origin, like `getOrCreateViewNotes`: undo must not
+ * remove the entry, a peer may be typing in it.
  */
 export function getOrCreateRichText(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: string): Y.Text {
 	let yText = doc.rt.get(objectId)
@@ -494,7 +498,7 @@ export function getOrCreateRichText(yDoc: Y.Doc, doc: YPrezilloDocument, objectI
 		yText = new Y.Text()
 		yDoc.transact(() => {
 			doc.rt.set(objectId, yText!)
-		}, yDoc.clientID)
+		})
 	}
 	return yText
 }

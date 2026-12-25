@@ -10,6 +10,7 @@ import * as Y from 'yjs'
 import { getContainerChildren } from './document'
 import type { ContainerId } from './ids'
 import { generateContainerId } from './ids'
+import { isContainerLocked, moveChildRef, reorderChildRef } from './object-ops'
 import type { ContainerType } from './runtime-types'
 import type { ChildRef, StoredContainer, YPrezilloDocument } from './stored-types'
 
@@ -84,33 +85,7 @@ export function moveContainer(
 	if (!container) return
 
 	yDoc.transact(() => {
-		const childRef: ChildRef = [1, containerId]
-
-		// Remove from old parent
-		if (container.p) {
-			const oldChildren = doc.ch.get(container.p)
-			if (oldChildren) {
-				removeChildRef(oldChildren, childRef)
-			}
-		} else {
-			removeChildRef(doc.r, childRef)
-		}
-
-		// Add to new parent
-		if (newParentId) {
-			const newChildren = getContainerChildren(yDoc, doc, newParentId)
-			if (insertIndex !== undefined && insertIndex < newChildren.length) {
-				newChildren.insert(insertIndex, [childRef])
-			} else {
-				newChildren.push([childRef])
-			}
-		} else {
-			if (insertIndex !== undefined && insertIndex < doc.r.length) {
-				doc.r.insert(insertIndex, [childRef])
-			} else {
-				doc.r.push([childRef])
-			}
-		}
+		moveChildRef(yDoc, doc, [1, containerId], newParentId, insertIndex)
 
 		// Update container's parentId
 		if (newParentId) {
@@ -140,29 +115,53 @@ export function reorderContainer(
 	if (!children) return
 
 	yDoc.transact(() => {
-		const childRef: ChildRef = [1, containerId]
-		const currentIndex = findChildRefIndex(children, childRef)
-
-		if (currentIndex >= 0 && currentIndex !== newIndex) {
-			children.delete(currentIndex, 1)
-			const adjustedIndex = newIndex > currentIndex ? newIndex - 1 : newIndex
-			children.insert(Math.min(adjustedIndex, children.length), [childRef])
-		}
+		reorderChildRef(children, [1, containerId], newIndex)
 	}, yDoc.clientID)
 }
 
-// Helper functions
+export function toggleContainerVisibility(
+	yDoc: Y.Doc,
+	doc: YPrezilloDocument,
+	containerId: ContainerId
+): void {
+	const container = doc.c.get(containerId)
+	if (!container) return
 
-function removeChildRef(array: Y.Array<ChildRef>, ref: ChildRef): void {
-	const idx = findChildRefIndex(array, ref)
-	if (idx >= 0) {
-		array.delete(idx, 1)
-	}
+	const { v, ...rest } = container
+	yDoc.transact(() => {
+		doc.c.set(containerId, v === false ? rest : { ...rest, v: false })
+	}, yDoc.clientID)
 }
 
-function findChildRefIndex(array: Y.Array<ChildRef>, ref: ChildRef): number {
-	const arr = array.toArray()
-	return arr.findIndex((r) => r[0] === ref[0] && r[1] === ref[1])
+/** A locked container locks everything inside it (see `isLocked`) */
+export function toggleContainerLock(
+	yDoc: Y.Doc,
+	doc: YPrezilloDocument,
+	containerId: ContainerId
+): void {
+	const container = doc.c.get(containerId)
+	if (!container) return
+
+	const { k, ...rest } = container
+	yDoc.transact(() => {
+		doc.c.set(containerId, k ? rest : { ...rest, k: true })
+	}, yDoc.clientID)
+}
+
+/**
+ * The layer new objects go into: the user's choice while it exists, else the first unlocked layer,
+ * else the first one. Null only for a document without layers.
+ */
+export function resolveActiveContainer(
+	doc: YPrezilloDocument,
+	chosen: ContainerId | null
+): ContainerId | null {
+	if (chosen && doc.c.has(chosen)) return chosen
+	const layers = doc.r
+		.toArray()
+		.filter(([kind, id]) => kind === 1 && doc.c.has(id))
+		.map(([, id]) => id as ContainerId)
+	return layers.find((id) => !isContainerLocked(doc, id)) ?? layers[0] ?? null
 }
 
 // vim: ts=4

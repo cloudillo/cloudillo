@@ -11,6 +11,7 @@ import type * as Y from 'yjs'
 
 import type { Palette, PalettePreset, YPrezilloDocument } from '../../crdt'
 import { applyPreset, PALETTE_PRESETS } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 import './ThemePicker.css'
 
 export interface ThemePickerProps {
@@ -49,6 +50,7 @@ function isPaletteMatchingPreset(current: Palette, preset: PalettePreset): boole
 
 export function ThemePicker({ doc, yDoc, currentPalette }: ThemePickerProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const scrollRef = React.useRef<HTMLDivElement>(null)
 
 	// Find which preset matches current palette (if any)
@@ -62,7 +64,7 @@ export function ThemePicker({ doc, yDoc, currentPalette }: ThemePickerProps) {
 	}, [currentPalette])
 
 	const handlePresetClick = (preset: PalettePreset) => {
-		applyPreset(yDoc, doc, preset)
+		edit(() => applyPreset(yDoc, doc, preset))
 	}
 
 	return (

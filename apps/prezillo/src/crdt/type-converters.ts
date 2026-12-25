@@ -374,6 +374,11 @@ export function isKnownObjectType(t: unknown): boolean {
 	return typeof t === 'string' && Object.hasOwn(OBJECT_TYPE_MAP, t)
 }
 
+/** An unknown code of a newer client reads as fixed; absent stays absent, so an instance inherits */
+export function expandTextFit(tf: Stored.StoredText['tf']): Runtime.TextObject['textFit'] {
+	return tf && (tf === 'G' ? 'grow' : 'fixed')
+}
+
 // Object conversion
 export function expandObject(id: string, stored: Stored.StoredObject): Runtime.PrezilloObject {
 	if (!isKnownObjectType(stored.t)) {
@@ -446,7 +451,7 @@ export function expandObject(id: string, stored: Stored.StoredObject): Runtime.P
 				...base,
 				type: 'text',
 				text: (stored as Stored.StoredText).tx ?? '',
-				minHeight: (stored as Stored.StoredText).mh
+				textFit: expandTextFit((stored as Stored.StoredText).tf)
 			} as Runtime.TextObject
 
 		case 'I':
@@ -632,7 +637,7 @@ export function compactObject(runtime: Runtime.PrezilloObject): Stored.StoredObj
 				t: 'T',
 				// tx is omitted when content lives in doc.rt (rich text)
 				tx: textObj.text || undefined,
-				mh: textObj.minHeight
+				...(textObj.textFit === 'grow' && { tf: 'G' })
 			} as Stored.StoredText
 		}
 

@@ -23,6 +23,7 @@ import {
 	setViewBackgroundOverride,
 	updateView
 } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 
 type BackgroundType = 'solid' | 'gradient'
 
@@ -34,6 +35,7 @@ export interface BackgroundSectionProps {
 
 export function BackgroundSection({ doc, yDoc, view }: BackgroundSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	// Check if view has a template
 	const templateId = getViewTemplate(doc, view.id)
 	const hasTemplate = !!templateId
@@ -66,114 +68,59 @@ export function BackgroundSection({ doc, yDoc, view }: BackgroundSectionProps) {
 		setActiveType(backgroundType)
 	}, [backgroundType])
 
-	// Handle solid color change
-	const handleSolidColorChange = React.useCallback(
-		(color: string) => {
-			if (hasTemplate) {
-				// Use override mechanism when template is assigned
-				setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundColor', color)
-				setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundGradient', null)
-			} else {
-				updateView(yDoc, doc, view.id, {
-					backgroundColor: color,
-					backgroundGradient: undefined
-				})
-			}
-		},
-		[yDoc, doc, view.id, hasTemplate]
-	)
-
-	// Handle gradient change
-	const handleGradientChange = React.useCallback(
-		(gradient: Gradient) => {
-			if (gradient.type === 'solid') {
-				// User switched to solid in the picker
-				if (hasTemplate) {
-					setViewBackgroundOverride(
-						yDoc,
-						doc,
-						view.id,
-						'backgroundColor',
-						gradient.color ?? '#ffffff'
-					)
-					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundGradient', null)
-				} else {
-					updateView(yDoc, doc, view.id, {
-						backgroundColor: gradient.color ?? '#ffffff',
-						backgroundGradient: undefined
-					})
-				}
-			} else {
-				if (hasTemplate) {
-					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundGradient', gradient)
-					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundColor', null)
-				} else {
-					updateView(yDoc, doc, view.id, {
-						backgroundGradient: gradient,
-						backgroundColor: undefined
-					})
-				}
-			}
-		},
-		[yDoc, doc, view.id, hasTemplate]
-	)
-
-	// Handle type switch
-	const handleTypeSwitch = React.useCallback(
-		(type: BackgroundType) => {
-			setActiveType(type)
-
-			if (type === 'solid') {
-				// Switch to solid - use first stop color if gradient exists
-				const color =
-					resolvedBackground.backgroundGradient?.stops?.[0]?.color ??
-					resolvedBackground.backgroundColor ??
-					'#ffffff'
+	/** One of the two, the other one null */
+	const setBackground = React.useCallback(
+		(color: string | null, gradient: Gradient | null) => {
+			edit(() => {
 				if (hasTemplate) {
 					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundColor', color)
-					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundGradient', null)
-				} else {
-					updateView(yDoc, doc, view.id, {
-						backgroundColor: color,
-						backgroundGradient: undefined
-					})
-				}
-			} else {
-				// Switch to gradient - create default gradient from current color
-				const currentColor = resolvedBackground.backgroundColor ?? '#ffffff'
-				const gradient: Gradient = {
-					type: 'linear',
-					angle: 180,
-					stops: [
-						{ color: currentColor, position: 0 },
-						{ color: '#e0e0e0', position: 1 }
-					]
-				}
-				if (hasTemplate) {
 					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundGradient', gradient)
-					setViewBackgroundOverride(yDoc, doc, view.id, 'backgroundColor', null)
 				} else {
 					updateView(yDoc, doc, view.id, {
-						backgroundGradient: gradient,
-						backgroundColor: undefined
+						backgroundColor: color ?? undefined,
+						backgroundGradient: gradient ?? undefined
 					})
 				}
-			}
+			})
 		},
-		[
-			yDoc,
-			doc,
-			view.id,
-			hasTemplate,
-			resolvedBackground.backgroundColor,
-			resolvedBackground.backgroundGradient
-		]
+		[edit, yDoc, doc, view.id, hasTemplate]
 	)
+
+	const handleGradientChange = (gradient: Gradient) => {
+		// User switched to solid in the picker
+		if (gradient.type === 'solid') setBackground(gradient.color ?? '#ffffff', null)
+		else setBackground(null, gradient)
+	}
+
+	// Handle type switch
+	const handleTypeSwitch = (type: BackgroundType) => {
+		setActiveType(type)
+
+		if (type === 'solid') {
+			// Switch to solid - use first stop color if gradient exists
+			setBackground(
+				resolvedBackground.backgroundGradient?.stops?.[0]?.color ??
+					resolvedBackground.backgroundColor ??
+					'#ffffff',
+				null
+			)
+		} else {
+			// Switch to gradient - create default gradient from current color
+			setBackground(null, {
+				type: 'linear',
+				angle: 180,
+				stops: [
+					{ color: resolvedBackground.backgroundColor ?? '#ffffff', position: 0 },
+					{ color: '#e0e0e0', position: 1 }
+				]
+			})
+		}
+	}
 
 	// Handle reset to template
 	const handleResetToTemplate = React.useCallback(() => {
-		resetViewBackgroundToTemplate(yDoc, doc, view.id, 'all')
-	}, [yDoc, doc, view.id])
+		edit(() => resetViewBackgroundToTemplate(yDoc, doc, view.id, 'all'))
+	}, [edit, yDoc, doc, view.id])
 
 	// Get current gradient value for picker (from resolved background)
 	const gradientValue: Gradient = React.useMemo(() => {
@@ -239,7 +186,7 @@ export function BackgroundSection({ doc, yDoc, view }: BackgroundSectionProps) {
 				<PropertyField label={t('Color')}>
 					<ColorInput
 						value={resolvedBackground.backgroundColor ?? '#ffffff'}
-						onChange={handleSolidColorChange}
+						onChange={(color) => setBackground(color, null)}
 					/>
 				</PropertyField>
 			)}

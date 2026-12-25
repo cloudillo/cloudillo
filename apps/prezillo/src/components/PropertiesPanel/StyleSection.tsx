@@ -17,6 +17,7 @@ import {
 	updateObjectTextStyle
 } from '../../crdt'
 import { usePaletteValue } from '../../hooks'
+import { useEdit } from '../../hooks/useEdit'
 import { type ColorPickerValue, PaletteColorPicker } from './PaletteColorPicker'
 import { PropertyLockButton } from './PropertyLockButton'
 
@@ -28,6 +29,7 @@ export interface StyleSectionProps {
 
 export function StyleSection({ doc, yDoc, object }: StyleSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const objectId = object.id as ObjectId
 
 	// Get palette for color picker
@@ -50,12 +52,12 @@ export function StyleSection({ doc, yDoc, object }: StyleSectionProps) {
 
 	// Unlock/reset handlers
 	const handleUnlockStyle = React.useCallback(() => {
-		unlockPropertyGroup(yDoc, doc, objectId, styleGroup)
-	}, [yDoc, doc, objectId, styleGroup])
+		edit(() => unlockPropertyGroup(yDoc, doc, objectId, styleGroup))
+	}, [edit, yDoc, doc, objectId, styleGroup])
 
 	const handleResetStyle = React.useCallback(() => {
-		resetPropertyGroup(yDoc, doc, objectId, styleGroup)
-	}, [yDoc, doc, objectId, styleGroup])
+		edit(() => resetPropertyGroup(yDoc, doc, objectId, styleGroup))
+	}, [edit, yDoc, doc, objectId, styleGroup])
 
 	// Get resolved styles
 	const stored = doc.o.get(object.id)
@@ -81,11 +83,11 @@ export function StyleSection({ doc, yDoc, object }: StyleSectionProps) {
 			if (isTextObject) {
 				// Update text style fill for text objects
 				// ColorPickerValue is already in stored format (string | StoredPaletteRef)
-				updateObjectTextStyle(yDoc, doc, objectId, { fc: value })
+				edit(() => updateObjectTextStyle(yDoc, doc, objectId, { fc: value }))
 			} else {
 				// Update shape style fill for other objects
 				// For shape style, we need to update the stored style directly
-				yDoc.transact(() => {
+				edit(() => {
 					const storedObj = doc.o.get(object.id)
 					if (storedObj) {
 						const newObj = { ...storedObj }
@@ -93,17 +95,17 @@ export function StyleSection({ doc, yDoc, object }: StyleSectionProps) {
 						newObj.s = { ...newObj.s, f: value }
 						doc.o.set(object.id, newObj)
 					}
-				}, yDoc.clientID)
+				})
 			}
 		},
-		[yDoc, doc, object.id, objectId, isTextObject, styleDisabled]
+		[edit, yDoc, doc, object.id, objectId, isTextObject, styleDisabled]
 	)
 
 	const handleStrokeColorChange = React.useCallback(
 		(value: ColorPickerValue) => {
 			if (styleDisabled) return
 			// Update shape style stroke directly in stored format
-			yDoc.transact(() => {
+			edit(() => {
 				const storedObj = doc.o.get(object.id)
 				if (storedObj) {
 					const newObj = { ...storedObj }
@@ -111,15 +113,15 @@ export function StyleSection({ doc, yDoc, object }: StyleSectionProps) {
 					newObj.s = { ...newObj.s, s: value }
 					doc.o.set(object.id, newObj)
 				}
-			}, yDoc.clientID)
+			})
 		},
-		[yDoc, doc, object.id, styleDisabled]
+		[edit, yDoc, doc, object.id, styleDisabled]
 	)
 
 	const handleStrokeWidthChange = React.useCallback(
 		(width: number) => {
 			if (styleDisabled) return
-			yDoc.transact(() => {
+			edit(() => {
 				const storedObj = doc.o.get(object.id)
 				if (storedObj) {
 					const newObj = { ...storedObj }
@@ -127,9 +129,9 @@ export function StyleSection({ doc, yDoc, object }: StyleSectionProps) {
 					newObj.s = { ...newObj.s, sw: Math.max(0, width) }
 					doc.o.set(object.id, newObj)
 				}
-			}, yDoc.clientID)
+			}, `${objectId}:strokeWidth`)
 		},
-		[yDoc, doc, object.id, styleDisabled]
+		[edit, yDoc, doc, object.id, styleDisabled]
 	)
 
 	if (!resolvedShapeStyle && !resolvedTextStyle) return null

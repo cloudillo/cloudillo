@@ -211,7 +211,8 @@ export interface PolygonObject extends PrezilloObjectBase {
 export interface TextObject extends PrezilloObjectBase {
 	type: 'text'
 	text: string // plain text representation (for display/measurement fallback)
-	minHeight?: number // Original height at creation for auto-sizing
+	/** What happens to text that does not fit: it spills out of a fixed box (default) */
+	textFit?: 'fixed' | 'grow'
 }
 
 // Image object

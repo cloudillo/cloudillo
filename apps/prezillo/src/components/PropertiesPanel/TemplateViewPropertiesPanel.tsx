@@ -31,6 +31,7 @@ import {
 	updateSnapGuide,
 	updateTemplate
 } from '../../crdt'
+import { useEdit } from '../../hooks/useEdit'
 import { IcHorizontalGuide, IcVerticalGuide } from '../../icons.js'
 import { mergeClasses } from '../../utils'
 
@@ -48,6 +49,7 @@ export function TemplateViewPropertiesPanel({
 	templateId
 }: TemplateViewPropertiesPanelProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	useY(doc.tpl)
 
 	const template = getTemplate(doc, templateId)
@@ -90,36 +92,34 @@ export function TemplateViewPropertiesPanel({
 	}
 
 	const handleNameChange = (name: string) => {
-		updateTemplate(yDoc, doc, templateId, { name })
+		edit(() => updateTemplate(yDoc, doc, templateId, { name }), `${templateId}:name`)
 	}
 
 	const handleWidthChange = (width: number) => {
-		updateTemplate(yDoc, doc, templateId, { width })
+		edit(() => updateTemplate(yDoc, doc, templateId, { width }), `${templateId}:width`)
 	}
 
 	const handleHeightChange = (height: number) => {
-		updateTemplate(yDoc, doc, templateId, { height })
+		edit(() => updateTemplate(yDoc, doc, templateId, { height }), `${templateId}:height`)
+	}
+
+	/** One of the two, the other one null */
+	const setBackground = (color: string | null, gradient: Gradient | null) => {
+		edit(() =>
+			updateTemplate(yDoc, doc, templateId, {
+				backgroundColor: color,
+				backgroundGradient: gradient
+			})
+		)
 	}
 
 	const handleSolidColorChange = (color: string) => {
-		updateTemplate(yDoc, doc, templateId, {
-			backgroundColor: color,
-			backgroundGradient: null
-		})
+		setBackground(color, null)
 	}
 
 	const handleGradientChange = (gradient: Gradient) => {
-		if (gradient.type === 'solid') {
-			updateTemplate(yDoc, doc, templateId, {
-				backgroundColor: gradient.color ?? '#ffffff',
-				backgroundGradient: null
-			})
-		} else {
-			updateTemplate(yDoc, doc, templateId, {
-				backgroundGradient: gradient,
-				backgroundColor: null
-			})
-		}
+		if (gradient.type === 'solid') setBackground(gradient.color ?? '#ffffff', null)
+		else setBackground(null, gradient)
 	}
 
 	const handleTypeSwitch = (type: BackgroundType) => {
@@ -130,10 +130,7 @@ export function TemplateViewPropertiesPanel({
 				template.backgroundGradient?.stops?.[0]?.color ??
 				template.backgroundColor ??
 				'#ffffff'
-			updateTemplate(yDoc, doc, templateId, {
-				backgroundColor: color,
-				backgroundGradient: null
-			})
+			setBackground(color, null)
 		} else {
 			const currentColor = template.backgroundColor ?? '#ffffff'
 			const gradient: Gradient = {
@@ -144,29 +141,34 @@ export function TemplateViewPropertiesPanel({
 					{ color: '#e0e0e0', position: 1 }
 				]
 			}
-			updateTemplate(yDoc, doc, templateId, {
-				backgroundGradient: gradient,
-				backgroundColor: null
-			})
+			setBackground(null, gradient)
 		}
 	}
 
 	const handleAddGuide = (direction: 'horizontal' | 'vertical') => {
-		addSnapGuide(yDoc, doc, templateId, {
-			direction,
-			position: 0.5,
-			absolute: false
-		})
+		edit(() =>
+			addSnapGuide(yDoc, doc, templateId, {
+				direction,
+				position: 0.5,
+				absolute: false
+			})
+		)
 	}
 
 	const handleUpdateGuide = (index: number, updates: Partial<SnapGuide>) => {
 		const currentGuide = template.snapGuides[index]
 		if (!currentGuide) return
-		updateSnapGuide(yDoc, doc, templateId, index, { ...currentGuide, ...updates })
+		// Typing a position, not one of the toggles
+		const typing = Object.keys(updates).join() === 'position'
+		const mergeKey = typing ? `${templateId}:guide:${index}` : undefined
+		edit(
+			() => updateSnapGuide(yDoc, doc, templateId, index, { ...currentGuide, ...updates }),
+			mergeKey
+		)
 	}
 
 	const handleRemoveGuide = (index: number) => {
-		removeSnapGuide(yDoc, doc, templateId, index)
+		edit(() => removeSnapGuide(yDoc, doc, templateId, index))
 	}
 
 	return (

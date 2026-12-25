@@ -30,7 +30,9 @@ import type {
 	resolveTextStyle,
 	YPrezilloDocument
 } from '../crdt'
-import { getBulletIcon, migrateBullet } from '../data/bullet-icons'
+import { resolveRichText } from '../crdt'
+import { buildBulletIconUrl } from '../data/bullet-icons'
+import { useResolvedRichText } from '../hooks/useResolvedRichText'
 import { buildFillProps, buildStrokeProps, calculateRotationTransformFromBounds } from '../utils'
 import { ImageRenderer } from './ImageRenderer'
 import { PollFrameRenderer } from './PollFrameRenderer'
@@ -159,19 +161,6 @@ function arePropsEqual(prev: ObjectShapeProps, next: ObjectShapeProps): boolean 
 }
 
 /**
- * Build a CSS url(...) value for a bullet icon SVG
- */
-function buildBulletIconUrl(listBullet: string | undefined): string | undefined {
-	if (!listBullet) return undefined
-	const bulletId = migrateBullet(listBullet)
-	if (!bulletId) return undefined
-	const icon = getBulletIcon(bulletId)
-	if (!icon) return undefined
-	const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${icon.viewBox.join(' ')}'><path d='${icon.pathData}' fill='black'/></svg>`
-	return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
-}
-
-/**
  * Convert ResolvedTextStyle to BaseTextStyle for canvas-text
  */
 function toBaseTextStyle(ts: ResolvedTextStyle): BaseTextStyle {
@@ -210,7 +199,7 @@ export function objectLabel(t: TFunction, doc: YPrezilloDocument, object: Prezil
 		statevar: t('Live value'),
 		unknown: t('Unsupported object')
 	}
-	const text = (object.name || doc.rt.get(object.id)?.toString() || '').trim()
+	const text = (object.name || resolveRichText(doc, object.id)?.toString() || '').trim()
 	return text ? `${types[object.type]}, ${text.slice(0, 120)}` : types[object.type]
 }
 
@@ -242,10 +231,11 @@ export const ObjectShape = React.memo(function ObjectShape({
 	onDocumentActivate
 }: ObjectShapeProps) {
 	const { t } = useTranslation()
+	const yText = useResolvedRichText(doc, object.id)
 	// keyed on text length; same-length edits leave the aria-label stale until next change
 	const label = React.useMemo(
 		() => objectLabel(t, doc, object),
-		[t, doc, object, doc.rt.get(object.id)?.length]
+		[t, doc, object, yText, yText?.length]
 	)
 	// Use temp bounds if provided, otherwise use object bounds
 	const x = tempBounds?.x ?? object.x
@@ -477,7 +467,6 @@ export const ObjectShape = React.memo(function ObjectShape({
 		}
 
 		case 'text': {
-			const yText = doc.rt.get(object.id)
 			const textContent = object.text || ''
 			const isEmpty = !yText || (yText.length === 0 && textContent.trim() === '')
 			const bulletIconUrl = buildBulletIconUrl(textStyle.listBullet)

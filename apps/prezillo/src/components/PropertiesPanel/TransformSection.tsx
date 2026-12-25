@@ -8,12 +8,13 @@ import type * as Y from 'yjs'
 
 import type { ObjectId, PrezilloObject, YPrezilloDocument } from '../../crdt'
 import {
+	resizeObject,
 	updateObjectOpacity,
 	updateObjectPosition,
-	updateObjectRotation,
-	updateObjectSize
+	updateObjectRotation
 } from '../../crdt'
 import { useLockableProperty } from '../../hooks'
+import { useEdit } from '../../hooks/useEdit'
 import type { PropertyPreview } from './PrezilloPropertiesPanel'
 import { PropertyGroupHeader } from './PropertyGroupHeader'
 
@@ -26,6 +27,7 @@ export interface TransformSectionProps {
 
 export function TransformSection({ doc, yDoc, object, onPreview }: TransformSectionProps) {
 	const { t } = useTranslation()
+	const edit = useEdit()
 	const objectId = object.id as ObjectId
 
 	// Use centralized hook for lockable property groups
@@ -38,33 +40,39 @@ export function TransformSection({ doc, yDoc, object, onPreview }: TransformSect
 	const handleXChange = React.useCallback(
 		(value: number) => {
 			if (position.isDisabled) return
-			updateObjectPosition(yDoc, doc, objectId, value, object.y)
+			edit(() => updateObjectPosition(yDoc, doc, objectId, value, object.y), `${objectId}:x`)
 		},
-		[yDoc, doc, objectId, object.y, position.isDisabled]
+		[edit, yDoc, doc, objectId, object.y, position.isDisabled]
 	)
 
 	const handleYChange = React.useCallback(
 		(value: number) => {
 			if (position.isDisabled) return
-			updateObjectPosition(yDoc, doc, objectId, object.x, value)
+			edit(() => updateObjectPosition(yDoc, doc, objectId, object.x, value), `${objectId}:y`)
 		},
-		[yDoc, doc, objectId, object.x, position.isDisabled]
+		[edit, yDoc, doc, objectId, object.x, position.isDisabled]
 	)
 
 	const handleWidthChange = React.useCallback(
 		(value: number) => {
 			if (size.isDisabled) return
-			updateObjectSize(yDoc, doc, objectId, Math.max(1, value), object.height)
+			edit(
+				() => resizeObject(yDoc, doc, objectId, { width: Math.max(1, value) }),
+				`${objectId}:width`
+			)
 		},
-		[yDoc, doc, objectId, object.height, size.isDisabled]
+		[edit, yDoc, doc, objectId, size.isDisabled]
 	)
 
 	const handleHeightChange = React.useCallback(
 		(value: number) => {
 			if (size.isDisabled) return
-			updateObjectSize(yDoc, doc, objectId, object.width, Math.max(1, value))
+			edit(
+				() => resizeObject(yDoc, doc, objectId, { height: Math.max(1, value) }),
+				`${objectId}:height`
+			)
 		},
-		[yDoc, doc, objectId, object.width, size.isDisabled]
+		[edit, yDoc, doc, objectId, size.isDisabled]
 	)
 
 	const handleRotationChange = React.useCallback(
@@ -72,9 +80,12 @@ export function TransformSection({ doc, yDoc, object, onPreview }: TransformSect
 			if (rotation.isDisabled) return
 			// Normalize rotation to 0-360
 			const normalized = ((value % 360) + 360) % 360
-			updateObjectRotation(yDoc, doc, objectId, normalized)
+			edit(
+				() => updateObjectRotation(yDoc, doc, objectId, normalized),
+				`${objectId}:rotation`
+			)
 		},
-		[yDoc, doc, objectId, rotation.isDisabled]
+		[edit, yDoc, doc, objectId, rotation.isDisabled]
 	)
 
 	const handleOpacityChange = React.useCallback(
@@ -82,11 +93,14 @@ export function TransformSection({ doc, yDoc, object, onPreview }: TransformSect
 			if (opacity.isDisabled) return
 			// Convert percentage to 0-1
 			const opacityValue = Math.max(0, Math.min(100, value)) / 100
-			updateObjectOpacity(yDoc, doc, objectId, opacityValue)
+			edit(
+				() => updateObjectOpacity(yDoc, doc, objectId, opacityValue),
+				`${objectId}:opacity`
+			)
 			// Clear preview on commit
 			onPreview?.(null)
 		},
-		[yDoc, doc, objectId, onPreview, opacity.isDisabled]
+		[edit, yDoc, doc, objectId, onPreview, opacity.isDisabled]
 	)
 
 	const handleOpacityScrub = React.useCallback(

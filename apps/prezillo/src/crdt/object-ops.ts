@@ -6,13 +6,22 @@
  */
 
 import { type ZOrderOp, zOrderTarget } from '@cloudillo/canvas-tools'
+import { deleteItems, dropRepeats } from '@cloudillo/crdt'
 import { LAYOUT_ORIGIN, naturalSizeChanged } from '@cloudillo/react'
 import * as Y from 'yjs'
 
 import { getContainerChildren } from './document'
 import type { ContainerId, ObjectId, ViewId } from './ids'
 import { generateObjectId } from './ids'
-import { getInstancesOfPrototype, resolveObject } from './prototype-ops'
+import {
+	copyInheritedText,
+	detachedObject,
+	getInstancesOfPrototype,
+	getResolvedWh,
+	getResolvedXy,
+	resolveObject,
+	resolveRichText
+} from './prototype-ops'
 import type * as Runtime from './runtime-types'
 import type { PrezilloObject } from './runtime-types'
 import type {
@@ -35,6 +44,7 @@ import type {
 	YPrezilloDocument
 } from './stored-types'
 import { getTemplateIdForPrototype } from './template-ops'
+import { effectiveHeight, isGrowingText } from './text-fit'
 import { getAbsolutePositionStored } from './transforms'
 import {
 	compactAnchorPoint,
@@ -167,7 +177,7 @@ export function createObject(
 			object = { ...base, type: 'polygon', points: [], closed: true }
 			break
 		case 'text':
-			object = { ...base, type: 'text', text: '', minHeight: height }
+			object = { ...base, type: 'text', text: '' }
 			break
 		case 'image':
 			object = { ...base, type: 'image', fileId: '' }
@@ -257,19 +267,41 @@ const QR_ERROR_CORRECTION_REVERSE: Record<Runtime.QrErrorCorrection, 'L' | 'M' |
 	high: 'H'
 }
 
+/** A field's own value, else the prototype's. */
+function resolvedField<K extends 'pv' | 'r' | 'k'>(
+	doc: YPrezilloDocument,
+	stored: StoredObject,
+	key: K
+): StoredObject[K] | undefined {
+	return stored[key] ?? (stored.proto ? doc.o.get(stored.proto)?.[key] : undefined)
+}
+
+/** Center is the default: omitted on a plain object, explicit on an instance (see `inherited`) */
+function setStoredPivot(stored: StoredObject, pv: [number, number]): void {
+	if (pv[0] === 0.5 && pv[1] === 0.5 && !stored.proto) delete stored.pv
+	else stored.pv = pv
+}
+
 /**
  * Ungated stored fields whose default value is omitted from the stored object:
  * set the field when the value differs from the default, delete it otherwise.
+ * An `inherited` field is stored on an instance even at its default: without the key, the
+ * prototype's value would come back.
  */
 const SIMPLE_STORED_FIELDS: Record<
 	string,
-	{ stored: string; isDefault: (value: unknown) => boolean; canonical?: unknown }
+	{
+		stored: string
+		isDefault: (value: unknown) => boolean
+		canonical?: unknown
+		inherited?: true
+	}
 > = {
-	rotation: { stored: 'r', isDefault: (v) => v === 0 },
-	opacity: { stored: 'o', isDefault: (v) => v === 1 },
-	visible: { stored: 'v', isDefault: (v) => v === true, canonical: false },
-	locked: { stored: 'k', isDefault: (v) => v === false, canonical: true },
-	hidden: { stored: 'hid', isDefault: (v) => v === false, canonical: true },
+	rotation: { stored: 'r', isDefault: (v) => v === 0, inherited: true },
+	opacity: { stored: 'o', isDefault: (v) => v === 1, inherited: true },
+	visible: { stored: 'v', isDefault: (v) => v === true, canonical: false, inherited: true },
+	locked: { stored: 'k', isDefault: (v) => v === false, canonical: true, inherited: true },
+	hidden: { stored: 'hid', isDefault: (v) => v === false, canonical: true, inherited: true },
 	name: { stored: 'n', isDefault: (v) => !v },
 	pageId: { stored: 'vi', isDefault: (v) => !v },
 	parentId: { stored: 'p', isDefault: (v) => !v },
@@ -281,11 +313,18 @@ const SIMPLE_STORED_FIELDS: Record<
 /**
  * Apply a single runtime property update directly to a stored object.
  * This preserves existing stored properties (like palette refs) that aren't being updated.
+ * A default value is omitted on a plain object, but stored on an instance (see `inherited`).
+ * @param doc - Read only, for what an instance inherits
  * @param stored - The stored object to update (mutated in place)
  * @param key - The runtime property name
  * @param value - The runtime property value
  */
-function applyRuntimeUpdateToStored(stored: StoredObject, key: string, value: unknown): void {
+function applyRuntimeUpdateToStored(
+	doc: YPrezilloDocument,
+	stored: StoredObject,
+	key: string,
+	value: unknown
+): void {
 	switch (key) {
 		// Skip immutable fields
 		case 'id':
@@ -294,24 +333,22 @@ function applyRuntimeUpdateToStored(stored: StoredObject, key: string, value: un
 
 		// Base position/size fields
 		case 'x':
-			stored.xy = [value as number, stored.xy[1]]
+			stored.xy = [value as number, getResolvedXy(doc, stored)?.[1] ?? 0]
 			break
 		case 'y':
-			stored.xy = [stored.xy[0], value as number]
+			stored.xy = [getResolvedXy(doc, stored)?.[0] ?? 0, value as number]
 			break
 		case 'width':
-			stored.wh = [value as number, stored.wh[1]]
+			stored.wh = [value as number, getResolvedWh(doc, stored)?.[1] ?? 0]
 			break
 		case 'height':
-			stored.wh = [stored.wh[0], value as number]
+			stored.wh = [getResolvedWh(doc, stored)?.[0] ?? 0, value as number]
 			break
 		case 'pivotX':
-			if (value === 0.5 && (stored.pv?.[1] ?? 0.5) === 0.5) delete stored.pv
-			else stored.pv = [value as number, stored.pv?.[1] ?? 0.5]
+			setStoredPivot(stored, [value as number, resolvedField(doc, stored, 'pv')?.[1] ?? 0.5])
 			break
 		case 'pivotY':
-			if ((stored.pv?.[0] ?? 0.5) === 0.5 && value === 0.5) delete stored.pv
-			else stored.pv = [stored.pv?.[0] ?? 0.5, value as number]
+			setStoredPivot(stored, [resolvedField(doc, stored, 'pv')?.[0] ?? 0.5, value as number])
 			break
 
 		// Style: MERGE into existing s, don't replace (preserves palette refs)
@@ -340,18 +377,21 @@ function applyRuntimeUpdateToStored(stored: StoredObject, key: string, value: un
 		case 'text':
 			// Legacy: only write to tx if explicitly set (for backwards compat during transition)
 			break
-		case 'minHeight':
+		case 'textFit':
 			if (stored.t === 'T') {
-				if (!value) delete (stored as StoredText).mh
-				else (stored as StoredText).mh = value as number
+				if (value !== 'grow' && !stored.proto) delete (stored as StoredText).tf
+				else (stored as StoredText).tf = value === 'grow' ? 'G' : 'F'
 			}
 			break
 
 		// Type-specific: Rect
 		case 'cornerRadius':
 			if (stored.t === 'R') {
-				if (!value) delete (stored as StoredRect).cr
-				else (stored as StoredRect).cr = value as number | [number, number, number, number]
+				if (!value && !stored.proto) delete (stored as StoredRect).cr
+				else {
+					;(stored as StoredRect).cr =
+						(value as number | [number, number, number, number] | undefined) || 0
+				}
 			}
 			break
 
@@ -389,19 +429,19 @@ function applyRuntimeUpdateToStored(stored: StoredObject, key: string, value: un
 		case 'errorCorrection':
 			if (stored.t === 'Q') {
 				const ecl = value as Runtime.QrErrorCorrection
-				if (ecl === 'medium') delete (stored as StoredQrCode).ecl
+				if (ecl === 'medium' && !stored.proto) delete (stored as StoredQrCode).ecl
 				else (stored as StoredQrCode).ecl = QR_ERROR_CORRECTION_REVERSE[ecl]
 			}
 			break
 		case 'foreground':
 			if (stored.t === 'Q') {
-				if (value === '#000000') delete (stored as StoredQrCode).fg
+				if (value === '#000000' && !stored.proto) delete (stored as StoredQrCode).fg
 				else (stored as StoredQrCode).fg = value as string
 			}
 			break
 		case 'background':
 			if (stored.t === 'Q') {
-				if (value === '#ffffff') delete (stored as StoredQrCode).bg
+				if (value === '#ffffff' && !stored.proto) delete (stored as StoredQrCode).bg
 				else (stored as StoredQrCode).bg = value as string
 			}
 			break
@@ -525,7 +565,10 @@ function applyRuntimeUpdateToStored(stored: StoredObject, key: string, value: un
 			const simple = SIMPLE_STORED_FIELDS[key]
 			if (simple) {
 				const s = stored as unknown as Record<string, unknown>
-				if (simple.isDefault(value)) delete s[simple.stored]
+				if (simple.isDefault(value)) {
+					if (simple.inherited && stored.proto) s[simple.stored] = value
+					else delete s[simple.stored]
+				}
 				// `??`, not `||`: `canonical: false` must be written, not skipped.
 				else s[simple.stored] = simple.canonical ?? value
 			}
@@ -563,7 +606,7 @@ export function updateObject(
 
 		// Apply each update directly to stored format
 		for (const [key, value] of Object.entries(updates)) {
-			applyRuntimeUpdateToStored(updated, key, value)
+			applyRuntimeUpdateToStored(doc, updated, key, value)
 		}
 
 		doc.o.set(objectId, updated)
@@ -584,31 +627,20 @@ export function updateObjectPosition(
 }
 
 /**
- * Update object size
+ * A resize by the user. Pass only what the user changed: a height that merely grew to fit the text
+ * must not be stored. Changing the height of a growing text box makes it a fixed one.
  */
-export function updateObjectSize(
+export function resizeObject(
 	yDoc: Y.Doc,
 	doc: YPrezilloDocument,
 	objectId: ObjectId,
-	width: number,
-	height: number
+	bounds: Partial<Runtime.Bounds>
 ): void {
-	updateObject(yDoc, doc, objectId, { width, height })
-}
-
-/**
- * Update object bounds (position and size)
- */
-export function updateObjectBounds(
-	yDoc: Y.Doc,
-	doc: YPrezilloDocument,
-	objectId: ObjectId,
-	x: number,
-	y: number,
-	width: number,
-	height: number
-): void {
-	updateObject(yDoc, doc, objectId, { x, y, width, height })
+	const fix = bounds.height !== undefined && isGrowingText(doc, doc.o.get(objectId))
+	updateObject(yDoc, doc, objectId, {
+		...bounds,
+		...(fix && { textFit: 'fixed' })
+	} as Partial<PrezilloObject>)
 }
 
 /**
@@ -620,7 +652,7 @@ export function updateObjectRotation(
 	objectId: ObjectId,
 	rotation: number
 ): void {
-	// Normalize rotation to 0-360 range; the stored write deletes the field at 0.
+	// Normalize rotation to 0-360 range; the stored write omits 0 on plain objects.
 	updateObject(yDoc, doc, objectId, { rotation: ((rotation % 360) + 360) % 360 })
 }
 
@@ -653,6 +685,9 @@ export function updateObjectPivot(
 ): void {
 	const existing = doc.o.get(objectId)
 	if (!existing) return
+	const xy = getResolvedXy(doc, existing)
+	const wh = getResolvedWh(doc, existing)
+	if (!xy || !wh) return
 
 	yDoc.transact(() => {
 		// Clamp to 0-1 range
@@ -660,18 +695,14 @@ export function updateObjectPivot(
 		const newPy = Math.max(0, Math.min(1, pivotY))
 
 		// Get current values
-		const oldPx = existing.pv?.[0] ?? 0.5
-		const oldPy = existing.pv?.[1] ?? 0.5
-		const rotation = existing.r ?? 0
-		const x = existing.xy[0]
-		const y = existing.xy[1]
-		const width = existing.wh[0]
-		const height = existing.wh[1]
+		const [oldPx, oldPy] = resolvedField(doc, existing, 'pv') ?? [0.5, 0.5]
+		const rotation = resolvedField(doc, existing, 'r') ?? 0
+		const [x, y] = xy
+		const width = wh[0]
+		const height = effectiveHeight(doc, objectId, existing) ?? wh[1]
+		const updated = { ...existing }
 
 		// Calculate position compensation if rotated
-		let newX = x
-		let newY = y
-
 		if (rotation !== 0) {
 			// When pivot changes on a rotated object, we need to adjust position
 			// to keep the visual appearance the same.
@@ -682,20 +713,13 @@ export function updateObjectPivot(
 			const cos = Math.cos(radians)
 			const sin = Math.sin(radians)
 
-			newX = x + width * dpx * (1 - cos) + height * dpy * sin
-			newY = y + height * dpy * (1 - cos) - width * dpx * sin
+			updated.xy = [
+				x + width * dpx * (1 - cos) + height * dpy * sin,
+				y + height * dpy * (1 - cos) - width * dpx * sin
+			]
 		}
 
-		// Build updated object
-		const updated = { ...existing, xy: [newX, newY] as [number, number] }
-
-		if (newPx === 0.5 && newPy === 0.5) {
-			// Remove pivot field if center (default)
-			delete updated.pv
-		} else {
-			updated.pv = [newPx, newPy]
-		}
-
+		setStoredPivot(updated, [newPx, newPy])
 		doc.o.set(objectId, updated)
 	}, yDoc.clientID)
 }
@@ -929,20 +953,9 @@ export function deletePrototypeWithInstances(
 				for (const instanceId of instances) {
 					const instance = doc.o.get(instanceId)
 					if (!instance) continue
+					copyInheritedText(doc, instanceId)
 
-					// Merge prototype values into instance (instance overrides prototype)
-					const merged = {
-						...prototype,
-						...instance,
-						proto: undefined // Remove proto reference since we're detaching
-					}
-					// Keep instance's page/parent association
-					if (instance.vi) merged.vi = instance.vi
-					if (instance.p) merged.p = instance.p
-					// Clean up undefined proto field
-					delete merged.proto
-
-					doc.o.set(instanceId, merged as StoredObject)
+					doc.o.set(instanceId, detachedObject(instance, prototype))
 				}
 			}
 		}
@@ -991,33 +1004,7 @@ export function moveObject(
 	if (!object) return
 
 	yDoc.transact(() => {
-		const childRef: ChildRef = [0, objectId]
-
-		// Remove from old parent
-		if (object.p) {
-			const oldChildren = doc.ch.get(object.p)
-			if (oldChildren) {
-				removeChildRef(oldChildren, childRef)
-			}
-		} else {
-			removeChildRef(doc.r, childRef)
-		}
-
-		// Add to new parent
-		if (newParentId) {
-			const newChildren = getContainerChildren(yDoc, doc, newParentId)
-			if (insertIndex !== undefined && insertIndex < newChildren.length) {
-				newChildren.insert(insertIndex, [childRef])
-			} else {
-				newChildren.push([childRef])
-			}
-		} else {
-			if (insertIndex !== undefined && insertIndex < doc.r.length) {
-				doc.r.insert(insertIndex, [childRef])
-			} else {
-				doc.r.push([childRef])
-			}
-		}
+		moveChildRef(yDoc, doc, [0, objectId], newParentId, insertIndex)
 
 		// Update object's parentId
 		doc.o.set(objectId, { ...object, p: newParentId })
@@ -1041,14 +1028,7 @@ export function reorderObject(
 	if (!children) return
 
 	yDoc.transact(() => {
-		const childRef: ChildRef = [0, objectId]
-		const currentIndex = findChildRefIndex(children, childRef)
-
-		if (currentIndex >= 0 && currentIndex !== newIndex) {
-			children.delete(currentIndex, 1)
-			const adjustedIndex = newIndex > currentIndex ? newIndex - 1 : newIndex
-			children.insert(Math.min(adjustedIndex, children.length), [childRef])
-		}
+		reorderChildRef(children, [0, objectId], newIndex)
 	}, yDoc.clientID)
 }
 
@@ -1076,6 +1056,7 @@ function reorderInChildren(
 
 	yDoc.transact(() => {
 		const childRef: ChildRef = [0, objectId]
+		dropRepeatedRefs(children)
 		const currentIndex = findChildRefIndex(children, childRef)
 		if (currentIndex < 0) return
 
@@ -1085,8 +1066,6 @@ function reorderInChildren(
 		if (targetIndex >= 0) {
 			children.delete(currentIndex, 1)
 			children.insert(targetIndex, [childRef])
-			// Touch object to trigger observers
-			doc.o.set(objectId, { ...object })
 		}
 	}, yDoc.clientID)
 }
@@ -1127,38 +1106,48 @@ export function toggleObjectVisibility(
 	doc: YPrezilloDocument,
 	objectId: ObjectId
 ): void {
-	const object = doc.o.get(objectId)
-	if (!object) return
+	const object = resolveObject(doc, objectId)
+	if (object) updateObject(yDoc, doc, objectId, { visible: !object.visible })
+}
 
-	yDoc.transact(() => {
-		const isVisible = object.v !== false
-		if (isVisible) {
-			doc.o.set(objectId, { ...object, v: false })
-		} else {
-			const updated = { ...object }
-			delete updated.v
-			doc.o.set(objectId, updated)
-		}
-	}, yDoc.clientID)
+/** The nearest locked container: the given one or any around it */
+export function lockedContainerOf(
+	doc: YPrezilloDocument,
+	containerId: string | undefined
+): ContainerId | undefined {
+	// Concurrent moves can leave containers inside each other
+	const seen = new Set<string>()
+	let id = containerId
+	while (id && !seen.has(id)) {
+		seen.add(id)
+		const container = doc.c.get(id)
+		if (container?.k) return id as ContainerId
+		id = container?.p
+	}
+	return undefined
+}
+
+export function isContainerLocked(
+	doc: YPrezilloDocument,
+	containerId: string | undefined
+): boolean {
+	return lockedContainerOf(doc, containerId) !== undefined
 }
 
 /**
- * Toggle object locked state
+ * Whether an object may not be moved, resized, rotated or deleted: its own lock (else its
+ * prototype's), or the lock of any container around it.
  */
-export function toggleObjectLock(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
+export function isLocked(doc: YPrezilloDocument, objectId: ObjectId): boolean {
 	const object = doc.o.get(objectId)
-	if (!object) return
+	if (!object) return false
+	return !!resolvedField(doc, object, 'k') || isContainerLocked(doc, object.p)
+}
 
-	yDoc.transact(() => {
-		const isLocked = object.k === true
-		if (isLocked) {
-			const updated = { ...object }
-			delete updated.k
-			doc.o.set(objectId, updated)
-		} else {
-			doc.o.set(objectId, { ...object, k: true })
-		}
-	}, yDoc.clientID)
+/** Toggles its own or inherited lock, not that of a container around it */
+export function toggleObjectLock(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
+	const object = resolveObject(doc, objectId)
+	if (object) updateObject(yDoc, doc, objectId, { locked: !object.locked })
 }
 
 /**
@@ -1166,19 +1155,8 @@ export function toggleObjectLock(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: 
  * Hidden objects are visible in edit mode (50% opacity) but invisible in presentation mode
  */
 export function toggleObjectHidden(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
-	const object = doc.o.get(objectId)
-	if (!object) return
-
-	yDoc.transact(() => {
-		const isHidden = object.hid === true
-		if (isHidden) {
-			const updated = { ...object }
-			delete updated.hid
-			doc.o.set(objectId, updated)
-		} else {
-			doc.o.set(objectId, { ...object, hid: true })
-		}
-	}, yDoc.clientID)
+	const object = resolveObject(doc, objectId)
+	if (object) updateObject(yDoc, doc, objectId, { hidden: !object.hidden })
 }
 
 /**
@@ -1197,62 +1175,93 @@ export function duplicateObject(
 	const object = doc.o.get(objectId)
 	if (!object) return undefined
 
-	// Instances resolve against their prototype; prototypes themselves are expanded directly
-	const expanded = object.proto ? resolveObject(doc, objectId) : expandObject(objectId, object)
-	if (!expanded) return undefined
+	const xy = getResolvedXy(doc, object)
+	// Known types cannot be drawn without geometry; unknown ones keep whatever they have
+	if (isKnownObjectType(object.t) && !(xy && getResolvedWh(doc, object))) return undefined
+
+	// A clone of the stored record, so palette references survive; an instance becomes standalone
+	const copy = object.proto
+		? detachedObject(object, doc.o.get(object.proto))
+		: ({ ...object } as StoredObject)
+	if (xy) copy.xy = [xy[0] + offsetX, xy[1] + offsetY]
+	if (copy.n) copy.n = `${copy.n} (copy)`
+
+	// Prototypes have no page of their own: their duplicate goes on the current one
+	const viewId = object.vi ?? targetViewId
+	if (viewId) copy.vi = viewId
+	else delete copy.vi
+
 	const newId = generateObjectId()
-
-	// Use object's pageId if it has one, otherwise use targetViewId
-	// This ensures prototypes (which have no pageId) get placed on the current page
-	const pageId = expanded.pageId ?? targetViewId
-
-	const duplicated: PrezilloObject = {
-		...expanded,
-		id: newId,
-		x: expanded.x + offsetX,
-		y: expanded.y + offsetY,
-		pageId, // Use resolved pageId
-		name: expanded.name ? `${expanded.name} (copy)` : undefined,
-		// Remove prototype association - duplicate should be standalone
-		prototypeId: undefined
-	}
-
-	const resultId = addObject(yDoc, doc, duplicated, expanded.parentId, undefined, pageId)
-
-	// For text objects, copy the Y.Text content from the original
-	if (object.t === 'T') {
-		const originalYText =
-			doc.rt.get(objectId) ?? (object.proto ? doc.rt.get(object.proto) : undefined)
-		if (originalYText) {
-			const newYText = doc.rt.get(resultId)
-			if (newYText) {
-				// Apply the original delta to the new Y.Text
-				const delta = originalYText.toDelta()
-				yDoc.transact(() => {
-					if (delta && delta.length > 0) {
-						newYText.delete(0, newYText.length)
-						newYText.applyDelta(delta)
-					}
-				}, yDoc.clientID)
-			}
+	yDoc.transact(() => {
+		if (copy.t === 'T') {
+			const source = resolveRichText(doc, objectId)
+			const text = new Y.Text(source?.length ? undefined : copy.tx)
+			delete copy.tx
+			doc.rt.set(newId, text)
+			if (source?.length) text.applyDelta(source.toDelta())
 		}
-	}
+		doc.o.set(newId, copy)
 
-	return resultId
+		const siblings = copy.p ? getContainerChildren(yDoc, doc, copy.p as ContainerId) : doc.r
+		siblings.push([[0, newId]])
+	}, yDoc.clientID)
+
+	return newId
 }
 
 // Helper functions
 
+/** Remove every copy of a ref: concurrent moves can list one twice. */
 export function removeChildRef(array: Y.Array<ChildRef>, ref: ChildRef): void {
-	const idx = findChildRefIndex(array, ref)
-	if (idx >= 0) {
-		array.delete(idx, 1)
-	}
+	deleteItems(array, ([type, id]) => type === ref[0] && id === ref[1])
+}
+
+/**
+ * Keep only the first copy of each ref, which is the one readers show. Every write that takes an
+ * index calls it first, so that index means the same place as in what the user sees.
+ */
+function dropRepeatedRefs(array: Y.Array<ChildRef>): void {
+	dropRepeats(array, (ref) => ref[1])
 }
 
 function findChildRefIndex(array: Y.Array<ChildRef>, ref: ChildRef): number {
 	const arr = array.toArray()
 	return arr.findIndex((r) => r[0] === ref[0] && r[1] === ref[1])
+}
+
+/**
+ * Put a ref at `insertIndex` (default: the end) of a parent's list and nowhere else: concurrent
+ * moves can leave it in a list its parent field does not name. Call it in a transaction.
+ */
+export function moveChildRef(
+	yDoc: Y.Doc,
+	doc: YPrezilloDocument,
+	ref: ChildRef,
+	newParentId: ContainerId | undefined,
+	insertIndex?: number
+): void {
+	const target = newParentId ? getContainerChildren(yDoc, doc, newParentId) : doc.r
+	dropRepeatedRefs(target)
+	removeChildRef(doc.r, ref)
+	doc.ch.forEach((children) => {
+		removeChildRef(children, ref)
+	})
+	target.insert(Math.min(insertIndex ?? target.length, target.length), [ref])
+}
+
+/** Move a ref to `newIndex` (counted before the move) of its own list. Call it in a transaction. */
+export function reorderChildRef(
+	children: Y.Array<ChildRef>,
+	ref: ChildRef,
+	newIndex: number
+): void {
+	dropRepeatedRefs(children)
+	const currentIndex = findChildRefIndex(children, ref)
+	if (currentIndex < 0 || currentIndex === newIndex) return
+
+	children.delete(currentIndex, 1)
+	const adjustedIndex = newIndex > currentIndex ? newIndex - 1 : newIndex
+	children.insert(Math.min(adjustedIndex, children.length), [ref])
 }
 
 // ============================================================================

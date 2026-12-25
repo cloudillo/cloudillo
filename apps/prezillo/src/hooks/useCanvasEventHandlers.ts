@@ -20,6 +20,7 @@ import {
 	getObject,
 	getTemplateIdForPrototype,
 	isInstance,
+	isLocked,
 	isPropertyGroupLocked,
 	updateObjectPosition
 } from '../crdt'
@@ -37,6 +38,7 @@ export interface UseCanvasEventHandlersOptions {
 	dialog: ReturnType<typeof useDialog>
 	handleDuplicate: () => void
 	setEditingTextId: (id: ObjectId | null) => void
+	startTextEdit: (id: ObjectId) => void
 	setActiveDocumentId?: (id: ObjectId | null) => void
 	justFinishedInteractionRef: React.MutableRefObject<boolean>
 	objectMenuRef: React.RefObject<HTMLDivElement | null>
@@ -66,6 +68,7 @@ export function useCanvasEventHandlers({
 	dialog,
 	handleDuplicate,
 	setEditingTextId,
+	startTextEdit,
 	setActiveDocumentId,
 	justFinishedInteractionRef,
 	objectMenuRef,
@@ -118,7 +121,7 @@ export function useCanvasEventHandlers({
 		const obj = prezillo.doc.o.get(objectId)
 		if (!isReadOnly && !addToSelection && prezillo.selectedIds.has(objectId)) {
 			if (obj?.t === 'T') {
-				setEditingTextId(objectId)
+				startTextEdit(objectId)
 				return
 			}
 		}
@@ -139,7 +142,7 @@ export function useCanvasEventHandlers({
 		prezillo.autoSwitchToObjectPage(objectId)
 
 		if (obj?.t === 'T') {
-			setEditingTextId(objectId)
+			startTextEdit(objectId)
 		} else if (obj?.t === 'D') {
 			setActiveDocumentId?.(objectId)
 		}
@@ -170,35 +173,28 @@ export function useCanvasEventHandlers({
 
 	// Handle delete
 	async function handleDelete() {
-		console.log('[handleDelete] called, selectedIds:', [...prezillo.selectedIds])
 		if (isReadOnly) return
+		const { yDoc, doc } = prezillo
+		const ids = [...prezillo.selectedIds].filter((id) => !isLocked(doc, id))
+		if (ids.length === 0) return
 
 		// Check if any selected objects are prototypes (in a template's tpo array)
 		let totalInstances = 0
 		const prototypesToDelete: ObjectId[] = []
 
-		for (const id of prezillo.selectedIds) {
+		for (const id of ids) {
 			// Check if this object is a prototype (belongs to a template)
-			const templateId = getTemplateIdForPrototype(prezillo.doc, id)
-			console.log('[handleDelete] checking id:', id, 'templateId:', templateId)
+			const templateId = getTemplateIdForPrototype(doc, id)
 			if (templateId) {
 				// It's a prototype - count its instances
-				const instances = getInstancesOfPrototype(prezillo.doc, id)
+				const instances = getInstancesOfPrototype(doc, id)
 				totalInstances += instances.length
 				prototypesToDelete.push(id)
 			}
 		}
 
-		console.log(
-			'[handleDelete] prototypesToDelete:',
-			prototypesToDelete,
-			'totalInstances:',
-			totalInstances
-		)
-
 		// Show confirmation dialog if deleting prototypes with instances
 		if (totalInstances > 0) {
-			console.log('[handleDelete] showing dialog for prototypes with instances')
 			const confirmed = await dialog.confirm(
 				t('Delete Prototype Objects?'),
 				t(
@@ -209,7 +205,6 @@ export function useCanvasEventHandlers({
 			if (!confirmed) return
 		} else if (prototypesToDelete.length > 0) {
 			// Prototypes without instances - still confirm
-			console.log('[handleDelete] showing dialog for prototypes without instances')
 			const confirmed = await dialog.confirm(
 				t('Delete Prototype Objects?'),
 				t('Delete these prototype objects from the template?')
@@ -217,16 +212,17 @@ export function useCanvasEventHandlers({
 			if (!confirmed) return
 		}
 
-		console.log('[handleDelete] proceeding with deletion')
-		// Proceed with deletion
-		prezillo.selectedIds.forEach((id) => {
-			if (prototypesToDelete.includes(id)) {
-				deletePrototypeWithInstances(prezillo.yDoc, prezillo.doc, id, 'delete-instances')
-			} else {
-				deleteObject(prezillo.yDoc, prezillo.doc, id)
+		const deleted = prezillo.edit(() => {
+			for (const id of ids) {
+				if (prototypesToDelete.includes(id)) {
+					deletePrototypeWithInstances(yDoc, doc, id, 'delete-instances')
+				} else {
+					deleteObject(yDoc, doc, id)
+				}
 			}
+			return true
 		})
-		prezillo.clearSelection()
+		if (deleted) prezillo.clearSelection()
 	}
 
 	// Handle document consistency check
@@ -263,7 +259,10 @@ export function useCanvasEventHandlers({
 
 		const confirmed = await dialog.confirm(t('Document Check'), lines.join('\n'))
 		if (confirmed) {
-			const result = fixDocumentIssues(prezillo.yDoc, prezillo.doc, report)
+			const result = prezillo.edit(() =>
+				fixDocumentIssues(prezillo.yDoc, prezillo.doc, report)
+			)
+			if (!result) return
 			await dialog.tell(
 				t('Document Fixed'),
 				t('Fixed {{count}} issues.', { count: result.fixed })
@@ -312,18 +311,19 @@ export function useCanvasEventHandlers({
 				const dx = evt.key === 'ArrowLeft' ? -step : evt.key === 'ArrowRight' ? step : 0
 				const dy = evt.key === 'ArrowUp' ? -step : evt.key === 'ArrowDown' ? step : 0
 				const { yDoc, doc } = prezillo
-				// One transaction, so one undo step. Locked objects and position-locked template
-				// instances stay put, as they do for a drag (useObjectDrag). Runtime x/y are the
-				// stored (page-relative) coordinates updateObjectPosition takes.
-				yDoc.transact(() => {
+				// Locked objects and position-locked template instances stay put, as they do for a
+				// drag (useObjectDrag). Runtime x/y are the stored (page-relative) coordinates
+				// updateObjectPosition takes.
+				const nudge = () => {
 					for (const id of prezillo.selectedIds) {
-						if (doc.o.get(id)?.k) continue
+						if (isLocked(doc, id)) continue
 						if (isInstance(doc, id) && isPropertyGroupLocked(doc, id, 'position'))
 							continue
 						const obj = getObject(doc, id)
 						if (obj) updateObjectPosition(yDoc, doc, id, obj.x + dx, obj.y + dy)
 					}
-				}, yDoc.clientID)
+				}
+				prezillo.edit(nudge, prezillo.nudgeKey(evt.repeat))
 			}
 			evt.preventDefault()
 			return
@@ -346,7 +346,7 @@ export function useCanvasEventHandlers({
 						setActiveDocumentId?.(id)
 						evt.preventDefault()
 					} else if (code === 'T' && !isReadOnly) {
-						setEditingTextId(id)
+						startTextEdit(id)
 						evt.preventDefault()
 					}
 					break

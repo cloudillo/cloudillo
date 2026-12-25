@@ -4,17 +4,18 @@
 /**
  * Copy / paste of slide objects through the system clipboard.
  *
- * Follows duplicateObject's rules (crdt/object-ops.ts): the object is expanded, loses its id,
- * prototype link and container, lands on the target view (x/y stay page-relative) and keeps its
- * rich text as a Quill delta. Style ids the target document does not have are dropped, so the
- * object falls back to the defaults plus its own inline style.
+ * Unlike duplicateObject (crdt/object-ops.ts), which clones the stored record, a copy may go to
+ * another document: the object is expanded, loses its id, prototype link and container, lands on
+ * the target view (x/y stay page-relative) and keeps its rich text as a Quill delta. Style ids the
+ * target document does not have are dropped, so the object falls back to the defaults plus its own
+ * inline style.
  */
 
 import { type CanvasClipboardSource, hasValidFileRef } from '@cloudillo/canvas-tools'
 import type * as Y from 'yjs'
 
 import type { ObjectId, PrezilloObject, ViewId, YPrezilloDocument } from './crdt/index.js'
-import { addObject, resolveObject } from './crdt/index.js'
+import { addObject, getResolvedWh, resolveObject, resolveRichText } from './crdt/index.js'
 import { OBJECT_TYPE_REVERSE } from './crdt/type-converters.js'
 
 /** The app id the clipboard codec tags prezillo payloads with */
@@ -55,18 +56,17 @@ export function collectClipboard(
 		const resolved = stored && resolveObject(doc, id)
 		if (!stored || !resolved) continue
 		const { id: _id, prototypeId: _p, parentId: _c, ...object } = resolved
+		// The bounds below are as shown, but a paste must not store a height grown to fit the text
+		object.height = getResolvedWh(doc, stored)?.[1] ?? object.height
 		const item: ClipboardObject = { object }
-		const text =
-			stored.t === 'T'
-				? (doc.rt.get(id) ?? (stored.proto ? doc.rt.get(stored.proto) : undefined))
-				: undefined
+		const text = stored.t === 'T' ? resolveRichText(doc, id) : undefined
 		if (text) item.rt = text.toDelta()
 		objects.push(item)
 
 		minX = Math.min(minX, object.x)
 		minY = Math.min(minY, object.y)
 		maxX = Math.max(maxX, object.x + object.width)
-		maxY = Math.max(maxY, object.y + object.height)
+		maxY = Math.max(maxY, object.y + resolved.height)
 	}
 
 	if (!objects.length) return null

@@ -19,6 +19,7 @@ import * as Y from 'yjs'
 
 import type { ObjectId, TemplateId, ViewId } from './ids'
 import { generateObjectId, generateTemplateId, toObjectId, toTemplateId, toViewId } from './ids'
+import { copyInheritedText, copyRichText, detachedObject } from './prototype-ops'
 import type { PrezilloObject, SnapGuide, Template } from './runtime-types'
 import type {
 	StoredBackgroundGradient,
@@ -28,6 +29,7 @@ import type {
 	StoredView,
 	YPrezilloDocument
 } from './stored-types'
+import { effectiveHeight } from './text-fit'
 import { expandObject } from './type-converters'
 
 // ============================================================================
@@ -312,18 +314,8 @@ export function deleteTemplate(
 				// Detach instances from prototype (copy all values locally)
 				doc.o.forEach((obj, objId) => {
 					if (obj.vi === viewId && obj.proto && protoIds.includes(obj.proto)) {
-						const protoStored = doc.o.get(obj.proto)
-						if (protoStored) {
-							// Merge prototype into instance
-							const merged = { ...protoStored, ...obj } as StoredObject
-							delete merged.proto
-							doc.o.set(objId, merged)
-						} else {
-							// Just remove proto reference
-							const updated = { ...obj }
-							delete updated.proto
-							doc.o.set(objId, updated as StoredObject)
-						}
+						copyInheritedText(doc, toObjectId(objId))
+						doc.o.set(objId, detachedObject(obj, doc.o.get(obj.proto)))
 					}
 				})
 			}
@@ -385,6 +377,8 @@ export function duplicateTemplate(
 			// Copy the prototype object
 			const newProtoObj = { ...protoObj }
 			doc.o.set(newProtoId, newProtoObj as StoredObject)
+			const text = doc.rt.get(oldProtoId)
+			if (text) doc.rt.set(newProtoId, copyRichText(text))
 			newProtoArray.push([newProtoId])
 		}
 	}, yDoc.clientID)
@@ -447,6 +441,7 @@ export function addObjectToTemplate(
 					vi: vId
 				}
 				doc.o.set(instanceId, instance as StoredObject)
+				if (proto.t === 'T') doc.rt.set(instanceId, new Y.Text())
 				doc.r.push([[0, instanceId]])
 			}
 		}
@@ -495,17 +490,8 @@ export function removeObjectFromTemplate(
 			const protoObj = doc.o.get(objectId)
 			doc.o.forEach((obj, objId) => {
 				if (obj.proto === objectId) {
-					if (protoObj) {
-						// Merge prototype properties into instance
-						const merged = { ...protoObj, ...obj } as StoredObject
-						delete merged.proto
-						doc.o.set(objId, merged)
-					} else {
-						// Just remove proto reference
-						const updated = { ...obj }
-						delete updated.proto
-						doc.o.set(objId, updated as StoredObject)
-					}
+					copyInheritedText(doc, toObjectId(objId))
+					doc.o.set(objId, detachedObject(obj, protoObj))
 				}
 			})
 		}
@@ -532,7 +518,9 @@ export function getTemplatePrototypeObjects(
 	for (const protoId of protoArray.toArray()) {
 		const stored = doc.o.get(protoId)
 		if (stored) {
-			objects.push(expandObject(protoId, stored))
+			const object = expandObject(protoId, stored)
+			object.height = effectiveHeight(doc, toObjectId(protoId), stored) ?? object.height
+			objects.push(object)
 		}
 	}
 	return objects
@@ -598,6 +586,8 @@ export function applyTemplateToView(
 			}
 
 			doc.o.set(instanceId, instance as StoredObject)
+			// Exists from the start, so that peers type into the same text; empty = inherited
+			if (proto.t === 'T') doc.rt.set(instanceId, new Y.Text())
 
 			// Add to root children (template objects go to root layer)
 			doc.r.push([[0, instanceId]])
@@ -638,16 +628,8 @@ export function removeTemplateFromView(
 					removeObjectFromChildren(doc, toObjectId(objId))
 				} else {
 					// Detach: copy inherited values
-					const protoObj = doc.o.get(obj.proto)
-					if (protoObj) {
-						const merged = { ...protoObj, ...obj } as StoredObject
-						delete merged.proto
-						doc.o.set(objId, merged)
-					} else {
-						const updated = { ...obj }
-						delete updated.proto
-						doc.o.set(objId, updated as StoredObject)
-					}
+					copyInheritedText(doc, toObjectId(objId))
+					doc.o.set(objId, detachedObject(obj, doc.o.get(obj.proto)))
 				}
 			}
 		})

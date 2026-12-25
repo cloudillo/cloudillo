@@ -8,14 +8,22 @@
 import * as React from 'react'
 import type { ToolEvent } from 'react-svg-canvas'
 
-import type { ContainerId, ObjectId, PrezilloObject, SymbolObject, TemplateId } from '../crdt'
+import type {
+	ContainerId,
+	ObjectId,
+	PrezilloObject,
+	SymbolObject,
+	TemplateId,
+	ViewId
+} from '../crdt'
 import {
 	addObject,
 	addObjectToTemplate,
 	createObject,
 	findViewAtPoint,
 	generateObjectId,
-	getView
+	getView,
+	isContainerLocked
 } from '../crdt'
 import type { DragState } from './useObjectDrag'
 import type { UsePrezilloDocumentResult } from './usePrezilloDocument'
@@ -27,15 +35,19 @@ export interface UseToolHandlersOptions {
 	isResizing: boolean
 	dragState: DragState | null
 	setDragState: React.Dispatch<React.SetStateAction<DragState | null>>
-	selectedContainerId: string | null
+	/** The layer new objects go into; null only in a document without layers */
+	selectedContainerId: ContainerId | null
 	selectedSymbolId: string | null
 	isReadOnly: boolean
-	setEditingTextId: (id: ObjectId | null) => void
+	startTextEdit: (id: ObjectId) => void
+	/** A stroke was refused because the selected layer is locked */
+	onLockedLayer: () => void
 }
 
 export interface UseToolHandlersResult {
 	toolEvent: ToolEvent | undefined
-	handleToolStart: (evt: ToolEvent) => void
+	/** False: the stroke is refused, so its moves must not reach `handleToolMove` */
+	handleToolStart: (evt: ToolEvent) => undefined | false
 	handleToolMove: (evt: ToolEvent) => void
 	handleToolEnd: () => void
 }
@@ -49,7 +61,8 @@ export function useToolHandlers({
 	selectedContainerId,
 	selectedSymbolId,
 	isReadOnly,
-	setEditingTextId
+	startTextEdit,
+	onLockedLayer
 }: UseToolHandlersOptions): UseToolHandlersResult {
 	const [toolEvent, setToolEvent] = React.useState<ToolEvent | undefined>()
 
@@ -69,11 +82,21 @@ export function useToolHandlers({
 	}
 
 	// Handle tool start
-	function handleToolStart(evt: ToolEvent) {
+	function handleToolStart(evt: ToolEvent): undefined | false {
 		if (isReadOnly) return // Don't allow tools in read-only mode
 		if (isResizing) return // Don't start drag while resizing
 
 		if (prezillo.activeTool) {
+			// These insert through a picker, outside any layer
+			const usesPicker = prezillo.activeTool === 'image' || prezillo.activeTool === 'document'
+			if (
+				!usesPicker &&
+				!findTemplateAtPoint(evt.startX, evt.startY) &&
+				isContainerLocked(prezillo.doc, selectedContainerId ?? undefined)
+			) {
+				onLockedLayer()
+				return false
+			}
 			// Start drawing a new shape
 			setToolEvent(evt)
 		}
@@ -169,24 +192,19 @@ export function useToolHandlers({
 			}
 		}
 
-		// Check if creating on a template frame (direct template editing)
-		const templateAtPoint = findTemplateAtPoint(toolEvent.startX, toolEvent.startY)
-		if (templateAtPoint) {
-			// Convert to template-relative coordinates
-			const layout = templateLayouts.get(templateAtPoint)!
-			const relX = x - layout.x
-			const relY = y - layout.y
-
-			let objectId: ObjectId
-
-			// Handle symbol tool specially
-			if (prezillo.activeTool === 'symbol' && selectedSymbolId) {
-				objectId = generateObjectId()
+		const { yDoc, doc, activeTool } = prezillo
+		const create = (
+			atX: number,
+			atY: number,
+			parentId?: ContainerId,
+			pageId?: ViewId // Page-relative coordinates if set
+		): ObjectId => {
+			if (isSymbolTool && selectedSymbolId) {
 				const symbolObject: SymbolObject = {
-					id: objectId,
+					id: generateObjectId(),
 					type: 'symbol',
-					x: relX,
-					y: relY,
+					x: atX,
+					y: atY,
 					width,
 					height,
 					rotation: 0,
@@ -198,120 +216,54 @@ export function useToolHandlers({
 					hidden: false,
 					symbolId: selectedSymbolId
 				}
-				addObject(
-					prezillo.yDoc,
-					prezillo.doc,
-					symbolObject,
-					undefined, // No parent (template prototypes go to root)
-					undefined,
-					undefined // No pageId - prototype is not bound to any page
-				)
-			} else {
-				// Create object without page association (prototype)
-				objectId = createObject(
-					prezillo.yDoc,
-					prezillo.doc,
-					prezillo.activeTool as Exclude<PrezilloObject['type'], 'unknown'>,
-					relX,
-					relY,
-					width,
-					height,
-					undefined, // No parent (template prototypes go to root)
-					undefined,
-					undefined, // No pageId - prototype is not bound to any page
-					linePoints
-				)
+				return addObject(yDoc, doc, symbolObject, parentId, undefined, pageId)
 			}
-
-			// Add to template's prototype tracking
-			addObjectToTemplate(prezillo.yDoc, prezillo.doc, templateAtPoint, objectId)
-
-			prezillo.setActiveTool(null)
-			setToolEvent(undefined)
-			// selectObject automatically handles template/page selection
-			prezillo.selectObject(objectId)
-
-			// Start editing immediately for text objects
-			if (isTextTool) {
-				setEditingTextId(objectId)
-			}
-			return
-		}
-
-		// Normal mode: use selected container, or first layer if none selected
-		let parentId = selectedContainerId
-		if (!parentId) {
-			const layers = prezillo.doc.r.toArray().filter((ref) => ref[0] === 1)
-			parentId = layers.length > 0 ? layers[0][1] : null
-		}
-
-		// Determine which page the object should be created on (page-relative coords)
-		const targetPageId = findViewAtPoint(prezillo.doc, toolEvent.startX, toolEvent.startY)
-
-		// If creating on a page, convert to page-relative coordinates
-		let createX = x
-		let createY = y
-		if (targetPageId) {
-			const view = getView(prezillo.doc, targetPageId)
-			if (view) {
-				createX = x - view.x
-				createY = y - view.y
-			}
-		}
-
-		let objectId: ObjectId
-
-		// Handle symbol tool specially
-		if (prezillo.activeTool === 'symbol' && selectedSymbolId) {
-			objectId = generateObjectId()
-			const symbolObject: SymbolObject = {
-				id: objectId,
-				type: 'symbol',
-				x: createX,
-				y: createY,
+			return createObject(
+				yDoc,
+				doc,
+				activeTool as Exclude<PrezilloObject['type'], 'unknown'>,
+				atX,
+				atY,
 				width,
 				height,
-				rotation: 0,
-				pivotX: 0.5,
-				pivotY: 0.5,
-				opacity: 1,
-				visible: true,
-				locked: false,
-				hidden: false,
-				symbolId: selectedSymbolId
-			}
-			addObject(
-				prezillo.yDoc,
-				prezillo.doc,
-				symbolObject,
-				(parentId ?? undefined) as ContainerId | undefined,
+				parentId,
 				undefined, // insertIndex
-				targetPageId ?? undefined // pageId - page-relative if on a page
-			)
-		} else {
-			// Create object based on tool
-			objectId = createObject(
-				prezillo.yDoc,
-				prezillo.doc,
-				prezillo.activeTool as Exclude<PrezilloObject['type'], 'unknown'>,
-				createX,
-				createY,
-				width,
-				height,
-				(parentId ?? undefined) as ContainerId | undefined,
-				undefined, // insertIndex
-				targetPageId ?? undefined, // pageId - page-relative if on a page
+				pageId,
 				linePoints
 			)
 		}
 
+		const objectId = prezillo.edit(() => {
+			// Creating on a template frame (direct template editing): template-relative coordinates,
+			// and a prototype has neither parent nor page
+			const templateId = findTemplateAtPoint(toolEvent.startX, toolEvent.startY)
+			if (templateId) {
+				const layout = templateLayouts.get(templateId)!
+				const id = create(x - layout.x, y - layout.y)
+				addObjectToTemplate(yDoc, doc, templateId, id)
+				return id
+			}
+
+			// Normal mode: into the selected layer, page-relative if on a page
+			const pageId = findViewAtPoint(doc, toolEvent.startX, toolEvent.startY)
+			const view = pageId ? getView(doc, pageId) : undefined
+			return create(
+				x - (view?.x ?? 0),
+				y - (view?.y ?? 0),
+				selectedContainerId ?? undefined,
+				pageId ?? undefined
+			)
+		})
+
 		prezillo.setActiveTool(null)
 		setToolEvent(undefined)
+		if (!objectId) return
+		// selectObject automatically handles template/page selection
 		prezillo.selectObject(objectId)
 
 		// Start editing immediately for text objects (better UX - no double-click needed)
 		if (isTextTool) {
-			setEditingTextId(objectId)
+			startTextEdit(objectId)
 		}
 	}
 

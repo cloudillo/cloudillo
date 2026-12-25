@@ -10,6 +10,7 @@ import type * as Y from 'yjs'
 
 import type { ObjectId, PropertyGroup, YPrezilloDocument } from '../crdt'
 import { isInstance, isPropertyGroupLocked, resetPropertyGroup, unlockPropertyGroup } from '../crdt'
+import { useEdit } from './useEdit'
 
 export interface UseLockablePropertyResult {
 	/** Whether the object is a template instance */
@@ -61,6 +62,8 @@ export function useLockableProperty(
 	objectId: ObjectId,
 	propertyGroup: PropertyGroup
 ): UseLockablePropertyResult {
+	const edit = useEdit()
+
 	// Check if this object is a template instance
 	const objectIsInstance = isInstance(doc, objectId)
 
@@ -72,13 +75,13 @@ export function useLockableProperty(
 
 	// Unlock handler - copy prototype value to instance
 	const handleUnlock = React.useCallback(() => {
-		unlockPropertyGroup(yDoc, doc, objectId, propertyGroup)
-	}, [yDoc, doc, objectId, propertyGroup])
+		edit(() => unlockPropertyGroup(yDoc, doc, objectId, propertyGroup))
+	}, [edit, yDoc, doc, objectId, propertyGroup])
 
 	// Reset handler - clear override, return to inherited
 	const handleReset = React.useCallback(() => {
-		resetPropertyGroup(yDoc, doc, objectId, propertyGroup)
-	}, [yDoc, doc, objectId, propertyGroup])
+		edit(() => resetPropertyGroup(yDoc, doc, objectId, propertyGroup))
+	}, [edit, yDoc, doc, objectId, propertyGroup])
 
 	return {
 		isInstance: objectIsInstance,

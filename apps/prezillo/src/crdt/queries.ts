@@ -7,10 +7,11 @@
 
 import type { ObjectId, ViewId } from './ids'
 import { toObjectId } from './ids'
+import { isLocked } from './object-ops'
 import { resolveObject } from './prototype-ops'
 import type { PrezilloObject } from './runtime-types'
 import type { ChildRef, YPrezilloDocument } from './stored-types'
-import { getAbsoluteBoundsStored, objectIntersectsView } from './transforms'
+import { getAbsoluteBounds, objectIntersectsView } from './transforms'
 import { getView } from './view-ops'
 
 /**
@@ -28,36 +29,47 @@ function getAllPrototypeIds(doc: YPrezilloDocument): Set<string> {
 }
 
 /**
- * Get all object IDs visible in a view.
- * Uses the same combined logic as getObjectsInView.
+ * Visit the layer tree in z-order, lowest first. Concurrent moves can list an id twice, in one list
+ * or in two; only the first one counts. The children of a container are skipped when `visit` returns
+ * false for it.
  */
-export function getObjectIdsInView(doc: YPrezilloDocument, viewId: ViewId): ObjectId[] {
-	const view = getView(doc, viewId)
-	if (!view) return []
+function walkRefs(
+	doc: YPrezilloDocument,
+	visit: (ref: ChildRef, parentId: string | undefined) => boolean | undefined
+): void {
+	const seen = new Set<string>()
 
-	const protoIds = getAllPrototypeIds(doc)
-	const result: ObjectId[] = []
-
-	doc.o.forEach((obj, id) => {
-		if (obj.v === false) return
-		// Skip prototype objects
-		if (protoIds.has(id)) return
-
-		// Page-relative objects: include only if on THIS page
-		if (obj.vi) {
-			if (obj.vi === viewId) {
-				result.push(toObjectId(id))
+	function traverse(children: ChildRef[], parentId?: string) {
+		for (const ref of children) {
+			const [type, id] = ref
+			if (seen.has(id)) continue
+			seen.add(id)
+			if (visit(ref, parentId) !== false && type === 1) {
+				traverse(doc.ch.get(id)?.toArray() ?? [], id)
 			}
-			return
 		}
+	}
 
-		// Floating objects: include if spatially intersecting
-		if (objectIntersectsView(doc, obj, view)) {
-			result.push(toObjectId(id))
-		}
+	traverse(doc.r.toArray())
+}
+
+/** Whether a container is there and shown */
+function isContainerShown(doc: YPrezilloDocument, id: string): boolean {
+	const container = doc.c.get(id)
+	return !!container && container.v !== false
+}
+
+/** The refs under each container (root: `''`), top of the z-order first, as the layer panel lists them */
+export function getLayerRows(doc: YPrezilloDocument): Map<string, ChildRef[]> {
+	const rows = new Map<string, ChildRef[]>()
+	walkRefs(doc, (ref, parentId = '') => {
+		const siblings = rows.get(parentId)
+		if (siblings) siblings.push(ref)
+		else rows.set(parentId, [ref])
+		return undefined
 	})
-
-	return result
+	for (const refs of rows.values()) refs.reverse()
+	return rows
 }
 
 /**
@@ -65,48 +77,25 @@ export function getObjectIdsInView(doc: YPrezilloDocument, viewId: ViewId): Obje
  * Uses the same combined logic as getObjectsInView.
  */
 export function getObjectsInViewInZOrder(doc: YPrezilloDocument, viewId: ViewId): PrezilloObject[] {
-	const foundView = getView(doc, viewId)
-	if (!foundView) return []
-	const view = foundView // Non-null for use in closure
+	const view = getView(doc, viewId)
+	if (!view) return []
 
 	const protoIds = getAllPrototypeIds(doc)
 	const result: PrezilloObject[] = []
 
-	function traverse(children: ChildRef[]) {
-		children.forEach((ref) => {
-			if (ref[0] === 0) {
-				const obj = doc.o.get(ref[1])
-				if (!obj || obj.v === false) return
-				// Skip prototype objects (they're for templates, not direct rendering)
-				if (protoIds.has(ref[1])) return
+	walkRefs(doc, ([type, refId]) => {
+		if (type === 1) return isContainerShown(doc, refId)
+		const obj = doc.o.get(refId)
+		if (!obj || obj.v === false) return
+		// Skip prototype objects (they're for templates, not direct rendering)
+		if (protoIds.has(refId)) return
 
-				// Page-relative objects: include only if on THIS page
-				if (obj.vi) {
-					if (obj.vi === viewId) {
-						const resolved = resolveObject(doc, toObjectId(ref[1]))
-						if (resolved) result.push(resolved)
-					}
-					return
-				}
-
-				// Floating objects: include if spatially intersecting
-				if (objectIntersectsView(doc, obj, view)) {
-					const resolved = resolveObject(doc, toObjectId(ref[1]))
-					if (resolved) result.push(resolved)
-				}
-			} else {
-				const container = doc.c.get(ref[1])
-				if (container && container.v !== false) {
-					const containerChildren = doc.ch.get(ref[1])
-					if (containerChildren) {
-						traverse(containerChildren.toArray())
-					}
-				}
-			}
-		})
-	}
-
-	traverse(doc.r.toArray())
+		// Page-relative objects: include only if on THIS page. Floating ones: if they intersect it
+		const id = toObjectId(refId)
+		const inView = obj.vi ? obj.vi === viewId : objectIntersectsView(doc, id, view)
+		const resolved = inView && resolveObject(doc, id)
+		if (resolved) result.push(resolved)
+	})
 	return result
 }
 
@@ -123,31 +112,17 @@ function buildStackableArray(doc: YPrezilloDocument): StackableObject[] {
 	const prototypeIds = getAllPrototypeIds(doc)
 	const result: StackableObject[] = []
 
-	function traverse(children: ChildRef[]) {
-		children.forEach((ref) => {
-			if (ref[0] === 0) {
-				const obj = doc.o.get(ref[1])
-				if (!obj || obj.v === false) return
-				if (obj.k) return
-				if (prototypeIds.has(ref[1])) return
+	walkRefs(doc, ([type, refId]) => {
+		if (type === 1) return isContainerShown(doc, refId)
+		const id = toObjectId(refId)
+		const obj = doc.o.get(refId)
+		if (!obj || obj.v === false) return
+		if (isLocked(doc, id)) return
+		if (prototypeIds.has(refId)) return
 
-				const bounds = getAbsoluteBoundsStored(doc, obj)
-				if (!bounds) return
-
-				result.push({ id: ref[1], bounds })
-			} else {
-				const container = doc.c.get(ref[1])
-				if (container && container.v !== false) {
-					const containerChildren = doc.ch.get(ref[1])
-					if (containerChildren) {
-						traverse(containerChildren.toArray())
-					}
-				}
-			}
-		})
-	}
-
-	traverse(doc.r.toArray())
+		const bounds = getAbsoluteBounds(doc, id)
+		if (bounds) result.push({ id: refId, bounds })
+	})
 	return result
 }
 
@@ -156,7 +131,7 @@ function buildStackableArray(doc: YPrezilloDocument): StackableObject[] {
  * An object is considered stacked if:
  * 1. It has a higher z-index (appears later in z-order traversal)
  * 2. Its bounding box overlaps with the target by at least the specified threshold (default 50%)
- * 3. It is not locked
+ * 3. It is not locked, itself or through a container (see `isLocked`)
  *
  * This recursively finds all stacked objects (if A is on B and C is on A, moving B moves both A and C).
  */

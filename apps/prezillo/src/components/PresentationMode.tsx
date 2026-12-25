@@ -40,8 +40,9 @@ import {
 	resolveShapeStyle,
 	resolveTextStyle
 } from '../crdt'
-import { getBulletIcon, migrateBullet } from '../data/bullet-icons'
+import { buildBulletIconUrl } from '../data/bullet-icons'
 import type { UsePrezilloDocumentResult } from '../hooks/usePrezilloDocument'
+import { useResolvedRichText } from '../hooks/useResolvedRichText'
 import { useViewObjects } from '../hooks/useViewObjects'
 import type { BlankMode, PresentationMsg } from '../presentation-channel'
 import { getExternalScreen, isSwipe, tapZone } from '../presenter'
@@ -129,6 +130,7 @@ function PresentationObjectShape({
 	/** Document embeds as placeholders (the receiver has no app bus) */
 	noEmbeds?: boolean
 }) {
+	const yText = useResolvedRichText(doc, object.id)
 	// Hidden objects are not rendered in presentation mode
 	if (object.hidden) return null
 
@@ -187,21 +189,11 @@ function PresentationObjectShape({
 		}
 		case 'text': {
 			const textObj = object as TextObject
-			const yText = doc.rt.get(object.id)
 			const presTextContent = textObj.text || ''
 			// In presentation mode, don't show empty text objects
 			if (!yText && presTextContent.trim() === '') return null
 			// Build bullet icon URL for custom list markers
-			const presBulletIconUrl = (() => {
-				const lb = textStyle.listBullet
-				if (!lb) return undefined
-				const bulletId = migrateBullet(lb)
-				if (!bulletId) return undefined
-				const icon = getBulletIcon(bulletId)
-				if (!icon) return undefined
-				const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${icon.viewBox.join(' ')}'><path d='${icon.pathData}' fill='black'/></svg>`
-				return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
-			})()
+			const presBulletIconUrl = buildBulletIconUrl(textStyle.listBullet)
 			if (yText) {
 				content = (
 					<RichTextDisplay

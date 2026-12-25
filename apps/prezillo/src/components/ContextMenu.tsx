@@ -30,7 +30,7 @@ export function ContextMenu({
 	menuRef
 }: ContextMenuProps) {
 	const { t } = useTranslation()
-	const { doc, yDoc, selectedIds } = prezillo
+	const { doc, yDoc, selectedIds, edit } = prezillo
 	// Get the first selected object for single-object operations
 	const singleSelectedId = selectedIds.size === 1 ? [...selectedIds][0] : null
 	const singleSelectedObj = singleSelectedId ? getObject(doc, singleSelectedId) : null
@@ -63,7 +63,7 @@ export function ContextMenu({
 				<button
 					className="c-context-menu__item"
 					onClick={() => {
-						toggleObjectHidden(yDoc, doc, singleSelectedId)
+						edit(() => toggleObjectHidden(yDoc, doc, singleSelectedId))
 						onClose()
 					}}
 				>
@@ -84,7 +84,7 @@ export function ContextMenu({
 				<button
 					className="c-context-menu__item"
 					onClick={() => {
-						detachInstance(yDoc, doc, singleSelectedId!)
+						edit(() => detachInstance(yDoc, doc, singleSelectedId!))
 						onClose()
 					}}
 				>

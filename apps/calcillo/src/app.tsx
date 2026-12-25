@@ -151,6 +151,9 @@ export function CalcilloApp() {
 	// later, so check both
 	const legacy = view.legacy || (!!session && session.yDoc !== yDoc)
 	const readOnly = !writer || bus.embedded || legacy
+	// Not `writer`: a view embed may edit cell values
+	const canWriteRef = React.useRef(false)
+	canWriteRef.current = access === 'write' && !legacy
 
 	// `locale` only seeds a workbook without one; a language switch must not recreate the session
 	const viewDoc = loadError ? undefined : view.doc
@@ -158,10 +161,11 @@ export function CalcilloApp() {
 		if (!viewDoc) return
 		// An offscreen iframe may get no animation frames: a timer runs the slices. They are longer
 		// than usual, as background tabs throttle timers too
-		const s = createSheetSession(
-			viewDoc,
-			renderMode ? { locale, engine: { sliceMs: 250 }, schedule: timer } : { locale }
-		)
+		const s = createSheetSession(viewDoc, {
+			locale,
+			canWrite: () => canWriteRef.current,
+			...(renderMode && { engine: { sliceMs: 250 }, schedule: timer })
+		})
 		setSession(s)
 		return () => {
 			s.dispose()
@@ -192,8 +196,8 @@ export function CalcilloApp() {
 			let message: ImportMessage | undefined
 			try {
 				// bus.access, not the hook's `access`: that one lags until React re-renders
-				const writer = bus.access === 'write' && !bus.embedded
-				if (!writer) throw new Error('Import failed')
+				const canWrite = () => bus.access === 'write' && !bus.embedded
+				if (!canWrite()) throw new Error('Import failed')
 				// hides the default sheet load-time setup creates while the file is still parsing
 				setImporting(true)
 				// The push may come before the provider or its first sync
@@ -203,12 +207,16 @@ export function CalcilloApp() {
 					await delay(100)
 				}
 				// after the sync, which may bring an old document
-				if (!mayImport({ writer, yDoc, m })) throw new Error('Import failed')
+				if (!mayImport({ writer: canWrite(), yDoc, m })) throw new Error('Import failed')
 				const bytes = Uint8Array.from(atob(payload.data), (c) => c.charCodeAt(0))
 				const locale = i18n.resolvedLanguage || i18n.language || 'en'
 				// The load effect may not have run yet
 				openWorkbook(yDoc, m, locale)
-				const { warnings } = await importXlsx(yDoc, bytes.buffer, { locale, isSynced })
+				const { warnings } = await importXlsx(yDoc, bytes.buffer, {
+					locale,
+					isSynced,
+					canWrite
+				})
 				message = importWarnings(i18n.t, warnings)
 				bus.notifyImportComplete(true)
 			} catch (err) {

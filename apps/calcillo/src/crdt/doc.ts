@@ -19,6 +19,7 @@ import {
 	generateSheetId,
 	type NameId,
 	type RowId,
+	type RuleId,
 	type SheetId
 } from '../model/ids'
 import {
@@ -288,12 +289,36 @@ export function readLink(sheet: Sheet, key: CellKey): Hyperlink | undefined {
 	return typeof tooltip === 'string' ? { url, tooltip } : { url }
 }
 
-/** The conditional-format rules in priority order, without malformed ones; no `anchor` to mind */
-export function readCondFormats(sheet: Sheet): CondFormatRule[] {
+/**
+ * A filter for rules in priority order that keeps the first of those with one id: two concurrent
+ * edits of a rule each reinsert it. An empty id is no id: such rules are all kept
+ */
+function firstCopy(): (rule: { id: RuleId }) => boolean {
+	const seen = new Set<RuleId>()
+	return ({ id }) => {
+		if (seen.has(id)) return false
+		if (id) seen.add(id)
+		return true
+	}
+}
+
+/**
+ * The conditional-format rules that show, as stored and with their stored index, in priority order:
+ * no malformed ones, and one copy of each
+ */
+export function shownCondFormats(sheet: Sheet): { rule: CondFormatRule; index: number }[] {
+	const isFirst = firstCopy()
 	return sheet.condFormats
 		.toArray()
-		.map(decodeCondFormatRule)
-		.filter((r): r is CondFormatRule => isReadableRule(r))
+		.map((rule, index) => ({ rule, index }))
+		.filter(({ rule }) => isReadableRule(rule) && decodeCondFormatRule(rule) && isFirst(rule))
+}
+
+/** `shownCondFormats` decoded; no `anchor` to mind */
+export function readCondFormats(sheet: Sheet): CondFormatRule[] {
+	return shownCondFormats(sheet)
+		.map(({ rule }) => decodeCondFormatRule(rule))
+		.filter((r) => r !== null)
 		.map((r) => fromTopLeft(r, sheet.id, readSheetAxis(sheet)))
 }
 

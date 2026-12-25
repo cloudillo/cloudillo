@@ -633,16 +633,17 @@ describe('data validation', () => {
 			f1: '"x"'
 		})
 		expect(shown()).toEqual(['A1:A10: B1', 'C5: "x"'])
-		undo.stopCapturing()
 
 		let id = a
 		const updates = updatesOf(doc, () => {
-			// the first two rows of `a`, and all of the list
-			id = setValidation(doc, sid, undefined, {
-				ranges: ranges([0, 0, 1, 0], [4, 2, 4, 3]),
-				type: 'decimal',
-				op: 'gt',
-				f1: '0'
+			undo.edit({ sheetId: sid, selection: null }, () => {
+				// the first two rows of `a`, and all of the list
+				id = setValidation(doc, sid, undefined, {
+					ranges: ranges([0, 0, 1, 0], [4, 2, 4, 3]),
+					type: 'decimal',
+					op: 'gt',
+					f1: '0'
+				})
 			})
 		})
 		expect(updates).toBe(1)
@@ -674,9 +675,8 @@ describe('undo', () => {
 		setCells(doc, sid, [{ row: r1, col: col(0), input: { v: 'top' } }])
 		const before = merges(sheet)
 		const order = sheet.rowOrder.toArray()
-		undo.stopCapturing()
 
-		deleteRows(doc, sid, 1, 1)
+		undo.edit({ sheetId: sid, selection: null }, () => deleteRows(doc, sid, 1, 1))
 		expect(Object.keys(merges(sheet))).toEqual([cellKey(row(1), col(0))])
 		undo.undo()
 		expect(merges(sheet)).toEqual(before)
@@ -741,11 +741,13 @@ describe('undo', () => {
 			setCells(doc, sid, [{ ...target, input: { v: 'A' } }], { extend: { rows, cols } })
 			sync()
 			setCells(peer, sid, [{ ...at(peer, len + 2), input: { v: 'B' } }])
+			// two rows followed B: the peer added spare ones
+			const spares = axis === 'row' ? 48 : 0
 			sync()
 			undo.undo()
 			sync()
 			for (const d of [doc, peer]) {
-				expect(order(d).length).toBe(len + 5)
+				expect(order(d).length).toBe(len + 5 + spares)
 				expect(read(d, len + 2)).toEqual({ v: 'B' })
 				expect(read(d, len + 4)).toBeUndefined()
 			}
@@ -754,13 +756,12 @@ describe('undo', () => {
 			expect(read(peer, len + 4)).toEqual({ v: 'A' })
 
 			// deleting an appended line is still undone and redone
-			undo.stopCapturing()
 			if (axis === 'row') deleteRows(doc, sid, len + 4, 1)
 			else deleteCols(doc, sid, len + 4, 1)
 			undo.undo()
 			expect(read(doc, len + 4)).toEqual({ v: 'A' })
 			undo.redo()
-			expect(order(doc).length).toBe(len + 4)
+			expect(order(doc).length).toBe(len + 4 + spares)
 			undo.destroy()
 		}
 	)
@@ -793,9 +794,7 @@ describe('undo', () => {
 			changes++
 		})
 		const meta = { sheetId: sid, selection: 'A1' }
-		undo.setMeta(meta)
-		setCells(doc, sid, [{ row: row(0), col: col(0), input: { v: 1 } }])
-		undo.setMeta({ sheetId: sid, selection: 'Z9' })
+		undo.edit(meta, () => setCells(doc, sid, [{ row: row(0), col: col(0), input: { v: 1 } }]))
 		expect(undo.undo()).toEqual(meta)
 		expect(undo.canRedo()).toBe(true)
 		expect(undo.redo()).toEqual(meta)
@@ -871,6 +870,73 @@ describe('observeWorkbook', () => {
 		const s = log[0].cs.sheets.get(sid)
 		expect(s?.sizes).toBe(true)
 		expect(s?.axis).toEqual({ rows: false, cols: false })
+	})
+
+	it('names the rows that came and went, for a peer and on undo too', () => {
+		const { doc, sid, sheet, row, col } = setup()
+		const remote = new Y.Doc()
+		Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc))
+		const undo = createUndo(doc)
+		const own = record(doc).log
+		const peer = record(remote).log
+		const last = (log: typeof own) => log[log.length - 1].cs.sheets.get(sid)?.rows
+		const step = (fn: () => void) => {
+			fn()
+			Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(remote)))
+			expect(last(peer)).toEqual(last(own))
+			return last(own)
+		}
+		const none = new Set<RowId>()
+
+		// out of the middle of one Yjs item
+		const gone = new Set([row(5), row(6)])
+		expect(step(() => deleteRows(doc, sid, 5, 2))).toEqual({ added: none, removed: gone })
+		expect(step(() => undo.undo())).toEqual({ added: gone, removed: none })
+		let ids: RowId[] = []
+		const insert = () => {
+			ids = insertRows(doc, sid, 3, 2)
+		}
+		expect(step(insert)).toEqual({ added: new Set(ids), removed: none })
+		expect(step(() => undo.undo())).toEqual({ added: none, removed: new Set(ids) })
+		// the cells of a row as a whole, its place unchanged
+		const replace = () => {
+			sheet.cells.set(row(2), new Y.Map<CellInput>([[col(0), { v: 1 }]]))
+		}
+		expect(step(replace)).toEqual({ added: new Set([row(2)]), removed: none })
+		undo.destroy()
+	})
+
+	it('hiding is a flag of its own', () => {
+		const { doc, sid, row, col } = setup()
+		const { log } = record(doc)
+		setHidden(doc, sid, 'row', [row(1)], true)
+		setHidden(doc, sid, 'col', [col(1)], true)
+		setHidden(doc, sid, 'row', [row(1)], false)
+		expect(log).toHaveLength(3)
+		for (const { cs } of log) {
+			const s = cs.sheets.get(sid)
+			expect(s?.hidden).toBe(true)
+			expect(s?.axis).toEqual({ rows: false, cols: false })
+			expect(s?.ranges).toBe(false)
+		}
+	})
+
+	it('a column change leaves the rows unknown, in either order', () => {
+		const { doc, sid } = setup()
+		const { log } = record(doc)
+		doc.transact(() => {
+			deleteRows(doc, sid, 5, 1)
+			deleteCols(doc, sid, 1, 1)
+		})
+		doc.transact(() => {
+			deleteCols(doc, sid, 1, 1)
+			insertRows(doc, sid, 5, 1)
+		})
+		expect(log).toHaveLength(2)
+		for (const { cs } of log) {
+			expect(cs.sheets.get(sid)?.axis).toEqual({ rows: true, cols: true })
+			expect(cs.sheets.get(sid)?.rows).toBeNull()
+		}
 	})
 })
 

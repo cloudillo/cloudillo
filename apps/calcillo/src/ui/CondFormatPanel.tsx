@@ -21,14 +21,13 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { fromTopLeft } from '../crdt/anchor'
-import { getSheet } from '../crdt/doc'
+import { getSheet, shownCondFormats } from '../crdt/doc'
 import { addCFRule, deleteCFRule, moveCFRule, updateCFRule } from '../crdt/mutations'
 import { type CfIcon, ICONS, mixColor } from '../format/condfmt'
 import type { SheetRange } from '../grid/sheet-range'
 import { CELL_PAD, iconShape } from '../layout/cells'
-import { decodeCondFormatRule } from '../model/condfmt'
 import type { RuleId, SheetId } from '../model/ids'
-import { type CfThreshold, type CondFormatPatch, isReadableRule } from '../model/records'
+import type { CfThreshold, CondFormatPatch } from '../model/records'
 import type { SheetSession } from '../session/session'
 import { userStep } from '../session/user-step'
 import {
@@ -339,15 +338,9 @@ export function CondFormatPanel({
 		confirmText: t('Delete this conditional formatting rule?')
 	})
 	const { draft, ctx, selRange, onlySel, edit, upd, remove } = panel
-	const rules = getSheet(yDoc, sheetId)?.condFormats.toArray() ?? []
-	const shown = rules
-		.map((rule, index) => ({ rule, index }))
-		.filter(
-			({ rule }) =>
-				isReadableRule(rule) &&
-				decodeCondFormatRule(rule) &&
-				(!onlySel || !selRange || touches(ctx, rule.ranges, selRange))
-		)
+	const sheet = getSheet(yDoc, sheetId)
+	const shown = (sheet ? shownCondFormats(sheet) : [])
+		.filter(({ rule }) => !onlySel || !selRange || touches(ctx, rule.ranges, selRange))
 		.map(({ rule, index }) => {
 			const axes = ctx.axes.get(sheetId)
 			return { rule: axes ? fromTopLeft(rule, sheetId, axes) : rule, index }

@@ -187,7 +187,7 @@ export function Grid(props: GridProps) {
 			const before = axes
 			axes = session.axis(sheetId)
 			if (local || !before || !axes) return
-			// hidden rows, or a row's cells: the order is the same
+			// only a row's cells came or went: the order is the same
 			if (before.rows === axes.rows && before.cols === axes.cols) return
 			st.drag = null // a drag holds ranks too
 			const tail = { rows: ROW_TAIL, cols: COL_TAIL }

@@ -27,6 +27,18 @@ import type { RankRange } from '../model/range'
 import { createSheetSession, type Scheduler, type SheetSession } from '../session/session'
 import type { GridMenuCtx } from '../ui/menus'
 
+/** Seeded random numbers in [0, 1), so a fuzz run can be repeated */
+export function mulberry32(seed: number): () => number {
+	let a = seed >>> 0
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0
+		let t = a
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+	}
+}
+
 /** Runs at once, instead of on the next frame */
 export const sync: Scheduler = (fn) => {
 	fn()

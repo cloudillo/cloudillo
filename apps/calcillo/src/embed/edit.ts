@@ -138,9 +138,10 @@ export function commitCell(
 	if (!scope.editable || !ax || !range || cell.sheet !== sheet) return {}
 	if (!rangeContains(range, ax.rows.rankOf(cell.row), ax.cols.rankOf(cell.col))) return {}
 	if (text !== '' && growsSheet(session, cell, text)) return { error: PAST_END }
-	return userStep(session, sheet, cell, () =>
-		session.commitInput(sheet, cell.row, cell.col, text, { validate: true })
+	const res = userStep(session, sheet, cell, () =>
+		session.commitInput(sheet, cell.row, cell.col, text, { validate: true, noSpares: true })
 	)
+	return res ?? {}
 }
 
 /** Undo or redo one step; returns the cell it edited */

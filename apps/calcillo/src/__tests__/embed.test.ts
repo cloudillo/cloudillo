@@ -287,6 +287,16 @@ describe('embed editing', () => {
 		expect(s.axis(sheet)?.rows.length).toBe(rows)
 	})
 
+	it('adds no spare rows for text in the last row', () => {
+		const { sheet, s, cell, value } = editSetup()
+		const rows = s.axis(sheet)?.rows.length ?? 0
+		const { row, col } = cell(rows - 1, 1)
+		const range = { sheet, r0: row, c0: col, r1: row, c1: col }
+		expect(commitCell(s, { editable: true, range }, cell(rows - 1, 1), 'x')).toEqual({})
+		expect(value(rows - 1, 1)).toBe('x')
+		expect(s.axis(sheet)?.rows.length).toBe(rows)
+	})
+
 	it('keeps the default view when its last cell is cleared', () => {
 		const { sheet, s, cell } = editSetup()
 		s.commitInput(sheet, 2, 4, 'x')

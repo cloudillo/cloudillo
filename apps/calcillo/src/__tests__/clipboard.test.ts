@@ -6,6 +6,7 @@ import {
 	addCFRule,
 	addName,
 	applyStyle,
+	deleteRows,
 	extendAxis,
 	insertRows,
 	merge,
@@ -383,10 +384,17 @@ describe('whole lines leave the virtual tail alone', () => {
 		c1: c
 	})
 
+	/** Text in the last row of column A, without the spare rows that it adds */
+	const putLast = ({ s, sheet, put }: ReturnType<typeof setup>, text: string) => {
+		put(99, 0, text)
+		deleteRows(s.yDoc, sheet, 100, 50)
+	}
+
 	it('cutting and drag-moving a column', () => {
-		const { s, sheet, put, show, sel, lengths } = setup()
+		const t = setup()
+		const { s, sheet, put, show, sel, lengths } = t
 		put(0, 0, 'a')
-		put(99, 0, 'z')
+		putLast(t, 'z')
 		put(5, 2, 'old')
 		const data = cut(s, sheet, col(0))
 		expect(pasteData(s, sheet, sel(cell(0, 2)), data)).toEqual(col(2))
@@ -413,9 +421,10 @@ describe('whole lines leave the virtual tail alone', () => {
 	})
 
 	it('a cut column survives rows a peer inserts and appends', () => {
-		const { s, sheet, put, show, sel, lengths } = setup()
+		const t = setup()
+		const { s, sheet, put, show, sel, lengths } = t
 		put(0, 0, 'a')
-		put(99, 0, 'z')
+		putLast(t, 'z')
 		const data = cut(s, sheet, col(0))
 		insertRows(s.yDoc, sheet, 0, 2)
 		insertRows(s.yDoc, sheet, 102, 1)
@@ -423,13 +432,14 @@ describe('whole lines leave the virtual tail alone', () => {
 		pasteData(s, sheet, sel(cell(0, 2)), data)
 		expect([show(0, 2), show(99, 2), show(100, 2)]).toEqual(['a', 'z', 'new'])
 		expect([show(2, 0), show(101, 0), show(102, 0)]).toEqual(['', '', ''])
-		expect(lengths()).toEqual([103, 26])
+		expect(lengths()).toEqual([153, 26]) // 'new' in the last row added 50 spare ones
 	})
 
 	it('fill, resize, auto-fit, hide and freeze', () => {
-		const { s, sheet, ids, put, show, sel, lengths } = setup()
+		const t = setup()
+		const { s, sheet, ids, put, show, sel, lengths } = t
 		put(0, 0, '1')
-		put(99, 0, '9')
+		putLast(t, '9')
 		applyFill(s, sheet, sel(col(0)), col(0), { ...col(0), c1: 2 })
 		expect([show(0, 2), show(99, 2)]).toEqual(['1', '9'])
 		const all = { r0: 0, c0: 0, r1: 100 + ROW_TAIL - 1, c1: 26 + COL_TAIL - 1 }

@@ -187,7 +187,9 @@ export function applyFill(
 	userStep(session, sheetId, sel, () => {
 		pasteBlock(session.yDoc, sheetId, plan.at, block, {
 			extend: tc.commit(),
-			replaceMerges: true
+			replaceMerges: true,
+			// whole columns: spare rows would leave their end unfilled
+			noSpares: plan.at.r === 0 && plan.cells.length >= axis.rows.length
 		})
 	})
 }

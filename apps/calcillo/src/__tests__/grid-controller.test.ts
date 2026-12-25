@@ -8,7 +8,7 @@
 import * as Y from 'yjs'
 
 import { ensureWorkbook, getSheet, readSheetOrder } from '../crdt/doc'
-import { addSheet } from '../crdt/mutations'
+import { addSheet, deleteRows, insertRows } from '../crdt/mutations'
 import { createCommands } from '../grid/commands'
 import type { Draw } from '../grid/draw'
 import type { GridProps } from '../grid/Grid'
@@ -270,6 +270,33 @@ describe('createCommands', () => {
 		expect([0, 2, 4].map((r) => g.show(r, 0))).toEqual(['', 'v2', ''])
 		g.commands.handle.undo()
 		expect([0, 2, 4].map((r) => g.show(r, 0))).toEqual(['v0', 'v2', 'v4'])
+	})
+
+	it('undo and redo select the cells a peer has moved meanwhile', () => {
+		const g = setup()
+		g.put(5, 0, 'x')
+		g.select(cell(5, 0))
+		press(g, 'Delete')
+		g.yDoc.transact(() => insertRows(g.yDoc, g.sheetId, 0, 2), 'peer')
+		g.commands.handle.undo()
+		expect(g.show(7, 0)).toBe('x')
+		expect(g.selRef.current).toMatchObject({ active: { r: 7, c: 0 }, ranges: [cell(7, 0)] })
+		g.yDoc.transact(() => insertRows(g.yDoc, g.sheetId, 0, 1), 'peer')
+		g.commands.handle.redo()
+		expect(g.show(8, 0)).toBe('')
+		expect(g.selRef.current).toMatchObject({ active: { r: 8, c: 0 }, ranges: [cell(8, 0)] })
+	})
+
+	it('undo after a peer deleted a selected row stays at the other one', () => {
+		const g = setup()
+		g.put(5, 0, 'x')
+		g.put(6, 0, 'y')
+		g.select({ ...cell(5, 0), r1: 6 })
+		press(g, 'Delete')
+		g.yDoc.transact(() => deleteRows(g.yDoc, g.sheetId, 5, 1), 'peer')
+		g.commands.handle.undo()
+		expect(g.show(5, 0)).toBe('y')
+		expect(currentRange(g.selRef.current)).toEqual(cell(5, 0))
 	})
 
 	it('keeps the selection when the owner refuses to switch the sheet', () => {

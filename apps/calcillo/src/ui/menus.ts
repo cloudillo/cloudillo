@@ -453,7 +453,8 @@ export const TAB_COLORS = [
 ].map((label) => ({ label, color: `var(--palette-${label.toLowerCase()})` }))
 
 /** One undo step on the tab's sheet; undo goes there but keeps its selection */
-const tabStep = <T>(c: TabMenuCtx, fn: () => T): T => userStep(c.session, c.sheetId, null, fn)
+const tabStep = <T>(c: TabMenuCtx, fn: () => T): T | undefined =>
+	userStep(c.session, c.sheetId, null, fn)
 
 const sheetIndex = (c: TabMenuCtx) => readSheetOrder(c.session.yDoc).indexOf(c.sheetId)
 

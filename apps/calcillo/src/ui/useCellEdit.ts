@@ -83,9 +83,10 @@ export function useCellEdit({ session, sheetId, readOnly, selRef, gridRef }: Cel
 			c = axis?.cols.rankOf(e.col) ?? -1
 			if (r < 0 || c < 0) return null // a peer deleted the cell
 		}
-		return userStep(session, sheetId, selRef.current ?? null, () =>
+		const res = userStep(session, sheetId, selRef.current ?? null, () =>
 			session.commitInput(sheetId, r, c, e.text, { validate: true })
 		)
+		return res ?? {}
 	}
 	/** false when the input was rejected (the edit stays open with the message) */
 	const commit = (move: CommitMove): boolean =>

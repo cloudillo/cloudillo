@@ -121,27 +121,74 @@ export interface SelectionAxes {
 	cols: RankMap<string>
 }
 
-/** One axis of `reanchor`: [first, last] of a span after the change */
-function reanchorSpan(
-	[lo, hi]: [number, number],
-	before: RankMap<string>,
-	after: RankMap<string>,
-	tail: number
-): [number, number] {
-	const end = after.length + tail - 1
-	if (lo === 0 && hi >= before.length + tail - 1) return [0, end]
+type TailLengths = { rows: number; cols: number }
+
+/** New rank of the line that was at `rank`, -1 when it is gone */
+type Now = (rank: number) => number
+
+/** A span of old ranks: where its lines are now, and whether it covers the whole axis with its tail */
+interface SpanMove {
+	now: Now
+	full: boolean
+}
+
+/** The span [lo, hi] shrunk to its surviving lines; `end` is the last rank of the axis now */
+function moveSpan(lo: number, hi: number, { now, full }: SpanMove, end: number): [number, number] {
+	if (full) return [0, end]
 	let a = lo
-	while (a <= hi && movedRank(before, after, a) < 0) a++
+	while (a <= hi && now(a) < 0) a++
 	if (a > hi) {
 		// every line is gone: one rank, so that a delete right after hits one line at most
 		const at = clamp(lo, 0, end)
 		return [at, at]
 	}
 	let b = hi
-	while (movedRank(before, after, b) < 0) b--
-	const ends = [movedRank(before, after, a), movedRank(before, after, b)]
+	while (now(b) < 0) b--
+	const ends = [now(a), now(b)]
 	return [Math.min(...ends), Math.max(...ends)]
 }
+
+/** One coordinate of a cell; `was` and `is`: the current range before and after */
+function movePoint(
+	at: number,
+	was: [number, number],
+	is: [number, number],
+	now: Now,
+	end: number
+): number {
+	const to = now(at)
+	// shift-extension can leave the active cell outside the range
+	if (at < was[0] || at > was[1]) return clamp(to >= 0 ? to : at, 0, end)
+	// a corner whose line is gone stays the same corner
+	return clamp(to >= 0 ? to : at === was[1] ? is[1] : is[0], is[0], is[1])
+}
+
+/** `sel` moved with its lines; `spans` as `sel.ranges`, `end` the last cell of the axes now */
+function moveSelection(
+	sel: Selection,
+	end: CellPos,
+	spans: { rows: SpanMove; cols: SpanMove }[],
+	active: { rows: Now; cols: Now },
+	anchor: { rows: Now; cols: Now }
+): Selection {
+	const ranges = sel.ranges.map((g, i): RankRange => {
+		const [r0, r1] = moveSpan(g.r0, g.r1, spans[i].rows, end.r)
+		const [c0, c1] = moveSpan(g.c0, g.c1, spans[i].cols, end.c)
+		return { r0, c0, r1, c1 }
+	})
+	const was = currentRange(sel)
+	const is = ranges[ranges.length - 1]
+	const pos = (p: CellPos, now: { rows: Now; cols: Now }): CellPos => ({
+		r: movePoint(p.r, [was.r0, was.r1], [is.r0, is.r1], now.rows, end.r),
+		c: movePoint(p.c, [was.c0, was.c1], [is.c0, is.c1], now.cols, end.c)
+	})
+	return { ...sel, active: pos(sel.active, active), anchor: pos(sel.anchor, anchor), ranges }
+}
+
+const lastCell = ({ rows, cols }: SelectionAxes, tail: TailLengths): CellPos => ({
+	r: rows.length + tail.rows - 1,
+	c: cols.length + tail.cols - 1
+})
 
 /**
  * The selection on the same rows and columns after a peer inserted or deleted some: `before` and
@@ -151,36 +198,91 @@ export function reanchor(
 	sel: Selection,
 	before: SelectionAxes,
 	after: SelectionAxes,
-	tail: { rows: number; cols: number }
+	tail: TailLengths
 ): Selection {
-	const rows = (g: RankRange) => reanchorSpan([g.r0, g.r1], before.rows, after.rows, tail.rows)
-	const cols = (g: RankRange) => reanchorSpan([g.c0, g.c1], before.cols, after.cols, tail.cols)
-	const cur = currentRange(sel)
-	/** A corner whose line is gone stays the same corner of the current range */
-	const point = (
-		at: number,
-		hi: number,
-		[a, b]: [number, number],
-		x: RankMap<string>,
-		y: RankMap<string>
-	) => {
-		const to = movedRank(x, y, at)
-		return clamp(to >= 0 ? to : at === hi ? b : a, a, b)
+	const was = lastCell(before, tail)
+	const rows: Now = (rank) => movedRank(before.rows, after.rows, rank)
+	const cols: Now = (rank) => movedRank(before.cols, after.cols, rank)
+	const spans = sel.ranges.map((g) => ({
+		rows: { now: rows, full: g.r0 === 0 && g.r1 >= was.r },
+		cols: { now: cols, full: g.c0 === 0 && g.c1 >= was.c }
+	}))
+	return moveSelection(sel, lastCell(after, tail), spans, { rows, cols }, { rows, cols })
+}
+
+/** The lines of a range on one axis */
+interface SpanIds {
+	/** From the first one on; those in the virtual tail have no id. Empty when `full` */
+	lines: string[]
+	/** The range covers the whole axis with its tail */
+	full: boolean
+}
+
+interface CellIds {
+	row?: string
+	col?: string
+}
+
+/** The lines a `Selection` is on by id, to find them again after the axes changed */
+export interface SelectionIds {
+	active: CellIds
+	anchor: CellIds
+	/** As `Selection.ranges` */
+	ranges: { rows: SpanIds; cols: SpanIds }[]
+}
+
+export function selectionIds(sel: Selection, axes: SelectionAxes, tail: TailLengths): SelectionIds {
+	const { rows, cols } = axes
+	const end = lastCell(axes, tail)
+	const span = (lo: number, hi: number, axis: RankMap<string>, last: number): SpanIds => {
+		const full = lo === 0 && hi >= last
+		const lines: string[] = []
+		if (!full) {
+			for (let i = lo; i <= Math.min(hi, axis.length - 1); i++) {
+				lines.push(axis.idAt(i) as string)
+			}
+		}
+		return { lines, full }
 	}
-	const pos = (p: CellPos): CellPos => ({
-		r: point(p.r, cur.r1, rows(cur), before.rows, after.rows),
-		c: point(p.c, cur.c1, cols(cur), before.cols, after.cols)
-	})
+	const cell = (p: CellPos): CellIds => ({ row: rows.idAt(p.r), col: cols.idAt(p.c) })
 	return {
-		...sel,
-		active: pos(sel.active),
-		anchor: pos(sel.anchor),
-		ranges: sel.ranges.map((g) => {
-			const [r0, r1] = rows(g)
-			const [c0, c1] = cols(g)
-			return { r0, c0, r1, c1 }
-		})
+		active: cell(sel.active),
+		anchor: cell(sel.anchor),
+		ranges: sel.ranges.map((g) => ({
+			rows: span(g.r0, g.r1, rows, end.r),
+			cols: span(g.c0, g.c1, cols, end.c)
+		}))
 	}
+}
+
+/**
+ * `sel` on the lines `ids` (its `selectionIds`) names, at their ranks in `axes`. Unlike `reanchor`
+ * it needs no copy of the old axes, so an undo step can keep the ids. The price: a line in the
+ * virtual tail keeps its rank instead of its distance from the last real line.
+ */
+export function restoreSelection(
+	sel: Selection,
+	ids: SelectionIds,
+	axes: SelectionAxes,
+	tail: TailLengths
+): Selection {
+	const end = lastCell(axes, tail)
+	const row = (id: string | undefined, rank: number) =>
+		id === undefined ? Math.min(rank, end.r) : axes.rows.rankOf(id)
+	const col = (id: string | undefined, rank: number) =>
+		id === undefined ? Math.min(rank, end.c) : axes.cols.rankOf(id)
+	const spans = sel.ranges.map((g, i) => {
+		const { rows, cols } = ids.ranges[i]
+		return {
+			rows: { now: (rank: number) => row(rows.lines[rank - g.r0], rank), full: rows.full },
+			cols: { now: (rank: number) => col(cols.lines[rank - g.c0], rank), full: cols.full }
+		}
+	})
+	const cell = (c: CellIds) => ({
+		rows: (rank: number) => row(c.row, rank),
+		cols: (rank: number) => col(c.col, rank)
+	})
+	return moveSelection(sel, end, spans, cell(ids.active), cell(ids.anchor))
 }
 
 /** The moving corner of the current range (what shift+arrow steps from) */

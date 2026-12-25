@@ -5,7 +5,16 @@
 // kind of selection an entry in `SELS`; a pair that writes nothing has to say why.
 
 import { eachCell, getSheet } from '../crdt/doc'
-import { applyStyle, clearStyle, deleteRows, merge, setHyperlink, tailIds } from '../crdt/mutations'
+import {
+	applyStyle,
+	clearStyle,
+	deleteRows,
+	merge,
+	SPARE_MIN,
+	SPARE_ROWS,
+	setHyperlink,
+	tailIds
+} from '../crdt/mutations'
 import { editRanges } from '../grid/edit-ranges'
 import { applyFill, fillTarget } from '../grid/fill'
 import type { Selection } from '../grid/selection'
@@ -84,6 +93,8 @@ function setup() {
 		if (!sh) throw new Error('no sheet')
 		return sh
 	}
+	// without the spare rows that the texts at the end added
+	deleteRows(yDoc, sheet, ROWS, live().rowOrder.length - ROWS)
 	/** The sheet without the lines appended at its end, which an undo keeps (`crdt/undo`) */
 	const snapshot = () => {
 		const json = live().map.toJSON()
@@ -188,7 +199,7 @@ const OPS: Record<string, Op> = {
 			const res = userStep(s, sheet, sel, () =>
 				s.commitInput(sheet, at.r, at.c, 'new', { validate: true })
 			)
-			return { notice: res.error ?? res.notice }
+			return { notice: res?.error ?? res?.notice }
 		}
 	},
 	clear: {
@@ -318,9 +329,15 @@ const OPS: Record<string, Op> = {
 	// "replace all" does not look at the selection: it has a test of its own below
 }
 
+/** Text written into the last existing rows adds spare rows below it */
+const atEnd = (g: RankRange) => g.r0 >= ROWS - SPARE_MIN && g.r0 < ROWS
+
 /** Rows and columns that writing `ranges` needs; whole lines mean the real ones */
 const needs = (ranges: RankRange[]): [number, number] => [
-	Math.max(ROWS, ...ranges.map((g) => (g.r1 >= LAST_ROW ? 0 : g.r1 + 1))),
+	Math.max(
+		ROWS,
+		...ranges.map((g) => (g.r1 >= LAST_ROW ? 0 : atEnd(g) ? ROWS + SPARE_ROWS : g.r1 + 1))
+	),
 	Math.max(COLS, ...ranges.map((g) => (g.c1 >= LAST_COL ? 0 : g.c1 + 1)))
 ]
 
@@ -387,7 +404,8 @@ test('replace all: also the text under a merge, and nothing else gets there', ()
 	})
 	expect([show(0, 0), show(3, 1), show(4, 2), show(99, 0)]).toEqual(['w3', 'wm', 'whidden', 'w5'])
 	expect(covered().map((x) => x.key)).toEqual(keys)
-	expect(lengths()).toEqual([ROWS, COLS])
+	// row 98, the first of the last rows it writes, gets the spare rows
+	expect(lengths()).toEqual([98 + 1 + SPARE_ROWS, COLS])
 	s.undo.undo()
 	expect(snapshot()).toEqual(before)
 })

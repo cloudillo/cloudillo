@@ -18,9 +18,11 @@ import {
 	type Nav,
 	page,
 	reanchor,
+	restoreSelection,
 	type Selection,
 	selectAll,
 	selectCol,
+	selectionIds,
 	selectRow
 } from '../grid/selection'
 import { computeView, HEADER_H, HEADER_W } from '../grid/viewport'
@@ -326,6 +328,96 @@ describe('reanchor', () => {
 		expect(rows(span(7, 8), 'xabcdef').ranges[0]).toMatchObject({ r0: 8, r1: 9 })
 		expect(rows(span(7, 8), 'abcd').ranges[0]).toMatchObject({ r0: 5, r1: 6 })
 		expect(rows(span(7, 8), 'abcdefxy').ranges[0]).toMatchObject({ r0: 7, r1: 8 })
+	})
+})
+
+describe('restoreSelection', () => {
+	const tail = { rows: 5, cols: 3 }
+	const ids = (s: string) => new RankMap(s.split(''))
+	const cols = ids('ABCD')
+	const n: Nav = { ...nav(), rows: 6 + tail.rows, cols: 4 + tail.cols, mergeAt: () => null }
+	const sel0 = initialSelection(S)
+	const span = (r0: number, r1: number): Selection => extendTo(moveTo(sel0, n, r0, 1), n, r1, 2)
+	/** Taken on rows `abcdef`, restored on rows `to` */
+	const rows = (sel: Selection, to: string) =>
+		restoreSelection(
+			sel,
+			selectionIds(sel, { rows: ids('abcdef'), cols }, tail),
+			{ rows: ids(to), cols },
+			tail
+		)
+
+	it('gives the same selection on the same axes', () => {
+		const inside = cycle(span(1, 3), n, 1, 0)
+		const two = addRange(span(1, 3), n, 5, 0)
+		for (const sel of [span(1, 3), span(3, 1), span(7, 8), inside, two, selectAll(sel0, n)]) {
+			expect(rows(sel, 'abcdef')).toEqual(sel)
+		}
+	})
+
+	it('follows the lines of every range', () => {
+		const sel = addRange(span(1, 3), n, 5, 0)
+		expect(rows(sel, 'xyabcdef')).toEqual({
+			...sel0,
+			active: { r: 7, c: 0 },
+			anchor: { r: 7, c: 0 },
+			ranges: [
+				{ r0: 3, c0: 1, r1: 5, c1: 2 },
+				{ r0: 7, c0: 0, r1: 7, c1: 0 }
+			]
+		})
+	})
+
+	it('a full axis goes to its current end', () => {
+		const col = selectCol(sel0, n, 1)
+		expect(rows(col, 'abcdefxy').ranges).toEqual([{ r0: 0, c0: 1, r1: 12, c1: 1 }])
+		expect(rows(col, 'ab').ranges).toEqual([{ r0: 0, c0: 1, r1: 6, c1: 1 }])
+	})
+
+	it('shrinks to the surviving rows when a corner is gone', () => {
+		expect(rows(span(2, 4), 'xyabdef')).toMatchObject({
+			active: { r: 4 },
+			anchor: { r: 4 },
+			ranges: [{ r0: 4, r1: 5 }]
+		})
+		expect(rows(span(2, 4), 'xabcdf').ranges[0]).toMatchObject({ r0: 3, r1: 4 })
+		// selected upwards: the anchor stays the bottom corner
+		expect(rows(span(4, 2), 'xabcdf').anchor.r).toBe(4)
+		expect(rows(span(0, 3), 'd').ranges[0]).toMatchObject({ r0: 0, r1: 0 })
+	})
+
+	it('agrees with reanchor on the same deletes', () => {
+		const before = { rows: ids('abcdef'), cols }
+		const inside = cycle(span(1, 3), n, 1, 0)
+		const sels = [span(1, 3), span(3, 1), span(2, 4), span(0, 5), inside]
+		sels.push(addRange(span(1, 3), n, 5, 0), selectAll(sel0, n), selectCol(sel0, n, 1))
+		for (const to of ['bcdef', 'acdef', 'abdef', 'abcef', 'aef', 'xyabdef', 'c', '']) {
+			for (const sel of sels) {
+				const after = { rows: ids(to), cols }
+				expect(rows(sel, to)).toEqual(reanchor(sel, before, after, tail))
+			}
+		}
+	})
+
+	it('collapses to one row when both corners are gone', () => {
+		expect(rows(span(1, 3), 'acef')).toMatchObject({
+			active: { r: 1 },
+			anchor: { r: 1 },
+			ranges: [{ r0: 1, r1: 1 }]
+		})
+	})
+
+	it('a corner in the virtual tail keeps its rank', () => {
+		expect(rows(span(7, 8), 'xabcdef').ranges[0]).toMatchObject({ r0: 7, r1: 8 })
+		expect(rows(span(4, 8), 'xabcdef').ranges[0]).toMatchObject({ r0: 5, r1: 8 })
+	})
+
+	it('clamps to a shorter axis', () => {
+		expect(rows(span(9, 10), 'ab')).toMatchObject({
+			active: { r: 6 },
+			anchor: { r: 6 },
+			ranges: [{ r0: 6, r1: 6 }]
+		})
 	})
 })
 

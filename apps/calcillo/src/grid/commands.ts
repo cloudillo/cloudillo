@@ -24,11 +24,17 @@ import type { Draw } from './draw'
 import { COMMIT_MOVES } from './Editor'
 import type { GridHandle } from './Grid'
 import { applyNav, isTypedKey, keyAction, tabRelease } from './keyboard'
-import { currentRange, focusOf, initialSelection, type Selection } from './selection'
+import {
+	currentRange,
+	focusOf,
+	initialSelection,
+	restoreSelection,
+	type Selection
+} from './selection'
 import { rangeSel } from './sheet-layout'
 import { dropCell, type GridState } from './state'
 import { type View, viewOf } from './view'
-import { HEADER_H } from './viewport'
+import { COL_TAIL, HEADER_H, ROW_TAIL } from './viewport'
 import { clampZoom } from './zoom'
 
 export type Commands = ReturnType<typeof createCommands>
@@ -133,11 +139,18 @@ export function createCommands(st: GridState, view: View, paint: Draw) {
 	/** Undo/redo meta → selection, switching sheet through the owner when needed */
 	const restore = (meta: UndoMeta | null) => {
 		// the sheet can be gone: the undo of its insert, the redo of its delete
-		if (!meta || !session.axis(meta.sheetId)) return
+		if (!meta) return
+		const axes = session.axis(meta.sheetId)
+		if (!axes) return
 		const s = meta.selection as Selection | null | undefined
 		const has = !!s && typeof s === 'object' && 'active' in s
 		if (!has && meta.sheetId === sheetId) return
-		const next = has ? s : initialSelection(meta.sheetId)
+		const tail = { rows: ROW_TAIL, cols: COL_TAIL }
+		const next = !has
+			? initialSelection(meta.sheetId)
+			: meta.ids
+				? restoreSelection(s, meta.ids, axes, tail)
+				: s
 		if (meta.sheetId === sheetId) return setSel(next, next.active)
 		switchTo(next)
 	}

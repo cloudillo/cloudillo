@@ -42,7 +42,8 @@ export function DocMenu({ session, readOnly, isSynced, onImporting }: DocMenuPro
 		try {
 			const { warnings } = await importXlsx(session.yDoc, await file.arrayBuffer(), {
 				locale: session.locale(),
-				isSynced
+				isSynced,
+				canWrite: session.canWrite
 			})
 			message = importWarnings(t, warnings)
 		} catch (err) {

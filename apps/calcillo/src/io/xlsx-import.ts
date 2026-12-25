@@ -145,20 +145,26 @@ async function parseInWorker(data: ArrayBuffer): Promise<ParsedXlsx> {
 
 /**
  * Import an xlsx file into an empty document. Throws (English message, translatable key) when
- * the document is not empty, `isSynced` is false or the file exceeds the bounds; nothing is
- * written then. `isSynced` is asked after the parsing, right before the write.
+ * the document is not empty, `isSynced` or `canWrite` is false or the file exceeds the bounds;
+ * nothing is written then. Both are asked after the parsing, right before the write.
  * `data` is transferred to the worker: the caller cannot use it afterwards. `parse` replaces the
  * worker where there is none (tests).
  */
 export async function importXlsx(
 	yDoc: Y.Doc,
 	data: ArrayBuffer,
-	opts: { locale: string; isSynced?: () => boolean; parse?: typeof parseInWorker }
+	opts: {
+		locale: string
+		isSynced?: () => boolean
+		canWrite?: () => boolean
+		parse?: typeof parseInWorker
+	}
 ): Promise<{ warnings: string[] }> {
 	if (!isEmptyDoc(yDoc)) throw new Error(N_('Import needs an empty document'))
 	if (data.byteLength > MAX_FILE_BYTES) throw new Error(TOO_LARGE)
 	const { plans, styleReg, names, warnings } = await (opts.parse ?? parseInWorker)(data)
 	if (opts.isSynced && !opts.isSynced()) throw new Error(NOT_SYNCED)
+	if (opts.canWrite && !opts.canWrite()) throw new Error(N_('Import failed'))
 	writeImport(yDoc, plans, (wb) => {
 		if (!wb.meta.has('locale')) wb.meta.set('locale', opts.locale)
 		for (const [id, s] of Object.entries(styleReg)) {

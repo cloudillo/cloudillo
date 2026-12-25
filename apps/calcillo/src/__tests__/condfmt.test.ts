@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { getSheet } from '../crdt/doc'
+import { getSheet, readCondFormats } from '../crdt/doc'
 import {
 	addCFRule,
 	deleteCFRule,
@@ -19,6 +19,7 @@ import { DEFAULT_ROWS } from '../model/axis'
 import { decodeCondFormatRule } from '../model/condfmt'
 import type { ColId, RowId, RuleId } from '../model/ids'
 import type { IdRange } from '../model/range'
+import type { CondFormatRule } from '../model/records'
 import type { Scheduler } from '../session/session'
 import { openSheet } from './helpers'
 
@@ -186,6 +187,24 @@ describe('conditional formatting', () => {
 		expect(box(4)?.cf?.bar).toEqual({ ratio: 0.25, color: '#222222' })
 	})
 
+	it('of two copies of a rule the first readable one counts', () => {
+		const { yDoc, colA, sheet } = setup()
+		const bar = (id: string, color: string) =>
+			({ id: id as RuleId, kind: 'dataBar', color, ranges: colA(0, 2) }) as const
+		const sh = getSheet(yDoc, sheet)
+		if (!sh) throw new Error('no sheet')
+		sh.condFormats.push([
+			{ id: 'a', kind: 'dataBar' } as unknown as CondFormatRule,
+			bar('a', '#111111'),
+			bar('b', '#222222'),
+			bar('a', '#333333'),
+			bar('', '#444444'),
+			bar('', '#555555')
+		])
+		const colors = readCondFormats(sh).map((r) => r.kind === 'dataBar' && r.color)
+		expect(colors).toEqual(['#111111', '#222222', '#444444', '#555555'])
+	})
+
 	it('mutations add, update, move and delete; nothing derived is written', () => {
 		const { yDoc, sheet, colA, add } = setup()
 		const a = add({ kind: 'formula', f: 'TRUE', ranges: colA(0, 0), patch: { bold: true } })
@@ -205,6 +224,66 @@ describe('conditional formatting', () => {
 		expect(decodeCondFormatRule(cfs()[0])).not.toBeNull()
 		expect(decodeCondFormatRule({ ...cfs()[0], kind: 'nope' })).toBeNull()
 		expect(Object.keys(getSheet(yDoc, sheet)?.styles.toJSON() ?? {})).toEqual([])
+	})
+
+	describe('a rule stored more than once', () => {
+		/** `x!` is a malformed copy, which readers skip */
+		function stored(...ids: string[]) {
+			const { yDoc, sheet, colA } = setup()
+			const sh = getSheet(yDoc, sheet)
+			if (!sh) throw new Error('no sheet')
+			sh.condFormats.push(
+				ids.map((id, i) =>
+					id.endsWith('!')
+						? ({ id: id[0], kind: 'dataBar' } as unknown as CondFormatRule)
+						: {
+								id: id as RuleId,
+								kind: 'dataBar',
+								color: `#00000${i}`,
+								ranges: colA(0, 0)
+							}
+				)
+			)
+			/** Id and original index of each rule left */
+			const left = () =>
+				sh.condFormats
+					.toArray()
+					.map((r) => r.id + (r.kind === 'dataBar' && r.color?.at(-1)))
+			return { yDoc, sheet, colA, left }
+		}
+		const A = 'a' as RuleId
+
+		it('is deleted with all its copies', () => {
+			const { yDoc, sheet, left } = stored('a!', 'b', 'a', 'c', 'a')
+			deleteCFRule(yDoc, sheet, A)
+			expect(left()).toEqual(['b1', 'c3'])
+		})
+
+		it('is updated where it shows, and its copies go', () => {
+			const { yDoc, sheet, colA, left } = stored('a!', 'b', 'a', 'c', 'a')
+			updateCFRule(yDoc, sheet, A, { kind: 'dataBar', color: '#000009', ranges: colA(0, 0) })
+			expect(left()).toEqual(['b1', 'a9', 'c3'])
+		})
+
+		it.each([
+			// down to `c`, past a hidden copy
+			[['a', 'b', 'a', 'c'], 3, ['b1', 'c3', 'a0']],
+			// down to `b`, before the hidden copy
+			[['a', 'b', 'a', 'c'], 1, ['b1', 'a0', 'c3']],
+			// a malformed first copy: the second one shows and moves up to `b`
+			[['a!', 'b', 'c', 'a'], 1, ['a3', 'b1', 'c2']],
+			[['b', 'a', 'a'], 99, ['b0', 'a1']]
+		])('moves with its copies dropped: %j to %i', (ids, index, expected) => {
+			const { yDoc, sheet, left } = stored(...ids)
+			moveCFRule(yDoc, sheet, A, index)
+			expect(left()).toEqual(expected)
+		})
+
+		it('is not one with an empty id', () => {
+			const { yDoc, sheet, left } = stored('', 'b', '')
+			deleteCFRule(yDoc, sheet, '' as RuleId)
+			expect(left()).toEqual(['b1', '2'])
+		})
 	})
 
 	describe('expensive formula rules', () => {

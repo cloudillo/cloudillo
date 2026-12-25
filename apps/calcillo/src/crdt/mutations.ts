@@ -6,6 +6,7 @@
 // transaction. Nothing derived (computed values, display text) is ever written. A mutation on a
 // missing sheet is a no-op.
 
+import { deleteItems } from '@cloudillo/crdt'
 import * as Y from 'yjs'
 
 import type { AstNode } from '../engine/ast'
@@ -71,6 +72,7 @@ import {
 	readSheetOrder,
 	resolveStyle,
 	type Sheet,
+	shownCondFormats,
 	styleOf,
 	type Workbook
 } from './doc'
@@ -140,6 +142,27 @@ function appendAxis(s: Sheet, ids: AxisIds): void {
 	if (ids.cols?.length) s.colOrder.push([...ids.cols])
 }
 
+/** Content with fewer blank rows than this below it gets spare ones */
+export const SPARE_MIN = 20
+/** How many blank rows then follow it */
+export const SPARE_ROWS = 50
+
+/**
+ * Keep blank rows below the content just written into the rows `written`: two people who type there at
+ * once then use rows that both have, and stay on their own. Not after a write that extends the rows
+ * itself: with spare rows from both clients, the second value would land that much further down.
+ */
+function addSpareRows(s: Sheet, written: ReadonlySet<RowId>, extend?: AxisIds): void {
+	if (!written.size || extend?.rows?.length) return
+	const len = s.rowOrder.length
+	// runs on every keystroke: the last ids decide, without a rank map
+	const last = s.rowOrder.slice(Math.max(0, len - SPARE_MIN)).reverse()
+	const below = last.findIndex((id) => written.has(id))
+	if (below < 0) return
+	const count = Math.min(SPARE_ROWS - below, MAX_ROWS - len)
+	if (count > 0) appendAxis(s, { rows: generateRowIds(count) })
+}
+
 /** Write one cell's content; null deletes it */
 function putInput(s: Sheet, row: RowId, col: ColId, input: CellInput | null): void {
 	let rowMap = s.cells.get(row)
@@ -155,15 +178,21 @@ function putInput(s: Sheet, row: RowId, col: ColId, input: CellInput | null): vo
 	rowMap.set(col, input)
 }
 
+/** Write cells; content near the last row adds spare rows (`addSpareRows`), unless `noSpares` */
 export function setCells(
 	yDoc: Y.Doc,
 	sheetId: SheetId,
 	entries: Iterable<CellEntry>,
-	opts: { extend?: AxisIds } = {}
+	opts: { extend?: AxisIds; noSpares?: boolean } = {}
 ): void {
 	edit(yDoc, sheetId, (s) => {
 		if (opts.extend) appendAxis(s, opts.extend)
-		for (const { row, col, input } of entries) putInput(s, row, col, input)
+		const written = new Set<RowId>()
+		for (const { row, col, input } of entries) {
+			putInput(s, row, col, input)
+			if (input) written.add(row)
+		}
+		if (!opts.noSpares) addSpareRows(s, written, opts.extend)
 	})
 }
 
@@ -215,7 +244,8 @@ function putCell(s: Sheet, reg: Y.Map<Style>, row: RowId, col: ColId, cell: Bloc
  * Write a row-major block with its top-left at rank `at`. Tail ids the block (or its
  * re-anchored formulas) need are caller-generated and appended first via `extend`; cells
  * still past the axis after that are skipped, and so is a null one. `replaceMerges`: the merges the
- * block touches go first. `merges`: what to merge afterwards, in sheet ranks.
+ * block touches go first. `merges`: what to merge afterwards, in sheet ranks. Content near the last row
+ * adds spare rows, unless `noSpares`: a block that fills whole columns would no longer fill them.
  */
 export function pasteBlock(
 	yDoc: Y.Doc,
@@ -226,6 +256,7 @@ export function pasteBlock(
 		extend?: AxisIds
 		merges?: readonly RankRange[]
 		replaceMerges?: boolean
+		noSpares?: boolean
 	} = {}
 ): void {
 	edit(yDoc, sheetId, (s, wb) => {
@@ -236,15 +267,19 @@ export function pasteBlock(
 			const target = { r0: at.r, c0: at.c, r1: at.r + block.length - 1, c1: at.c + w - 1 }
 			removeMerges(s, target, rows, cols)
 		}
+		const written = new Set<RowId>()
 		block.forEach((line, i) => {
 			const row = rows.idAt(at.r + i)
 			if (!row) return
 			line.forEach((cell, j) => {
 				const col = cols.idAt(at.c + j)
-				if (col && cell) putCell(s, wb.styleReg, row, col, cell)
+				if (!col || !cell) return
+				putCell(s, wb.styleReg, row, col, cell)
+				if (cell.input) written.add(row)
 			})
 		})
 		for (const m of opts.merges ?? []) mergeIn(s, m, rows, cols)
+		if (!opts.noSpares) addSpareRows(s, written, opts.extend)
 	})
 }
 
@@ -270,7 +305,7 @@ function rewriteFormulas(yDoc: Y.Doc, rewrite: (f: string, sheet: SheetId) => st
  * `rewrite(f, itsSheet)`; changed ones are written. Names, conditional formats and validations
  * follow the cells they cover (`moveNames`, `moveRules`).
  * Tail ids for the target come in `extend` (appended first); the part of `from` in the virtual tail
- * needs none. All in one transaction.
+ * needs none. `noSpares` as in `pasteBlock`. All in one transaction.
  */
 export function moveRange(
 	yDoc: Y.Doc,
@@ -278,7 +313,7 @@ export function moveRange(
 	from: RankRange,
 	to: { r: number; c: number },
 	rewrite: (f: string, sheet: SheetId) => string,
-	opts: { extend?: AxisIds } = {}
+	opts: { extend?: AxisIds; noSpares?: boolean } = {}
 ): void {
 	edit(yDoc, sheetId, (s, wb) => {
 		const full = normalizeRange(from)
@@ -335,6 +370,10 @@ export function moveRange(
 		rewriteFormulas(yDoc, rewrite)
 		moveNames(yDoc, s, src, toEnd, { dr, dc })
 		moveRules(yDoc, s, src, toEnd, target, { dr, dc }, rewrite)
+		if (!opts.noSpares) {
+			const written = new Set(moved.flatMap(([row, , cell]) => (cell.input ? [row] : [])))
+			addSpareRows(s, written, opts.extend)
+		}
 	})
 }
 
@@ -696,8 +735,9 @@ export function clearStyle(yDoc: Y.Doc, sheetId: SheetId, range: RankRange): voi
 
 /**
  * Append caller-generated tail ids. Two clients extending the same tail concurrently
- * both land — the axis grows twice and content written behind the second batch shifts rank
- * (rare, converges). Upgrade: deterministic tail ids derived from the sheet id and rank.
+ * both land — the axis grows twice and content written behind the second batch shifts rank.
+ * It converges, and the spare rows (`addSpareRows`) make it rare. Ids derived from the sheet id and rank
+ * would not do: both clients would create the row map of the same id, and the cells of one would be lost.
  */
 export function extendAxis(yDoc: Y.Doc, sheetId: SheetId, ids: AxisIds): void {
 	edit(yDoc, sheetId, (s) => appendAxis(s, ids))
@@ -1266,8 +1306,21 @@ export type NewCFRule = {
 	[K in CondFormatRule['kind']]: Omit<Extract<CondFormatRule, { kind: K }>, 'id'>
 }[CondFormatRule['kind']]
 
-const ruleIndex = (sheet: Sheet, id: RuleId) =>
-	sheet.condFormats.toArray().findIndex((r) => r.id === id)
+/**
+ * Removes the copies of a rule that readers do not show (`readCondFormats`), before an edit of the
+ * one they do. `at` is then the index of that one, -1 on an unknown id, and `lower` turns an index
+ * from before into one from after. Rules with an empty id are separate rules, not copies.
+ */
+function dropCFCopies(sheet: Sheet, id: RuleId): { at: number; lower: (index: number) => number } {
+	const rules = sheet.condFormats.toArray()
+	const same = rules.flatMap((r, i) => (r?.id === id ? [i] : []))
+	const copy = id ? shownCondFormats(sheet).find((s) => s.rule.id === id) : undefined
+	const shown = copy?.index ?? same[0] ?? -1
+	const gone = id ? same.filter((i) => i !== shown) : []
+	deleteItems(sheet.condFormats, (_, i) => gone.includes(i))
+	const lower = (index: number) => index - gone.filter((i) => i < index).length
+	return { at: lower(shown), lower }
+}
 
 /** Appends the rule (lowest priority); returns its id */
 export function addCFRule(yDoc: Y.Doc, sheetId: SheetId, rule: NewCFRule): RuleId {
@@ -1282,30 +1335,33 @@ export function addCFRule(yDoc: Y.Doc, sheetId: SheetId, rule: NewCFRule): RuleI
 /** Replaces the rule in place, keeping its id and priority; no-op on an unknown id */
 export function updateCFRule(yDoc: Y.Doc, sheetId: SheetId, id: RuleId, rule: NewCFRule): void {
 	edit(yDoc, sheetId, (sheet) => {
-		const i = ruleIndex(sheet, id)
-		if (i < 0) return
-		sheet.condFormats.delete(i, 1)
+		const { at } = dropCFCopies(sheet, id)
+		if (at < 0) return
+		sheet.condFormats.delete(at, 1)
 		const stored = anchorRule({ ...rule, id } as CondFormatRule, axesOf(sheet))
-		sheet.condFormats.insert(i, [stored])
+		sheet.condFormats.insert(at, [stored])
 	})
 }
 
 export function deleteCFRule(yDoc: Y.Doc, sheetId: SheetId, id: RuleId): void {
 	edit(yDoc, sheetId, (sheet) => {
-		const i = ruleIndex(sheet, id)
-		if (i >= 0) sheet.condFormats.delete(i, 1)
+		const { at } = dropCFCopies(sheet, id)
+		if (at >= 0) sheet.condFormats.delete(at, 1)
 	})
 }
 
-/** Moves the rule to priority `index` (0 = highest) of the resulting array */
+/**
+ * Moves the rule to priority `index` (0 = highest) of the resulting array. The index counts every
+ * stored rule, also the copies that go
+ */
 export function moveCFRule(yDoc: Y.Doc, sheetId: SheetId, id: RuleId, index: number): void {
 	edit(yDoc, sheetId, (sheet) => {
-		const i = ruleIndex(sheet, id)
-		const cur = sheet.condFormats.get(i)
-		if (i < 0 || !cur) return
-		sheet.condFormats.delete(i, 1)
-		const at = Math.min(Math.max(index, 0), sheet.condFormats.length)
-		sheet.condFormats.insert(at, [cur])
+		const { at, lower } = dropCFCopies(sheet, id)
+		if (at < 0) return
+		const cur = sheet.condFormats.get(at)
+		sheet.condFormats.delete(at, 1)
+		const to = Math.min(Math.max(lower(index), 0), sheet.condFormats.length)
+		sheet.condFormats.insert(to, [cur])
 	})
 }
 

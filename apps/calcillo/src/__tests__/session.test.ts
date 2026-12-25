@@ -3,7 +3,14 @@
 
 import * as Y from 'yjs'
 
-import { ensureWorkbook, getSheet, getWorkbook, readCodecCtx, readSheetAxis } from '../crdt/doc'
+import {
+	eachCell,
+	ensureWorkbook,
+	getSheet,
+	getWorkbook,
+	readCodecCtx,
+	readSheetAxis
+} from '../crdt/doc'
 import {
 	addCFRule,
 	addSheet,
@@ -13,18 +20,20 @@ import {
 	setCells,
 	setHidden
 } from '../crdt/mutations'
+import { USER_ORIGIN } from '../crdt/origins'
 import { engineKey } from '../engine/deps'
 import { patchSelection, wholeLines } from '../grid/edit-ranges'
 import { syncEdit } from '../grid/ref-pointing'
 import { initialSelection } from '../grid/selection'
 import { DEFAULT_ROWS } from '../model/axis'
-import type { DeltaOp } from '../model/cell'
+import type { CellInput, DeltaOp } from '../model/cell'
 import { type ColId, cellKey, type RowId } from '../model/ids'
 import type { RankRange } from '../model/range'
 import { createSheetSession, type SessionDirty, type SheetSession } from '../session/session'
+import { userStep } from '../session/user-step'
 import { replaceInCell } from '../ui/FindReplace'
 import { GRID_MENUS, type GridMenuCtx, TAB_MENU, type TabMenuCtx } from '../ui/menus'
-import { menuStubs, openSheet, sync } from './helpers'
+import { menuStubs, mulberry32, openSheet, sync } from './helpers'
 
 /** `locale` is the document's: the session is always 'en' */
 function setup(schedule = sync, locale = 'en') {
@@ -152,14 +161,107 @@ describe('SheetSession', () => {
 		t.put(4, 0, '=SUBTOTAL(9,A1:A4)')
 		t.put(5, 0, '=SUBTOTAL(109,A1:A4)')
 		t.put(6, 0, '=A6*10')
-		const shown = () => [2, 4, 5, 6].map((r) => t.show(r, 0))
-		expect(shown()).toEqual(['3', '7', '7', '70'])
+		t.put(7, 0, '=SUM(A1:A4)')
+		const shown = () => [2, 4, 5, 6, 7].map((r) => t.show(r, 0))
+		expect(shown()).toEqual(['3', '7', '7', '70', '10'])
 		const hide = (hidden: boolean) =>
 			setHidden(t.yDoc, t.sheet, 'row', [t.ids(1, 0).row], hidden)
 		hide(true)
-		expect(shown()).toEqual(['3', '7', '5', '50'])
+		expect(shown()).toEqual(['3', '7', '5', '50', '10'])
 		hide(false)
-		expect(shown()).toEqual(['3', '7', '7', '70'])
+		expect(shown()).toEqual(['3', '7', '7', '70', '10'])
+	})
+
+	test('a row comes and goes with its formulas', () => {
+		const t = setup()
+		s = t.session
+		t.put(0, 0, '2')
+		t.put(1, 0, '=A1*10')
+		t.put(4, 0, '=SUM(A1:A2)')
+		const from = t.ids(1, 0)
+		const input = t.session.input(t.sheet, from.row, from.col) as CellInput
+
+		// a peer's row arrives together with its cells
+		const peer = new Y.Doc()
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(t.yDoc))
+		const [row] = insertRows(peer, t.sheet, 1, 1)
+		setCells(peer, t.sheet, [{ row, col: from.col, input }])
+		Y.applyUpdate(t.yDoc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(t.yDoc)), 'peer')
+		expect([t.show(1, 0), t.show(5, 0)]).toEqual(['20', '42'])
+
+		userStep(t.session, t.sheet, null, () => deleteRows(t.yDoc, t.sheet, 1, 1))
+		expect(t.show(4, 0)).toBe('22')
+		expect(t.session.value(t.sheet, row, from.col)).toBeNull()
+		t.session.undo.undo()
+		expect([t.show(1, 0), t.show(5, 0)]).toEqual(['20', '42'])
+	})
+
+	test('after random row changes every value is that of a new session', () => {
+		// each column reads only the ones before it: no cycles
+		const texts = [
+			['1', '2', '30'],
+			['=SUM(A1:A8)', '=SUBTOTAL(109,A2:A9)', '=A3*2'],
+			['=SUM(A1:B9)', '=SUBTOTAL(109,B1:B6)', '=B4+1']
+		]
+		for (const seed of [1, 2, 3, 5, 8, 13]) {
+			const rnd = mulberry32(seed)
+			const int = (n: number) => Math.floor(rnd() * n)
+			const t = openSheet()
+			const peer = new Y.Doc()
+			const exchange = () => {
+				const missing = Y.encodeStateAsUpdate(t.yDoc, Y.encodeStateVector(peer))
+				Y.applyUpdate(peer, missing, 'peer')
+				Y.applyUpdate(
+					t.yDoc,
+					Y.encodeStateAsUpdate(peer, Y.encodeStateVector(t.yDoc)),
+					'peer'
+				)
+			}
+			for (let r = 0; r < 10; r++) {
+				for (let c = 0; c < 3; c++) t.put(r, c, texts[c][int(3)])
+			}
+			exchange()
+			// also cells that are gone by now: the engine must not keep a value for them
+			const seen = new Map<string, { row: RowId; col: ColId }>()
+			const values = (x: SheetSession) =>
+				Array.from(seen, ([key, { row, col }]) => [key, x.value(t.sheet, row, col)])
+
+			for (let i = 0; i < 60; i++) {
+				const doc = int(3) === 0 ? peer : t.yDoc
+				const sheet = getSheet(doc, t.sheet)
+				if (!sheet) throw new Error('no sheet')
+				const r = int(12)
+				const c = int(3)
+				const step = (fn: () => void) => userStep(t.s, t.sheet, null, fn)
+				const op = int(8)
+				if (op === 0) {
+					// the new row gets a cell in the same transaction
+					step(() =>
+						doc.transact(() => {
+							const col = sheet.colOrder.get(c)
+							const input = sheet.cells.get(sheet.rowOrder.get(r))?.get(col) ?? null
+							const [row] = insertRows(doc, t.sheet, int(12), 1 + int(3))
+							setCells(doc, t.sheet, [{ row, col, input }])
+						}, USER_ORIGIN)
+					)
+				} else if (op === 1) step(() => deleteRows(doc, t.sheet, r, 1 + int(3)))
+				else if (op === 2) {
+					step(() =>
+						setHidden(doc, t.sheet, 'row', [sheet.rowOrder.get(r)], int(2) === 0)
+					)
+				} else if (op === 3) t.s.undo.undo()
+				else if (op === 4) t.s.undo.redo()
+				else if (op === 5) exchange()
+				else step(() => t.put(r, c, texts[c][int(3)]))
+
+				const now = getSheet(t.yDoc, t.sheet)
+				if (!now) throw new Error('no sheet')
+				for (const [row, col] of eachCell(now)) seen.set(cellKey(row, col), { row, col })
+				const fresh = createSheetSession(t.yDoc, { locale: 'en', schedule: sync })
+				expect([seed, i, op, values(t.s)]).toEqual([seed, i, op, values(fresh)])
+				fresh.dispose()
+			}
+		}
 	})
 
 	test('a formula stored without its = is edited with one', () => {
@@ -625,8 +727,7 @@ describe('deleting the edge of a range', () => {
 			text(t, 0, 2),
 			session.formulaText(other, ax?.rows.idAt(0) as RowId, ax?.cols.idAt(0) as ColId)
 		]
-		session.undo.stopCapturing()
-		deleteRows(t.yDoc, t.sheet, 4, 1)
+		userStep(session, t.sheet, null, () => deleteRows(t.yDoc, t.sheet, 4, 1))
 		expect(texts()).toEqual(['=SUM($A1:A$4)', '=SUM(Sheet1!A1:A4)'])
 		session.undo.undo()
 		expect(texts()).toEqual(['=SUM($A1:A$5)', '=SUM(Sheet1!A1:A5)'])
@@ -879,6 +980,43 @@ test('only a range reaching the end of the virtual tail counts as whole lines', 
 	})
 	const drag = { r0: 0, c0: 0, r1: 149, c1: 1 }
 	expect(wholeLines(drag, 1100, 46)).toBe(drag)
+})
+
+test('without write access nothing is written', () => {
+	const yDoc = new Y.Doc()
+	ensureWorkbook(yDoc, 'en')
+	let allowed = true
+	const session = createSheetSession(yDoc, {
+		locale: 'en',
+		schedule: sync,
+		canWrite: () => allowed
+	})
+	s = session
+	const sheet = session.sheetIds()[0]
+	const put = (text: string) =>
+		userStep(session, sheet, null, () => session.commitInput(sheet, 0, 0, text))
+	expect(put('1')).toEqual({})
+	put('2')
+	// one step on either stack
+	expect(session.undo.undo()).not.toBeNull()
+
+	allowed = false
+	const vector = Y.encodeStateVector(yDoc)
+	// the vector alone misses deletions
+	const state = Y.encodeStateAsUpdate(yDoc)
+	let ran = false
+	const step = userStep(session, sheet, initialSelection(sheet), () => {
+		ran = true
+	})
+	expect([step, ran]).toEqual([undefined, false])
+	expect(session.commitInput(sheet, 0, 0, '3')).toEqual({})
+	expect(session.undo.undo()).toBeNull()
+	expect(session.undo.redo()).toBeNull()
+	expect(Y.encodeStateVector(yDoc)).toEqual(vector)
+	expect(Y.encodeStateAsUpdate(yDoc)).toEqual(state)
+
+	allowed = true
+	expect(session.undo.redo()).not.toBeNull()
 })
 
 test('a tab colour is its own undo step and goes back to its sheet', () => {

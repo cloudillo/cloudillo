@@ -275,6 +275,19 @@ describe('importXlsx', () => {
 		expect(isEmptyDoc(doc)).toBe(false)
 	})
 
+	it('writes nothing when write access is lost during the parsing', async () => {
+		const data = await build((wb) => {
+			wb.addWorksheet('S').getCell('A1').value = 1
+		})
+		const doc = freshDoc()
+		const before = Y.encodeStateAsUpdate(doc)
+		let allowed = true
+		const running = importXlsx(doc, data, { locale: 'en', parse, canWrite: () => allowed })
+		allowed = false
+		await expect(running).rejects.toThrow('Import failed')
+		expect(Y.encodeStateAsUpdate(doc)).toEqual(before)
+	})
+
 	it('treats formatting, extra sheets and names as content', async () => {
 		const data = await build((wb) => {
 			wb.addWorksheet('S').getCell('A1').value = 1

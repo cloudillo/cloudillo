@@ -8,6 +8,7 @@
 // reads as broken (`#REF!`) at evaluation time (formulas, names). The one exception: the copies of
 // a conditional format that concurrent deletes left behind become one rule again (`joinCopies`).
 
+import { deleteItems } from '@cloudillo/crdt'
 import * as Y from 'yjs'
 
 import { MergeIndex } from '../layout/merges'
@@ -144,14 +145,6 @@ function deleteKeys(
 ): void {
 	for (const key of Array.from(map.keys())) {
 		if (dead(key)) map.delete(key)
-	}
-}
-
-/** Delete array entries matching `dead` (evaluated in index order), deleting in reverse */
-function deleteItems<T>(arr: Y.Array<T>, dead: (item: T) => boolean): void {
-	const flags = arr.toArray().map(dead)
-	for (let i = flags.length - 1; i >= 0; i--) {
-		if (flags[i]) arr.delete(i, 1)
 	}
 }
 

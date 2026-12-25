@@ -20,30 +20,29 @@ import {
 	merge,
 	moveRange,
 	moveSheet,
+	pasteBlock,
 	setCells,
 	updateCFRule
 } from '../crdt/mutations'
 import { healOnLoad, mergeRankRange } from '../crdt/repair'
+import { createUndo } from '../crdt/undo'
 import { RankMap } from '../model/axis'
 import type { CellInput } from '../model/cell'
-import { type CellKey, type ColId, type RowId, type SheetId, splitCellKey } from '../model/ids'
+import {
+	type CellKey,
+	type ColId,
+	generateRowIds,
+	type RowId,
+	type SheetId,
+	splitCellKey
+} from '../model/ids'
 import { intersectRanges, type RankRange } from '../model/range'
 import { formatRefToken } from '../model/token'
+import { mulberry32 } from './helpers'
 
 const SEEDS = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233]
 const STEPS = 80
 const REMOTE = 'test:remote'
-
-function mulberry32(seed: number): () => number {
-	let a = seed >>> 0
-	return () => {
-		a = (a + 0x6d2b79f5) >>> 0
-		let t = a
-		t = Math.imul(t ^ (t >>> 15), t | 1)
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-	}
-}
 
 interface Replica {
 	doc: Y.Doc
@@ -229,6 +228,87 @@ describe('convergence fuzz', () => {
 			if (rnd() < 0.3) deliver(rnd() < 0.5 ? a : b, rnd, 1 + int(rnd, 3))
 		}
 		healAndCheck(a, b, rnd)
+	})
+})
+
+describe('spare rows', () => {
+	const rnd = mulberry32(7)
+
+	function open() {
+		const [a, b] = pair()
+		const sid = readSheetOrder(a.doc)[0]
+		const sheet = (r: Replica) => getSheet(r.doc, sid) as Sheet
+		const write = (r: Replica, row: number, input: CellInput | null) => {
+			const s = sheet(r)
+			setCells(r.doc, sid, [{ row: s.rowOrder.get(row), col: s.colOrder.get(0), input }])
+		}
+		const read = (r: Replica, row: number) => {
+			const s = sheet(r)
+			return s.cells.get(s.rowOrder.get(row))?.get(s.colOrder.get(0))
+		}
+		const rows = (r: Replica) => sheet(r).rowOrder.length
+		return { a, b, sid, sheet, write, read, rows }
+	}
+
+	it('two clients that write into them at once keep their rows', () => {
+		const { a, b, write, read, rows } = open()
+		write(a, 99, { v: 'last' })
+		expect(rows(a)).toBe(150)
+		syncAll(a, b, rnd)
+		write(a, 100, { v: 'A' })
+		write(b, 101, { v: 'B' })
+		healAndCheck(a, b, rnd)
+		for (const r of [a, b]) {
+			expect([99, 100, 101].map((row) => read(r, row))).toEqual([
+				{ v: 'last' },
+				{ v: 'A' },
+				{ v: 'B' }
+			])
+			expect(rows(r)).toBe(150)
+		}
+	})
+
+	it('come only when fewer than 20 rows follow the content', () => {
+		const { a, write, rows } = open()
+		write(a, 79, { v: 1 })
+		expect(rows(a)).toBe(100)
+		write(a, 99, null)
+		expect(rows(a)).toBe(100)
+		write(a, 80, { v: 1 })
+		expect(rows(a)).toBe(131)
+	})
+
+	it('a write past the end adds only the rows it needs', () => {
+		const { a, sid, sheet, rows } = open()
+		const ids = generateRowIds(3)
+		const entry = { row: ids[2], col: sheet(a).colOrder.get(0), input: { v: 1 } }
+		setCells(a.doc, sid, [entry], { extend: { rows: ids } })
+		expect(rows(a)).toBe(103)
+	})
+
+	it('a paste and a move add them too, unless told not to', () => {
+		for (const noSpares of [false, true]) {
+			const { a, sid, write, read, rows } = open()
+			const size = noSpares ? 100 : 150
+			pasteBlock(a.doc, sid, { r: 99, c: 1 }, [[{ input: { v: 1 } }]], { noSpares })
+			expect(rows(a)).toBe(size)
+			deleteRows(a.doc, sid, 100, size - 100)
+			write(a, 0, { v: 2 })
+			const from = { r0: 0, c0: 0, r1: 0, c1: 0 }
+			moveRange(a.doc, sid, from, { r: 99, c: 0 }, (f) => f, { noSpares })
+			expect(read(a, 99)).toEqual({ v: 2 })
+			expect(rows(a)).toBe(size)
+		}
+	})
+
+	it('stay when the edit that added them is undone', () => {
+		const { a, write, read, rows } = open()
+		const undo = createUndo(a.doc)
+		write(a, 99, { v: 1 })
+		undo.undo()
+		expect(read(a, 99)).toBeUndefined()
+		expect(rows(a)).toBe(150)
+		undo.destroy()
 	})
 })
 

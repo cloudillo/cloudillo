@@ -448,6 +448,8 @@ export function pasteCells(
 	if (!axis || !h || !w) return null
 	const t = pasteSize(sel, h, w, { rows: axis.rows.length, cols: axis.cols.length })
 	if (t.h * t.w > MAX_PASTE_CELLS) return 'past-end'
+	// spare rows would leave the end of the columns unfilled
+	const wholeCols = t.r === 0 && t.h >= axis.rows.length
 	const tc = tailCtx(session.yDoc, sheetId)
 	if (!tc.idAt('rows', t.r + t.h - 1) || !tc.idAt('cols', t.c + t.w - 1)) return 'past-end'
 	const locale = session.locale()
@@ -518,7 +520,8 @@ export function pasteCells(
 		pasteBlock(session.yDoc, sheetId, t, block, {
 			extend: tc.commit(),
 			merges: merged,
-			replaceMerges: !typed
+			replaceMerges: !typed,
+			noSpares: wholeCols
 		})
 	})
 	return { r0: t.r, c0: t.c, r1: t.r + t.h - 1, c1: t.c + t.w - 1 }
@@ -649,7 +652,10 @@ export function moveCells(
 		return changed ? (f.startsWith('=') ? '=' : '') + serialize(ast) : f
 	}
 	userStep(session, sheetId, sel, () => {
-		moveRange(session.yDoc, sheetId, g, to, rewrite, { extend: tc.commit() })
+		moveRange(session.yDoc, sheetId, g, to, rewrite, {
+			extend: tc.commit(),
+			noSpares: allRows
+		})
 	})
 	return target
 }

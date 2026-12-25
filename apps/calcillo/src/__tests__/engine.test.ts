@@ -3,7 +3,13 @@
 
 import { type CodecCtx, formulaFromInput } from '../engine/codec'
 import { findNameId } from '../engine/deps'
-import { Engine, type EngineUpdate, MAX_CACHED_CELLS, type WorkbookInput } from '../engine/engine'
+import {
+	Engine,
+	type EngineUpdate,
+	MAX_CACHED_CELLS,
+	type RowChanges,
+	type WorkbookInput
+} from '../engine/engine'
 import { MAX_OPS } from '../engine/parser'
 import { parseNumber } from '../engine/value'
 import { parseCellA1 } from '../model/a1'
@@ -27,7 +33,13 @@ import type { NamedRange } from '../model/records'
 const S1 = toSheetId('sheet1_00000')
 const S2 = toSheetId('sheet2_00000')
 const pad = (i: number, n: number) => String(i).padStart(n, '0')
-const NO: EngineUpdate = { cells: [], axisChanged: [], sheetsAdded: [], sheetsRemoved: [] }
+const NO: EngineUpdate = {
+	cells: [],
+	axisChanged: [],
+	hiddenChanged: [],
+	sheetsAdded: [],
+	sheetsRemoved: []
+}
 
 interface SheetData {
 	name: string
@@ -58,8 +70,11 @@ class Book implements WorkbookInput {
 		const d = this.sheets.get(s)
 		return d && { rows: new RankMap(d.rows), cols: new RankMap(d.cols) }
 	}
-	cells(s: SheetId): Iterable<[CellKey, CellInput]> {
-		return this.sheets.get(s)?.cells ?? []
+	cells(s: SheetId, rows?: Iterable<RowId>): Iterable<[CellKey, CellInput]> {
+		const all = [...(this.sheets.get(s)?.cells ?? [])]
+		if (!rows) return all
+		const only = new Set(rows)
+		return all.filter(([key]) => only.has(splitCellKey(key).row))
 	}
 	input(s: SheetId, k: CellKey) {
 		return this.sheets.get(s)?.cells.get(k)
@@ -256,11 +271,80 @@ describe('Engine — cycles', () => {
 	})
 })
 
+describe('Engine — row changes', () => {
+	const changes = (added: RowId[], removed: RowId[]): RowChanges => ({
+		added: new Set(added),
+		removed: new Set(removed)
+	})
+
+	/** Three formulas on A1; `reads` gets the rows of each `cells` call, null for a whole sheet */
+	function rows() {
+		const t = setup({ A1: 1, C1: '=A1+1', C2: '=A1+2', C3: '=A1+3' })
+		const data = t.book.sheets.get(S1) as SheetData
+		const reads: (RowId[] | null)[] = []
+		const read = t.book.cells.bind(t.book)
+		t.book.cells = (s, only) => {
+			reads.push(only ? [...only] : null)
+			return read(s, only)
+		}
+		const update = (r: RowChanges | null) => {
+			t.engine.update({ ...NO, axisChanged: [{ sheet: S1, rows: r }] })
+			t.engine.recalc()
+		}
+		/** How many formulas an edit of A1 evaluates */
+		const evals = (v: number) => {
+			t.engine.evalCount = 0
+			t.edit('A1', v)
+			return t.engine.evalCount
+		}
+		return { ...t, data, reads, update, evals, c: data.cols[2] }
+	}
+
+	it('reads only the rows given, and drops the formulas of a deleted one', () => {
+		const { engine, val, data, reads, update, evals, c } = rows()
+		const gone = data.rows[1]
+		const fresh = toRowId('new000001')
+		data.rows.splice(1, 1)
+		data.cells.delete(cellKey(gone, c))
+		data.rows.push(fresh)
+		data.cells.set(cellKey(fresh, c), data.cells.get(cellKey(data.rows[0], c)) as CellInput)
+		update(changes([fresh], [gone]))
+		expect(reads).toEqual([[fresh, gone]])
+		expect(engine.value(S1, fresh, c)).toBe(2)
+		expect(engine.value(S1, gone, c)).toBeNull()
+		expect(evals(10)).toBe(3)
+		expect([val('C1'), val('C2'), engine.value(S1, fresh, c)]).toEqual([11, 13, 11])
+	})
+
+	it('re-reads a row in both sets, and keeps the formulas of a removed one with cells', () => {
+		const { engine, val, data, update, evals, c } = rows()
+		const [first, second, third] = data.rows
+		data.cells.set(cellKey(second, c), data.cells.get(cellKey(third, c)) as CellInput)
+		update(changes([second], [second]))
+		expect(val('C2')).toBe(4)
+		// out of the order, but its cells are there: a new engine would load them too
+		data.rows.splice(2, 1)
+		update(changes([], [third]))
+		expect(evals(10)).toBe(3)
+		expect(engine.value(S1, third, c)).toBe(13)
+		expect(engine.value(S1, first, c)).toBe(11)
+	})
+
+	it('null reads the whole sheet, a hidden line nothing', () => {
+		const { engine, reads, update } = rows()
+		update(null)
+		expect(reads).toEqual([null])
+		// the dependents are still due
+		expect(engine.update({ ...NO, hiddenChanged: [S1] }).size).toBe(3)
+		expect(reads).toHaveLength(1)
+	})
+})
+
 describe('Engine — #REF! after structural deletes', () => {
 	it('row delete at a range end is #REF!', () => {
 		const { engine, book, val } = setup({ A1: 1, A2: 2, A3: 3, C1: '=SUM(A1:A3)' })
 		book.sheets.get(S1)?.rows.splice(2, 1)
-		engine.update({ ...NO, axisChanged: [S1] })
+		engine.update({ ...NO, axisChanged: [{ sheet: S1, rows: null }] })
 		engine.recalc()
 		expect(val('C1')).toEqual(err('#REF!'))
 	})
@@ -775,7 +859,7 @@ describe('Engine — volatile formulas spread over slices', () => {
 			['=E1', false]
 		] as const) {
 			const { engine } = setup({ A1: f, E1: 1 })
-			engine.update({ ...NO, axisChanged: [S2] })
+			engine.update({ ...NO, axisChanged: [{ sheet: S2, rows: null }] })
 			expect([f, engine.hasPending()]).toEqual([f, due])
 		}
 	})
@@ -816,7 +900,7 @@ describe('ROW, COLUMN, ROWS and COLUMNS', () => {
 		})
 		const rows = book.sheets.get(S1)?.rows
 		rows?.splice(1, 0, toRowId('new000001'))
-		engine.update({ ...NO, axisChanged: [S1] })
+		engine.update({ ...NO, axisChanged: [{ sheet: S1, rows: null }] })
 		engine.recalc()
 		expect([val('C1'), val('C4'), val('D4')]).toEqual([1, 4, 4])
 	})

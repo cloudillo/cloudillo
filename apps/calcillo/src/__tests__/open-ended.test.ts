@@ -33,9 +33,15 @@ import { cut, openSheet } from './helpers'
 
 function open(doc?: Y.Doc) {
 	const { yDoc, s, sheet, ids: at, formula: text } = openSheet({ yDoc: doc })
-	const put = (r: number, c: number, text: string, validate = false) =>
-		s.commitInput(sheet, r, c, text, { validate })
 	const rowOrder = () => getSheet(yDoc, sheet)?.rowOrder.toArray() ?? []
+	/** Without the spare rows that a write near the end adds: the cases count rows */
+	const put = (r: number, c: number, text: string, validate = false) => {
+		const rows = rowOrder().length
+		const out = s.commitInput(sheet, r, c, text, { validate })
+		const spare = rowOrder().length - rows
+		if (spare > 0) deleteRows(yDoc, sheet, rows, spare)
+		return out
+	}
 	const lengths = () => [rowOrder().length, getSheet(yDoc, sheet)?.colOrder.length]
 	/** What `read` gives while the cell holds `value` */
 	const during = <R>(r: number, c: number, value: string, read: () => R): R => {

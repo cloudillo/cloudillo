@@ -5,7 +5,7 @@
 // → one scheduled recalc → subscriber notification. Writes go only through crdt/mutations.
 
 import { isDateFormat, isPercentFormat } from 'numfmt'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 
 import {
 	eachCell,
@@ -32,7 +32,13 @@ import {
 	type SheetAxes
 } from '../engine/codec'
 import { engineKey, splitEngineKey } from '../engine/deps'
-import { type CellChange, Engine, type EngineOptions, type WorkbookInput } from '../engine/engine'
+import {
+	type AxisChange,
+	type CellChange,
+	Engine,
+	type EngineOptions,
+	type WorkbookInput
+} from '../engine/engine'
 import { FUNCS } from '../engine/funcs/index'
 import { isErr, type Matrix, type Scalar, topLeft, type Value } from '../engine/value'
 import type { CfResult } from '../format/condfmt'
@@ -77,6 +83,8 @@ export interface SheetSessionOptions {
 	/** Default: once per animation frame */
 	schedule?: Scheduler
 	engine?: EngineOptions
+	/** Asked before every user write, undo and redo. Default: always allowed */
+	canWrite?: () => boolean
 }
 
 /** What a commit came to; `error`: nothing was written */
@@ -89,6 +97,8 @@ export interface CommitResult {
 
 export interface SheetSession {
 	yDoc: Y.Doc
+	/** When false, `userStep`, `commitInput` and `undo` write nothing */
+	canWrite(): boolean
 	engine: Engine
 	locale(): string
 	sheetIds(): SheetId[]
@@ -116,14 +126,15 @@ export interface SheetSession {
 	/**
 	 * A number is a rank (a virtual-tail cell has no id yet); '' clears the cell. `validate`
 	 * checks a literal against the cell's validation rule. `error` is an i18n key, or with
-	 * `verbatim` text of the document, which is shown as it is
+	 * `verbatim` text of the document, which is shown as it is. `noSpares`: content near the last
+	 * row adds no spare rows
 	 */
 	commitInput(
 		sheetId: SheetId,
 		row: RowId | number,
 		col: ColId | number,
 		text: string,
-		opts?: { validate?: boolean }
+		opts?: { validate?: boolean; noSpares?: boolean }
 	): CommitResult
 	subscribe(cb: (dirty: SessionDirty) => void): () => void
 	/**
@@ -176,6 +187,7 @@ const frame: Scheduler = (fn) => {
 export function createSheetSession(yDoc: Y.Doc, opts: SheetSessionOptions): SheetSession {
 	const wb = getWorkbook(yDoc)
 	const schedule = opts.schedule ?? frame
+	const canWrite = opts.canWrite ?? (() => true)
 	// checked once per value: every displayed cell asks
 	let rawLocale: unknown
 	let docLocale = opts.locale
@@ -200,10 +212,21 @@ export function createSheetSession(yDoc: Y.Doc, opts: SheetSessionOptions): Shee
 			const sh = getSheet(yDoc, s)
 			return sh ? readSheetAxis(sh) : undefined
 		},
-		*cells(s) {
+		*cells(s, rows) {
 			const sh = getSheet(yDoc, s)
 			if (!sh) return
-			for (const [row, col, inp] of eachCell(sh)) yield [cellKey(row, col), inp]
+			if (!rows) {
+				for (const [row, col, inp] of eachCell(sh)) yield [cellKey(row, col), inp]
+				return
+			}
+			for (const row of rows) {
+				const rowMap: unknown = sh.cells.get(row)
+				if (!(rowMap instanceof Y.Map)) continue
+				for (const col of rowMap.keys() as Iterable<ColId>) {
+					const inp = readCell(sh, row, col)
+					if (inp) yield [cellKey(row, col), inp]
+				}
+			}
 		},
 		input: (s, key) => {
 			const { row, col } = splitCellKey(key)
@@ -299,19 +322,20 @@ export function createSheetSession(yDoc: Y.Doc, opts: SheetSessionOptions): Shee
 		const sheetsRemoved = [...known].filter((s) => !now.has(s))
 		known = now
 		const cells: CellChange[] = []
-		const axisChanged: SheetId[] = []
+		const axisChanged: AxisChange[] = []
+		const hiddenChanged: SheetId[] = []
 		for (const [sheet, sc] of cs.sheets) {
 			pend.sheets.add(sheet)
-			if (sc.axis.rows || sc.axis.cols || sc.sizes || sc.ranges || sc.meta) {
-				pend.structure = true
-			}
+			const axis = sc.axis.rows || sc.axis.cols
+			if (axis || sc.hidden || sc.sizes || sc.ranges || sc.meta) pend.structure = true
 			if (!now.has(sheet) || sheetsAdded.includes(sheet)) continue
 			for (const key of sc.cells) {
 				cells.push({ sheet, key })
 				pend.cells.add(engineKey(sheet, key))
 			}
 			for (const key of sc.styles) pend.cells.add(engineKey(sheet, key))
-			if (sc.axis.rows || sc.axis.cols) axisChanged.push(sheet)
+			if (axis) axisChanged.push({ sheet, rows: sc.rows })
+			if (sc.hidden) hiddenChanged.push(sheet)
 		}
 		const w = cs.workbook
 		if (w.order || w.names || w.styles || sheetsAdded.length || sheetsRemoved.length) {
@@ -320,6 +344,7 @@ export function createSheetSession(yDoc: Y.Doc, opts: SheetSessionOptions): Shee
 		for (const ek of engine.update({
 			cells,
 			axisChanged,
+			hiddenChanged,
 			sheetsAdded,
 			sheetsRemoved,
 			...(w.names && { names: src.names() })
@@ -404,8 +429,9 @@ export function createSheetSession(yDoc: Y.Doc, opts: SheetSessionOptions): Shee
 		row: RowId | number,
 		col: ColId | number,
 		text: string,
-		opts: { validate?: boolean } = {}
+		opts: { validate?: boolean; noSpares?: boolean } = {}
 	): CommitResult => {
+		if (!canWrite()) return {}
 		const ctx = readCodecCtx(yDoc, sheetId)
 		const axes = ctx.axes.get(sheetId)
 		if (!axes) return { error: '#REF!' }
@@ -448,17 +474,19 @@ export function createSheetSession(yDoc: Y.Doc, opts: SheetSessionOptions): Shee
 		yDoc.transact(() => {
 			for (const [sid, ids] of extend) if (sid !== sheetId) extendAxis(yDoc, sid, ids)
 			setCells(yDoc, sheetId, [{ row: rowId, col: colId, input: cell }], {
-				extend: extend.get(sheetId)
+				extend: extend.get(sheetId),
+				noSpares: opts.noSpares
 			})
 			if (numFmt) applyStyle(yDoc, sheetId, { r0, c0, r1: r0, c1: c0 }, { numFmt })
 		}, USER_ORIGIN)
 		return notice ? { notice } : {}
 	}
 
-	const undo = createUndo(yDoc)
+	const undo = createUndo(yDoc, canWrite)
 
 	const session: SheetSession = {
 		yDoc,
+		canWrite,
 		engine,
 		locale,
 		sheetIds: () => readSheetOrder(yDoc),

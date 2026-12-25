@@ -50,7 +50,8 @@ export interface WorkbookInput {
 	sheetName(sheet: SheetId): string | undefined
 	/** Current rank maps (cache them per axis revision); undefined for a missing sheet */
 	axes(sheet: SheetId): SheetAxes | undefined
-	cells(sheet: SheetId): Iterable<[CellKey, CellInput]>
+	/** With `rows` only their cells are needed; giving more is allowed, only slower */
+	cells(sheet: SheetId, rows?: Iterable<RowId>): Iterable<[CellKey, CellInput]>
 	input(sheet: SheetId, key: CellKey): CellInput | undefined
 	names(): ReadonlyMap<NameId, NamedRange>
 	/** Whether the user hid the row (SUBTOTAL 101-111); absent means every row is visible */
@@ -62,9 +63,23 @@ export interface CellChange {
 	key: CellKey
 }
 
+/** Rows that came, went, or had all their cells replaced; a row may be in both sets */
+export interface RowChanges {
+	added: Set<RowId>
+	removed: Set<RowId>
+}
+
+export interface AxisChange {
+	sheet: SheetId
+	/** null: not known, or the columns changed; the whole sheet is read again */
+	rows: RowChanges | null
+}
+
 export interface EngineUpdate {
 	cells: CellChange[]
-	axisChanged: SheetId[]
+	axisChanged: AxisChange[]
+	/** Sheets where only lines were hidden or shown (SUBTOTAL 101-111): no input is read again */
+	hiddenChanged: SheetId[]
 	sheetsAdded: SheetId[]
 	sheetsRemoved: SheetId[]
 	/** The full current names map, when it changed */
@@ -208,10 +223,11 @@ export class Engine {
 			else if (this.formulas.has(ek)) this.removeFormula(ek)
 			seeds.add(ek)
 		}
-		for (const sheet of ch.axisChanged) {
+		for (const { sheet, rows } of ch.axisChanged) {
 			addAll(this.graph.sheetDependents(sheet))
-			this.resyncSheet(sheet, seeds)
+			this.resyncSheet(sheet, rows, seeds)
 		}
+		for (const sheet of ch.hiddenChanged) addAll(this.graph.sheetDependents(sheet))
 		if (ch.names) {
 			const prev = this.names
 			const next = ch.names
@@ -373,13 +389,16 @@ export class Engine {
 	}
 
 	/**
-	 * Re-read every formula of a sheet: a row map added with content in the same transaction, or a
-	 * deleted row, reaches us only as an axis change. Full sheet scan per axis change;
-	 * carry the added/removed row ids in `EngineUpdate` if that shows up in profiles.
+	 * Re-read the formulas of the changed rows, or of the whole sheet when `rows` is null: a row map
+	 * added with content in the same transaction, or a deleted row, reaches us only as an axis
+	 * change. Removed rows are read too: one that lost its place in the order but still has cells
+	 * keeps its formulas, as in `load`.
 	 */
-	private resyncSheet(sheet: SheetId, dirty: Set<string>): void {
+	private resyncSheet(sheet: SheetId, rows: RowChanges | null, dirty: Set<string>): void {
+		const only = rows ? new Set([...rows.added, ...rows.removed]) : undefined
+		if (only?.size === 0) return
 		const seen = new Set<string>()
-		for (const [key, input] of this.source().cells(sheet)) {
+		for (const [key, input] of this.source().cells(sheet, only)) {
 			if (!('f' in input)) continue
 			const ek = engineKey(sheet, key)
 			seen.add(ek)
@@ -387,8 +406,8 @@ export class Engine {
 			this.setFormula(ek, sheet, key, input.f)
 			dirty.add(ek)
 		}
-		for (const ek of [...this.formulas.keys()]) {
-			if (!ek.startsWith(sheet) || seen.has(ek)) continue
+		for (const [ek, fm] of this.formulas) {
+			if (fm.sheet !== sheet || (only && !only.has(fm.row)) || seen.has(ek)) continue
 			this.removeFormula(ek)
 			dirty.add(ek)
 		}

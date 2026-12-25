@@ -104,7 +104,7 @@ export function useSheetDialogs({
 		const res = userStep(session, sheetId, selRef.current ?? null, () =>
 			session.commitInput(sheetId, row, col, text, { validate: true })
 		)
-		showNotice(res.notice)
+		showNotice(res?.notice)
 	}
 	/** Opens the hyperlink dialog on the active cell; undefined for a virtual-tail cell (no ids) */
 	function linkOpener(s: Selection) {

@@ -101,7 +101,7 @@ export function SheetTabs({
 		while (nameTaken(`${t('Sheet')}${n}`, all)) n++
 		const name = `${t('Sheet')}${n}`
 		const id = userStep(session, sheetId, null, () => addSheet(yDoc, name))
-		onSelect(id)
+		if (id) onSelect(id)
 	}
 	const rename = async (id: SheetId, value: string) => {
 		setRenaming(null)

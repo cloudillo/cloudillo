@@ -37,6 +37,7 @@ class FakeProvider {
 		for (const [t, cb] of this.listeners) if (t === type) cb(...args)
 	}
 	disconnect = jest.fn()
+	messageHandlers = [jest.fn()]
 	/** The server closes a fresh connection */
 	close(code: number) {
 		this.ws = { onclose: this.reconnect }

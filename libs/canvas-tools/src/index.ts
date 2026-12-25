@@ -156,6 +156,9 @@ export {
 	sortStops,
 	updateStop
 } from './utils/gradient'
+export type { PresenceBox } from './utils/presence-box'
+export { isPresenceBox, isSize, MAX_PRESENCE_BOXES } from './utils/presence-box'
+export { refitHeight } from './utils/refit-height'
 // Stacking utilities
 export type { FindStackedOptions, StackableObject, ZOrderOp } from './utils/stacking'
 export {

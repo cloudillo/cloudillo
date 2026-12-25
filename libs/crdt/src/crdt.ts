@@ -42,6 +42,7 @@ import {
 } from './close-policy.js'
 import { CrdtPersistence, docEpoch } from './crdt-persistence.js'
 import { largeUpdateSocket } from './large-update-socket.js'
+import { skipKnownUpdates } from './skip-known-updates.js'
 
 // ============================================
 // CRDT DOCUMENT FUNCTIONS
@@ -228,6 +229,7 @@ export async function openYDoc(
 		// ones: a restore gives any document a new epoch too
 		disableBc: true
 	})
+	skipKnownUpdates(wsProvider)
 	Object.assign(wsProvider, {
 		markReplaced: (reason?: string) => replaced(reason, { quiet: bus.embedMode === 'migrate' })
 	})

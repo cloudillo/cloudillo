@@ -15,7 +15,8 @@ import * as React from 'react'
 import type * as Y from 'yjs'
 
 import { deltaToLines } from '../delta-parser'
-import { type ResolvedRunStyle, resolveRunStyle } from '../measure'
+import { resolveRunStyle } from '../measure'
+import { lineAttrs, resolvedToCSS, runText, textBlockCSS } from '../text-css'
 import type { BaseTextStyle, ContainerStyle, DeltaOp, TextLine, TextRun } from '../types'
 
 export interface RichTextDisplayProps {
@@ -34,43 +35,10 @@ export interface RichTextDisplayProps {
 	isPlaceholder?: boolean
 }
 
-/**
- * Convert resolved run style to CSS properties
- */
-function resolvedToCSS(resolved: ResolvedRunStyle): React.CSSProperties {
-	const style: React.CSSProperties = {
-		fontFamily: resolved.fontFamily,
-		fontSize: `${resolved.fontSize}px`,
-		fontWeight: resolved.fontWeight,
-		fontStyle: resolved.fontItalic ? 'italic' : 'normal',
-		color: resolved.color
-	}
-
-	const decorations: string[] = []
-	if (resolved.underline) decorations.push('underline')
-	if (resolved.strikethrough) decorations.push('line-through')
-	if (decorations.length > 0) {
-		style.textDecoration = decorations.join(' ')
-	}
-
-	if (resolved.letterSpacing && resolved.letterSpacing !== 0) {
-		style.letterSpacing = `${resolved.letterSpacing}px`
-	}
-
-	return style
-}
-
 const VERTICAL_ALIGN_CSS: Record<string, string> = {
 	top: 'flex-start',
 	middle: 'center',
 	bottom: 'flex-end'
-}
-
-const TEXT_ALIGN_CSS: Record<string, React.CSSProperties['textAlign']> = {
-	left: 'left',
-	center: 'center',
-	right: 'right',
-	justify: 'justify'
 }
 
 export function RichTextDisplay({
@@ -127,7 +95,7 @@ export function RichTextDisplay({
 						textDecoration: 'underline'
 					}}
 				>
-					{run.text || '\u00A0'}
+					{runText(run)}
 				</a>
 			)
 		}
@@ -143,51 +111,23 @@ export function RichTextDisplay({
 						pointerEvents: 'none'
 					}}
 				>
-					{run.text || '\u00A0'}
+					{runText(run)}
 				</span>
 			)
 		}
 
 		return (
 			<span key={index} style={css}>
-				{run.text || '\u00A0'}
+				{runText(run)}
 			</span>
 		)
 	}
 
-	const renderLine = (line: TextLine, index: number) => {
-		const lineStyle: React.CSSProperties = {
-			minHeight: `${baseStyle.fontSize * baseStyle.lineHeight}px`
-		}
-
-		// List rendering via CSS classes (styled in prezillo/style.css)
-		if (line.listType === 'bullet') {
-			return (
-				<div key={index} className="rt-list-bullet" style={lineStyle}>
-					{line.runs.map((run, i) => renderRun(run, i))}
-				</div>
-			)
-		}
-
-		if (line.listType === 'ordered' && line.listIndex !== undefined) {
-			return (
-				<div
-					key={index}
-					className="rt-list-ordered"
-					style={lineStyle}
-					data-index={line.listIndex}
-				>
-					{line.runs.map((run, i) => renderRun(run, i))}
-				</div>
-			)
-		}
-
-		return (
-			<div key={index} style={lineStyle}>
-				{line.runs.map((run, i) => renderRun(run, i))}
-			</div>
-		)
-	}
+	const renderLine = (line: TextLine, index: number) => (
+		<div key={index} {...lineAttrs(line, baseStyle)}>
+			{line.runs.map((run, i) => renderRun(run, i))}
+		</div>
+	)
 
 	const containerCSS: React.CSSProperties = {
 		width: '100%',
@@ -199,18 +139,8 @@ export function RichTextDisplay({
 	}
 
 	const innerCSS: React.CSSProperties & Record<string, string | number | undefined> = {
-		width: '100%',
-		fontFamily: baseStyle.fontFamily,
-		fontSize: `${baseStyle.fontSize}px`,
-		fontWeight: baseStyle.fontWeight,
-		fontStyle: baseStyle.fontItalic ? 'italic' : 'normal',
-		color: isPlaceholder ? '#999999' : baseStyle.fill,
-		lineHeight: baseStyle.lineHeight,
-		letterSpacing: `${baseStyle.letterSpacing}px`,
-		textAlign: TEXT_ALIGN_CSS[baseStyle.textAlign],
-		wordWrap: 'break-word',
-		whiteSpace: 'pre-wrap',
-		overflowWrap: 'break-word'
+		...textBlockCSS(baseStyle),
+		...(isPlaceholder && { color: '#999999' })
 	}
 
 	// Set custom bullet icon CSS variable if provided

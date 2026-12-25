@@ -51,6 +51,7 @@
 	},
 	"dependencies": {
 		"@cloudillo/core": "workspace:^",
+		"lib0": "0.2.121",
 		"y-protocols": "1.0.7",
 		"y-websocket": "3.1.0",
 		"yjs": "13.6.33"
@@ -59,7 +60,6 @@
 		"@types/jest": "^30.0.0",
 		"@typescript/native": "npm:typescript@^7.1.2",
 		"jest": "^30.5.2",
-		"lib0": "0.2.121",
 		"rimraf": "^6.1.6",
 		"ts-jest": "^29.4.15",
 		"tslib": "^2.9.1",

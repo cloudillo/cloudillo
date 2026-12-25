@@ -31,6 +31,7 @@ export {
 	useProfileBadges,
 	useProfiles
 } from './profile-cache.js'
+export * from './useDocEditor.js'
 export * from './useFileImage.js'
 export type { RtdbDocumentResult, UseRtdbDocumentOptions } from './useRtdbDocument.js'
 export { useRtdbDocument } from './useRtdbDocument.js'

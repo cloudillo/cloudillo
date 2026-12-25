@@ -21,6 +21,7 @@ class FakeProvider {
 	awareness = { setLocalState: jest.fn() }
 	destroy = jest.fn()
 	once = jest.fn()
+	messageHandlers = [jest.fn()]
 	private listeners: (() => void)[] = []
 	constructor(
 		public serverUrl: string,

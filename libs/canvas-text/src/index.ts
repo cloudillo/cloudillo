@@ -15,6 +15,12 @@ export type { CaretPoint, RichTextEditorProps } from './components/RichTextEdito
 export { RichTextEditor } from './components/RichTextEditor'
 // Measurement
 export { measureTextWidth } from './measure'
+export type { MeasureTextOptions } from './measure-height'
+export {
+	clearTextMeasurements,
+	measureRichTextHeight,
+	useTextMeasureRev
+} from './measure-height'
 // SVG export
 export { createRichTextSVGElement } from './svg-export'
 // Types

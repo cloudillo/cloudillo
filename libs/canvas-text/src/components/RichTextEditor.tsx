@@ -34,8 +34,20 @@ export interface RichTextEditorProps {
 	width: number
 	height: number
 	yText: Y.Text
+	/**
+	 * Shown while the text is empty, in the base style. The app styles it, by
+	 * `.ql-editor.ql-blank::before` with `content: attr(data-placeholder)`.
+	 */
+	placeholder?: string
 	baseStyle: BaseTextStyle
 	onSave: () => void
+	/**
+	 * Ctrl/Cmd+Z inside the editor. Key events do not leave the editor, so without this the key
+	 * does nothing.
+	 */
+	onUndo?: () => void
+	/** Ctrl/Cmd+Shift+Z or Ctrl+Y inside the editor. */
+	onRedo?: () => void
 	/**
 	 * Where the pointer was when editing started.
 	 *
@@ -62,8 +74,6 @@ export interface RichTextEditorProps {
 	onSetDragFlag?: () => void
 	/** Rotation transform string for the wrapping group */
 	rotationTransform?: string
-	/** Callback when editor content height changes (for auto-grow) */
-	onHeightChange?: (height: number) => void
 	/**
 	 * Screen-reader-only instruction for leaving the editor. Required by WCAG 2.1.2: Tab indents
 	 * inside Quill, so the way out has to be announced rather than discovered.
@@ -139,8 +149,11 @@ export function RichTextEditor({
 	width,
 	height,
 	yText,
+	placeholder = '',
 	baseStyle,
 	onSave,
+	onUndo,
+	onRedo,
 	caretPoint,
 	awareness,
 	quillRef,
@@ -150,14 +163,12 @@ export function RichTextEditor({
 	shouldIgnoreBlur,
 	onSetDragFlag,
 	rotationTransform,
-	onHeightChange,
 	exitHint = 'Press Escape or Control+Enter to finish editing.'
 }: RichTextEditorProps) {
 	const editorRef = React.useRef<HTMLDivElement>(null)
 	const quillInstanceRef = React.useRef<Quill | null>(null)
 	const bindingRef = React.useRef<QuillBinding | null>(null)
 	const isReadyRef = React.useRef(false)
-	const [editorHeight, setEditorHeight] = React.useState(height)
 	const hintId = React.useId()
 
 	// Initialize Quill
@@ -168,7 +179,8 @@ export function RichTextEditor({
 			theme: false as unknown as string, // No theme — we style it ourselves
 			modules: {
 				toolbar: false, // No toolbar — formatting from properties panel
-				history: false // Yjs handles undo/redo
+				// Undo is the caller's (`onUndo`). `false` would leave this module on
+				history: { maxStack: 0 }
 			},
 			placeholder: ''
 		})
@@ -192,20 +204,8 @@ export function RichTextEditor({
 			isReadyRef.current = true
 		}, 50)
 
-		// Observe content changes for height auto-resize
-		const handleTextChange = () => {
-			if (editorRef.current) {
-				const scrollHeight = editorRef.current.scrollHeight
-				const newHeight = Math.max(scrollHeight, height)
-				setEditorHeight(newHeight)
-				onHeightChange?.(newHeight)
-			}
-		}
-		quill.on('text-change', handleTextChange)
-
 		return () => {
 			clearTimeout(timer)
-			quill.off('text-change', handleTextChange)
 			binding.destroy()
 			bindingRef.current = null
 			quillInstanceRef.current = null
@@ -213,6 +213,14 @@ export function RichTextEditor({
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [yText])
+
+	// Quill reads its own option only once. After the effect above, so a new Quill gets it too
+	// Plain text in the base style, without the formatting and lists of the source; render
+	// a RichTextDisplay behind the empty editor if that matters
+	React.useEffect(() => {
+		if (quillInstanceRef.current)
+			quillInstanceRef.current.root.dataset.placeholder = placeholder
+	}, [placeholder, yText])
 
 	/*
 	 * Escape and Ctrl/Cmd+Enter both mean "done": step out of edit mode, keeping what was typed.
@@ -227,10 +235,19 @@ export function RichTextEditor({
 			if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
 				e.preventDefault()
 				onSave()
+			} else if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+				const key = e.key.toLowerCase()
+				const redo =
+					(key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.shiftKey)
+				const handler = redo ? onRedo : key === 'z' ? onUndo : undefined
+				if (handler) {
+					e.preventDefault()
+					handler()
+				}
 			}
 			e.stopPropagation()
 		},
-		[onSave]
+		[onSave, onUndo, onRedo]
 	)
 
 	// Handle blur (save on blur)
@@ -330,7 +347,7 @@ export function RichTextEditor({
 					x={x - BORDER_WIDTH / 2}
 					y={y - BORDER_WIDTH / 2}
 					width={width + BORDER_WIDTH}
-					height={editorHeight + BORDER_WIDTH}
+					height={height + BORDER_WIDTH}
 					fill="none"
 					stroke="#0066ff"
 					strokeWidth={BORDER_WIDTH}
@@ -342,7 +359,7 @@ export function RichTextEditor({
 				x={x}
 				y={y}
 				width={width}
-				height={editorHeight}
+				height={height}
 				style={{ overflow: 'visible' }}
 			>
 				<div style={innerCSS} onClick={() => quillInstanceRef.current?.focus()}>

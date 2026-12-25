@@ -9,6 +9,43 @@ has the same version number `X.Y.Z`. The format follows
 Every release has a **Security** section: security fixes and hardening in the web client.
 `release.sh` in cloudillo-rs refuses a tag whose version has no section here.
 
+## [Unreleased]
+
+### Security
+- Ideallo: malformed live previews and cursors from another user are ignored; one could crash the
+  board for everyone who had it open.
+
+### Added
+- `@cloudillo/crdt`: `createEditor()`, guarded edits with one undo step per user action;
+  `createLivePresence()`, throttled live previews; `dropRepeats()` and `deleteItems()`,
+  which remove repeated or matching array items.
+- `@cloudillo/react`: `useDocEditor()` and `useSelectionEdit()` hooks for the canvas apps.
+- `@cloudillo/canvas-tools`: `refitHeight()`, `isPresenceBox()`, `isSize()`, the `PresenceBox` type
+  and `MAX_PRESENCE_BOXES`.
+- `@cloudillo/canvas-text`: `measureRichTextHeight()`, `useTextMeasureRev()` and
+  `clearTextMeasurements()`; `RichTextEditor` has a `placeholder` prop, styled by the app.
+- Prezillo: a text box can grow to fit its text.
+- Pagillo: the layout engine can be restarted without a reload, and a font that failed to load is
+  retried, automatically or with a button.
+
+### Changed
+- Prezillo: the property fields of an object are disabled while it or its layer is locked.
+- Prezillo: a text from a template follows the template's text until something is typed into it. Its
+  editor opens empty, with the template's text as a hint. To make the box blank, delete its own text or
+  unlock *Content* in the properties panel; the reset button there brings the template's text back.
+- Calcillo: text written near the last row adds spare rows below.
+- Ideallo: several selected objects can no longer be resized or rotated together; they get an
+  outline without handles.
+
+### Fixed
+- Undo restores the whole text after the server has echoed an edit; it could restore only a part.
+- Calcillo, Ideallo, Pagillo, Prezillo: edits, imports, undo and redo stop when write
+  access is lost.
+
+### Removed
+- `@cloudillo/canvas-text`: `RichTextEditor` no longer has `onHeightChange` and no longer grows by
+  itself. Pass the height to show as `height`; `measureRichTextHeight()` gives what the text needs.
+
 ## [0.8.23] - 2026-12-15
 
 ### Security

@@ -5,12 +5,12 @@ import { createComponent, mergeClasses } from '@cloudillo/react'
 import * as React from 'react'
 
 import type { GradientStop } from '../../types/gradient.js'
-import { addStop, getColorAtPosition, sortStops } from '../../utils/gradient.js'
+import { addStop, getColorAtPosition, gradientToCSS, sortStops } from '../../utils/gradient.js'
 
 export interface GradientBarProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'> {
 	/** Current color stops */
 	stops: GradientStop[]
-	/** Called when stops change */
+	/** Called when a stop is added, removed or dropped at a new place */
 	onChange: (stops: GradientStop[]) => void
 	/** Called during drag for live preview */
 	onPreview?: (stops: GradientStop[]) => void
@@ -43,19 +43,19 @@ export const GradientBar = createComponent<HTMLDivElement, GradientBarProps>(
 		const [dragStartY, setDragStartY] = React.useState(0)
 		const [dragStartPos, setDragStartPos] = React.useState(0)
 		const [isDraggedOut, setIsDraggedOut] = React.useState(false)
+		// A mere click on a stop changes nothing
+		const movedRef = React.useRef(false)
 
 		// Sort stops for display
 		const sortedStops = React.useMemo(() => sortStops(stops), [stops])
 
 		// Generate CSS gradient for the bar background
 		const gradientCSS = React.useMemo(() => {
-			if (sortedStops.length === 0) return '#ffffff'
-			if (sortedStops.length === 1) return sortedStops[0].color
-
-			const stopsCSS = sortedStops
-				.map((s) => `${s.color} ${Math.round(s.position * 100)}%`)
-				.join(', ')
-			return `linear-gradient(to right, ${stopsCSS})`
+			// A gradient needs two stops
+			if (sortedStops.length === 1) {
+				return gradientToCSS({ type: 'solid', color: sortedStops[0].color })
+			}
+			return gradientToCSS({ type: 'linear', angle: 90, stops: sortedStops })
 		}, [sortedStops])
 
 		// Get position from mouse/touch event
@@ -106,6 +106,7 @@ export const GradientBar = createComponent<HTMLDivElement, GradientBarProps>(
 				setDragStartY(clientY)
 				setDragStartPos(stops[index].position)
 				setIsDraggedOut(false)
+				movedRef.current = false
 				onSelectStop?.(index)
 			},
 			[disabled, stops, onSelectStop]
@@ -117,6 +118,7 @@ export const GradientBar = createComponent<HTMLDivElement, GradientBarProps>(
 
 			const handleMove = (e: MouseEvent | TouchEvent) => {
 				if (!barRef.current) return
+				movedRef.current = true
 
 				const rect = barRef.current.getBoundingClientRect()
 				const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
@@ -159,7 +161,7 @@ export const GradientBar = createComponent<HTMLDivElement, GradientBarProps>(
 							onSelectStop?.(selectedIndex - 1)
 						}
 					}
-				} else {
+				} else if (movedRef.current) {
 					// Commit the position change
 					const rect = barRef.current.getBoundingClientRect()
 					const clientX = 'changedTouches' in e ? e.changedTouches[0].clientX : e.clientX

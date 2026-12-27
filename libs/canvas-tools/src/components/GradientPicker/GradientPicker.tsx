@@ -18,7 +18,7 @@ export interface GradientPickerProps
 	extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'> {
 	/** Current gradient value */
 	value: Gradient
-	/** Called when gradient changes (debounced, for CRDT commit) */
+	/** Called once per finished change, for CRDT commit */
 	onChange: (gradient: Gradient) => void
 	/** Called during editing for live preview (not committed) */
 	onPreview?: (gradient: Gradient) => void
@@ -57,42 +57,11 @@ export const GradientPicker = createComponent<HTMLDivElement, GradientPickerProp
 		const [previewGradient, setPreviewGradient] = React.useState<Gradient | null>(null)
 		const [selectedStopIndex, setSelectedStopIndex] = React.useState(0)
 
-		// Debounce timer
-		const debounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-
 		// Current display gradient (preview if editing, otherwise value)
 		const displayGradient = previewGradient ?? value
 
-		// Cleanup on unmount
-		React.useEffect(() => {
-			return () => {
-				if (debounceTimerRef.current) {
-					clearTimeout(debounceTimerRef.current)
-				}
-			}
-		}, [])
-
-		// Debounced commit
 		const commitGradient = React.useCallback(
 			(gradient: Gradient) => {
-				if (debounceTimerRef.current) {
-					clearTimeout(debounceTimerRef.current)
-				}
-				debounceTimerRef.current = setTimeout(() => {
-					onChange(gradient)
-					setPreviewGradient(null)
-				}, 1000)
-			},
-			[onChange]
-		)
-
-		// Immediate commit (for blur or explicit actions)
-		const commitImmediately = React.useCallback(
-			(gradient: Gradient) => {
-				if (debounceTimerRef.current) {
-					clearTimeout(debounceTimerRef.current)
-					debounceTimerRef.current = null
-				}
 				onChange(gradient)
 				setPreviewGradient(null)
 			},
@@ -125,10 +94,10 @@ export const GradientPicker = createComponent<HTMLDivElement, GradientPickerProp
 				if (selectedStopIndex >= 0 && selectedStopIndex < stops.length) {
 					const newStops = updateStop(stops, selectedStopIndex, { color })
 					const newGradient: Gradient = { ...value, stops: newStops }
-					commitImmediately(newGradient)
+					commitGradient(newGradient)
 				}
 			},
-			[value, selectedStopIndex, commitImmediately]
+			[value, selectedStopIndex, commitGradient]
 		)
 
 		// Handle stop color preview
@@ -150,7 +119,7 @@ export const GradientPicker = createComponent<HTMLDivElement, GradientPickerProp
 			(angle: number) => {
 				if (value.type === 'linear') {
 					const newGradient: Gradient = { ...value, angle }
-					commitImmediately(newGradient)
+					commitGradient(newGradient)
 				} else {
 					// Switch to linear with the selected angle
 					const newGradient: Gradient = {
@@ -161,10 +130,10 @@ export const GradientPicker = createComponent<HTMLDivElement, GradientPickerProp
 								: DEFAULT_LINEAR_GRADIENT.stops,
 						angle
 					}
-					commitImmediately(newGradient)
+					commitGradient(newGradient)
 				}
 			},
-			[value, commitImmediately]
+			[value, commitGradient]
 		)
 
 		// Handle radial selection
@@ -177,16 +146,16 @@ export const GradientPicker = createComponent<HTMLDivElement, GradientPickerProp
 							? value.stops
 							: DEFAULT_RADIAL_GRADIENT.stops
 				}
-				commitImmediately(newGradient)
+				commitGradient(newGradient)
 			}
-		}, [value, commitImmediately])
+		}, [value, commitGradient])
 
 		// Handle preset selection
 		const handlePresetSelect = React.useCallback(
 			(preset: Gradient) => {
-				commitImmediately(preset)
+				commitGradient(preset)
 			},
-			[commitImmediately]
+			[commitGradient]
 		)
 
 		const selectedStop = value.stops?.[selectedStopIndex]

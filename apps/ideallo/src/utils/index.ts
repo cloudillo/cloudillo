@@ -5,7 +5,6 @@ export * from './colors.js'
 export * from './geometry.js'
 export * from './palette.js'
 export * from './path-simplification.js'
-export * from './property-bar-position.js'
 export * from './text-scaling.js'
 export * from './text-styles.js'
 

@@ -422,4 +422,39 @@
 	}
 }
 
+/* Floating property bar next to the selection (FloatingPropertyBar).
+ *
+ * No `overflow-x` here: it would force `overflow-y` to `auto` and clip anything hanging below the
+ * bar. Width is bounded by `max-width` and wrapping.
+ *
+ * `width: max-content` is required: `left` is the bar's centre, so a shrink-to-fit width is capped
+ * at `100vw - left`. Near the right edge the bar would wrap, `useFloatingBarPosition` would measure
+ * the squeezed width, and the wrapped state would become stable. */
+.c-floating-bar {
+	position: fixed;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	width: max-content;
+	max-width: calc(100vw - 32px);
+	background: lch(from var(--col-container) l c h / 0.9);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	border: 1px solid var(--col-outline);
+	border-radius: 8px;
+	box-shadow: var(--shadow-md);
+	/* Above a toolbar at --z-fixed, below popovers at --z-popover */
+	z-index: calc(var(--z-fixed, 300) + 1);
+	pointer-events: auto;
+}
+
+@media (width < 48rem) {
+	.c-floating-bar {
+		gap: 4px;
+		padding: 6px;
+	}
+}
+
 /* vim: ts=4 */

@@ -15,6 +15,7 @@
  * font, the align button shows the current alignment's icon - so nothing has to be opened to read.
  */
 
+import { FloatingPropertyBar } from '@cloudillo/canvas-tools'
 import type { EditFn } from '@cloudillo/crdt'
 import {
 	ActionSheet,
@@ -71,7 +72,6 @@ import {
 } from '../crdt/index.js'
 import type { FrameObject } from '../crdt/runtime-types.js'
 import type { CurrentStyle } from '../hooks/useIdealloDocument.js'
-import { usePropertyBarPosition } from '../hooks/usePropertyBarPosition.js'
 import { IcConnectorCurved, IcConnectorElbow, IcConnectorStraight, IcReverse } from '../icons.js'
 import { defaultObjectFontSize } from '../utils/object-text.js'
 import { canClearFill, canClearStroke, isPaintSet } from '../utils/paint.js'
@@ -278,18 +278,6 @@ export function PropertyBar({
 
 	// ActionSheet state for the mobile "More" overflow
 	const [actionsOpen, setActionsOpen] = React.useState(false)
-
-	/*
-	 * The bar has to measure itself before it can be placed: it wraps to a second row on a narrow
-	 * viewport, and the horizontal clamp needs its width (see utils/property-bar-position.ts).
-	 * The root node feeds both this and the outside-click check, so one callback ref fills both.
-	 */
-	const barRef = React.useRef<HTMLDivElement | null>(null)
-	const setBarNode = React.useCallback((node: HTMLDivElement | null) => {
-		barRef.current = node
-		popoverRef.current = node
-	}, [])
-	const { position, measured } = usePropertyBarPosition(barRef, screenBounds, rotation)
 
 	// Prevent mousedown on formatting buttons from stealing focus from Quill editor
 	const preventBlur = React.useCallback((e: React.MouseEvent) => {
@@ -794,7 +782,7 @@ export function PropertyBar({
 	)
 
 	// Don't render if nothing selected
-	if (selectedIds.size === 0 || !position) return null
+	if (selectedIds.size === 0) return null
 
 	/** The alignment trigger wears the current alignment. A mixed selection falls back to left. */
 	const AlignTriggerIcon =
@@ -1184,92 +1172,84 @@ export function PropertyBar({
 	})
 
 	return (
-		<div
-			className="ideallo-property-bar"
-			ref={setBarNode}
-			style={{
-				// Parked at the origin while unmeasured: the bar is `width: max-content`, so on
-				// its first frame it is laid out at full natural width from a `left` that may be
-				// near the right edge, and a hidden box still contributes scrollable overflow.
-				// With translateX(-50%) at left 0 it hangs off the LEFT edge, which in LTR is not
-				// scrollable, so no document scrollbar flashes.
-				top: measured ? position.top : 0,
-				left: measured ? position.left : 0,
-				transform: 'translateX(-50%)',
-				// The first frame has no measured width, so the clamp is still a no-op there.
-				// Hide it rather than let the user watch it snap into place.
-				visibility: measured ? undefined : 'hidden'
-			}}
-		>
-			{groups.map((group, i) => (
-				<React.Fragment key={group.key}>
-					{i > 0 && <div className="ideallo-property-divider" />}
-					{group.node}
-				</React.Fragment>
-			))}
+		<div ref={popoverRef} style={{ display: 'contents' }}>
+			<FloatingPropertyBar
+				className="ideallo-property-bar"
+				role="group"
+				aria-label={t('Properties')}
+				screenBounds={screenBounds}
+				rotation={rotation}
+			>
+				{groups.map((group, i) => (
+					<React.Fragment key={group.key}>
+						{i > 0 && <div className="ideallo-property-divider" />}
+						{group.node}
+					</React.Fragment>
+				))}
 
-			{isMobile && (
-				<ActionSheet
-					isOpen={actionsOpen}
-					onClose={() => setActionsOpen(false)}
-					title={t('Actions')}
-				>
-					{/* Opacity has no inline slot any more, so the sheet is its mobile home too */}
-					<div className="ideallo-action-sheet-row">
-						<OpacitySlider
-							value={displayStyle.opacity}
-							onChange={handleOpacityChange}
-						/>
-					</div>
-					{caps.radius && (
+				{isMobile && (
+					<ActionSheet
+						isOpen={actionsOpen}
+						onClose={() => setActionsOpen(false)}
+						title={t('Actions')}
+					>
+						{/* Opacity has no inline slot any more, so the sheet is its mobile home too */}
 						<div className="ideallo-action-sheet-row">
-							<CornerRadiusPicker
-								value={displayCornerRadius}
-								onChange={handleCornerRadiusChange}
+							<OpacitySlider
+								value={displayStyle.opacity}
+								onChange={handleOpacityChange}
 							/>
 						</div>
-					)}
-					{/* No checked variant on ActionSheetItem, so the state rides in the label */}
-					<ActionSheetItem
-						icon={anyUnlocked ? <IcUnlocked size={20} /> : <IcLocked size={20} />}
-						label={anyUnlocked ? t('Lock') : t('Unlock')}
-						aria-pressed={!anyUnlocked}
-						onClick={() => {
-							handleToggleLock()
-							setActionsOpen(false)
-						}}
-					/>
-					{caps.ends && (
+						{caps.radius && (
+							<div className="ideallo-action-sheet-row">
+								<CornerRadiusPicker
+									value={displayCornerRadius}
+									onChange={handleCornerRadiusChange}
+								/>
+							</div>
+						)}
+						{/* No checked variant on ActionSheetItem, so the state rides in the label */}
 						<ActionSheetItem
-							icon={<IcReverse size={20} />}
-							label={t('Reverse direction')}
-							disabled={!anyUnlocked}
+							icon={anyUnlocked ? <IcUnlocked size={20} /> : <IcLocked size={20} />}
+							label={anyUnlocked ? t('Lock') : t('Unlock')}
+							aria-pressed={!anyUnlocked}
 							onClick={() => {
-								handleReverseConnectors()
+								handleToggleLock()
 								setActionsOpen(false)
 							}}
 						/>
-					)}
-					<ActionSheetItem
-						icon={<IcDuplicate size={20} />}
-						label={t('Duplicate')}
-						onClick={() => {
-							handleDuplicate()
-							setActionsOpen(false)
-						}}
-					/>
-					<ActionSheetDivider />
-					<ActionSheetItem
-						icon={<IcDelete size={20} />}
-						label={t('Delete')}
-						disabled={!canDelete}
-						onClick={() => {
-							handleDelete()
-							setActionsOpen(false)
-						}}
-					/>
-				</ActionSheet>
-			)}
+						{caps.ends && (
+							<ActionSheetItem
+								icon={<IcReverse size={20} />}
+								label={t('Reverse direction')}
+								disabled={!anyUnlocked}
+								onClick={() => {
+									handleReverseConnectors()
+									setActionsOpen(false)
+								}}
+							/>
+						)}
+						<ActionSheetItem
+							icon={<IcDuplicate size={20} />}
+							label={t('Duplicate')}
+							onClick={() => {
+								handleDuplicate()
+								setActionsOpen(false)
+							}}
+						/>
+						<ActionSheetDivider />
+						<ActionSheetItem
+							icon={<IcDelete size={20} />}
+							label={t('Delete')}
+							disabled={!canDelete}
+							onClick={() => {
+								handleDelete()
+								setActionsOpen(false)
+							}}
+						/>
+					</ActionSheet>
+				)}
+			</FloatingPropertyBar>
 		</div>
 	)
 }

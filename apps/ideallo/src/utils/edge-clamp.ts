@@ -4,8 +4,8 @@
 /**
  * Where a popover goes once its anchor's placement is already decided.
  *
- * Pure on purpose, mirroring the split in `property-bar-position.ts`: the arithmetic is here and
- * the DOM measurement is in `hooks/useEdgeClamp.ts`.
+ * Pure on purpose, mirroring the split in canvas-tools' `bar-position.ts`: the arithmetic is here
+ * and the DOM measurement is in `hooks/useEdgeClamp.ts`.
  *
  * The one property everything else rests on is IDEMPOTENCE. The caller hands in the shift it has
  * already applied, this reduces the measurement back to its unshifted base, and the answer is
@@ -13,7 +13,7 @@
  * returns the same numbers, which is what lets the hook re-measure on every render.
  */
 
-import { VIEWPORT_PADDING } from './property-bar-position.js'
+import { VIEWPORT_PADDING } from '@cloudillo/canvas-tools'
 
 export interface EdgeClampInput {
 	/** Viewport rect of the popover's positioning anchor (its offsetParent) */

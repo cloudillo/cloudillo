@@ -10,7 +10,7 @@
  * width, which is why the caller has to hand one in.
  */
 
-import type { Bounds } from '../crdt/runtime-types.js'
+import type { Bounds } from 'react-svg-canvas'
 
 /** Minimum distance from viewport edges */
 export const VIEWPORT_PADDING = 16
@@ -41,6 +41,8 @@ export interface BarPositionInput {
 	barHeight: number
 	viewportWidth: number
 	viewportHeight: number
+	/** Height at the top of the window the bar must not cover */
+	topReserved?: number
 }
 
 export interface BarPosition {
@@ -54,7 +56,8 @@ export function computeBarPosition({
 	barWidth,
 	barHeight,
 	viewportWidth,
-	viewportHeight
+	viewportHeight,
+	topReserved = VIEWPORT_PADDING
 }: BarPositionInput): BarPosition {
 	const centerX = screenBounds.x + screenBounds.width / 2
 
@@ -80,12 +83,12 @@ export function computeBarPosition({
 		}
 	} else {
 		top = screenBounds.y - gap - barHeight
-		if (top < VIEWPORT_PADDING) {
+		if (top < topReserved) {
 			top = screenBounds.y + screenBounds.height + gap
 		}
 	}
 
-	top = Math.max(VIEWPORT_PADDING, Math.min(top, viewportHeight - bottomReserved - barHeight))
+	top = Math.max(topReserved, Math.min(top, viewportHeight - bottomReserved - barHeight))
 
 	// `left` is the bar's centre (translateX(-50%)), so the bounds are half a bar in from each edge
 	const half = barWidth / 2

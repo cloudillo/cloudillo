@@ -125,5 +125,6 @@
 	"{{tool}} tool active.": "{{tool}} eszköz aktív.",
 	"Circle": "Kör",
 	"Width": "Szélesség",
-	"Unsupported object": "Nem támogatott objektum"
+	"Unsupported object": "Nem támogatott objektum",
+	"Properties": "Tulajdonságok"
 }

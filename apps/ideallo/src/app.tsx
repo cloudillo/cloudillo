@@ -14,6 +14,7 @@ import '@symbion/opalui/themes/glass.css'
 // so it cannot rely on the shell having loaded them - see prezillo's app.tsx, which does the same.
 import '@cloudillo/fonts/fonts.css'
 import '@cloudillo/react/components.css'
+import '@cloudillo/canvas-tools/components.css'
 import './style.css'
 
 import { clearTextMeasurements } from '@cloudillo/canvas-text'

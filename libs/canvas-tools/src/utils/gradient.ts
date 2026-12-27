@@ -105,14 +105,25 @@ export function compactGradient(gradient: Gradient | undefined): CompactGradient
 // CSS Generation
 // ============================================================================
 
+/** Hex, a plain name, or a colour function with only numbers inside */
+const SAFE_COLOR = /^(#[\da-f]{3,8}|[a-z]+|(rgb|hsl)a?\([\d\s.,%/+-]+\))$/i
+
+/** Colours come from the document: anything else, such as a `url()`, must not get into the CSS */
+const safeColor = (color: string) => (SAFE_COLOR.test(color) ? color : 'transparent')
+
+const finiteOr = (value: unknown, fallback: number) => {
+	const number = Number(value ?? fallback)
+	return Number.isFinite(number) ? number : fallback
+}
+
 /**
- * Convert a gradient to a CSS gradient string.
+ * Convert a gradient to a CSS gradient string. Colours that are not plain ones become transparent.
  * @param gradient - The gradient definition
  * @returns CSS gradient value (e.g., 'linear-gradient(180deg, #fff 0%, #000 100%)')
  */
 export function gradientToCSS(gradient: Gradient): string {
 	if (gradient.type === 'solid') {
-		return gradient.color || '#ffffff'
+		return safeColor(gradient.color || '#ffffff')
 	}
 
 	const stops = gradient.stops || []
@@ -122,11 +133,11 @@ export function gradientToCSS(gradient: Gradient): string {
 
 	const sortedStops = [...stops].sort((a, b) => a.position - b.position)
 	const stopsCSS = sortedStops
-		.map((s) => `${s.color} ${Math.round(s.position * 100)}%`)
+		.map((s) => `${safeColor(s.color)} ${Math.round(s.position * 100)}%`)
 		.join(', ')
 
 	if (gradient.type === 'linear') {
-		const angle = gradient.angle ?? 180
+		const angle = finiteOr(gradient.angle, 180)
 		return `linear-gradient(${angle}deg, ${stopsCSS})`
 	}
 

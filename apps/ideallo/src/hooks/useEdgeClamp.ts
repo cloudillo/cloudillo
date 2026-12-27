@@ -100,7 +100,7 @@ export function useEdgeClamp({
 	const rafRef = React.useRef<number | null>(null)
 	const measuredRef = React.useRef(false)
 
-	// Still no dependency array, the same pattern as `usePropertyBarPosition`: the anchor moves
+	// Still no dependency array, the same pattern as `useFloatingBarPosition`: the anchor moves
 	// without anything this hook could depend on changing. Safe because the computation is
 	// idempotent and the guard above only sets state on a real change. The forced reflow is
 	// coalesced to one per frame, except the FIRST pass - that one stays synchronous, or the

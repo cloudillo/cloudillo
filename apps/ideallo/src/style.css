@@ -477,39 +477,6 @@ body,
 	}
 }
 
-/* Floating property bar above selection.
- *
- * No `overflow-x` here, ever: a non-`visible` overflow on one axis forces the other to `auto`,
- * which would clip the popovers that hang below the bar. Width is bounded by `max-width` and
- * wrapping instead.
- *
- * `width: max-content` is load-bearing, not tidiness: `left` is the bar's centre and the box is
- * `left`-anchored with `right: auto`, so a shrink-to-fit width is capped at `100vw - left`. Near
- * the right edge that is a few dozen pixels, and the bar collapses into several wrapped rows even
- * though the whole viewport is free to its left. Worse, `usePropertyBarPosition` then measures the
- * squeezed width and the wrapped state becomes stable. */
-.ideallo-property-bar {
-	position: fixed;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	padding: 6px 8px;
-	width: max-content;
-	max-width: calc(100vw - 32px);
-	background: lch(from var(--col-container) l c h / 0.9);
-	backdrop-filter: blur(10px);
-	-webkit-backdrop-filter: blur(10px);
-	border: 1px solid var(--col-outline);
-	border-radius: 8px;
-	box-shadow: var(--shadow-md);
-	/* Above the toolbar, which is --z-fixed: a selection low on the canvas puts the bar over the
-	   dock, and the bar has to win. Still below the mobile tool popover at --z-popover, which the
-	   user has just opened and which should win over everything. */
-	z-index: calc(var(--z-fixed, 300) + 1);
-	pointer-events: auto;
-}
-
 .ideallo-property-group {
 	display: flex;
 	align-items: center;
@@ -644,11 +611,6 @@ body,
  * rather than only the narrowest. 40 still clears the WCAG 2.5.8 AA minimum of 24px comfortably.
  */
 @media screen and (width < 48rem) {
-	.ideallo-property-bar {
-		gap: 4px;
-		padding: 6px;
-	}
-
 	.ideallo-format-btn,
 	.ideallo-property-bar .palette-swatch-btn,
 	.ideallo-arrowhead-swatch-btn {

@@ -28,6 +28,8 @@ export interface RotationHandleProps {
 	scale: number
 	/** Called when rotation drag starts */
 	onRotateStart: (e: React.PointerEvent) => void
+	/** Called when the main handle is double-clicked */
+	onDoubleClick?: () => void
 	/** Called when a snap blob is clicked */
 	onSnapClick?: (angle: number) => void
 	/** Whether rotation drag is currently active */
@@ -55,6 +57,7 @@ export function RotationHandle({
 	pivotY = 0.5,
 	scale,
 	onRotateStart,
+	onDoubleClick,
 	onSnapClick,
 	isRotating = false,
 	isSnapActive = false,
@@ -216,6 +219,13 @@ export function RotationHandle({
 					e.preventDefault()
 					onRotateStart(e)
 				}}
+				onDoubleClick={
+					onDoubleClick &&
+					((e) => {
+						e.stopPropagation()
+						onDoubleClick()
+					})
+				}
 			/>
 
 			{/* Angle display - shown during rotation */}

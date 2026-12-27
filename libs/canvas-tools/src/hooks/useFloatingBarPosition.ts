@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 /**
- * Measures the property bar and places it.
+ * Measures the floating property bar and places it.
  *
  * The bar's size is not a constant: it wraps to two rows on a narrow viewport, and its width
  * depends on which controls the selection earns. Both numbers are inputs to the clamp, so they
@@ -10,18 +10,19 @@
  */
 
 import * as React from 'react'
+import type { Bounds } from 'react-svg-canvas'
 
-import type { Bounds } from '../crdt/runtime-types.js'
-import type { BarPosition } from '../utils/property-bar-position.js'
-import { computeBarPosition } from '../utils/property-bar-position.js'
+import type { BarPosition } from '../utils/bar-position.js'
+import { computeBarPosition } from '../utils/bar-position.js'
 
 /** First-frame guess, only used until the ResizeObserver reports. Width 0 disables the clamp. */
 const INITIAL_SIZE = { width: 0, height: 48 }
 
-export function usePropertyBarPosition(
+export function useFloatingBarPosition(
 	barRef: React.RefObject<HTMLDivElement | null>,
 	screenBounds: Bounds | null,
-	rotation: number
+	rotation: number,
+	topReserved?: number
 ): { position: BarPosition | null; measured: boolean } {
 	const [size, setSize] = React.useState(INITIAL_SIZE)
 	const [resizeTick, setResizeTick] = React.useState(0)
@@ -86,10 +87,11 @@ export function usePropertyBarPosition(
 			barWidth: size.width,
 			barHeight: size.height,
 			viewportWidth: window.innerWidth,
-			viewportHeight: window.innerHeight
+			viewportHeight: window.innerHeight,
+			topReserved
 		})
 		// resizeTick is a dependency on purpose: window.innerWidth/Height are read, not passed in
-	}, [screenBounds, rotation, size.width, size.height, resizeTick])
+	}, [screenBounds, rotation, size.width, size.height, resizeTick, topReserved])
 
 	return { position, measured: size.width > 0 }
 }

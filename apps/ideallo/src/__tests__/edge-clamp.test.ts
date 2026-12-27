@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { VIEWPORT_PADDING } from '@cloudillo/canvas-tools'
+
 import type { EdgeClampInput } from '../utils/edge-clamp.js'
 import { computeEdgeClamp } from '../utils/edge-clamp.js'
-import { VIEWPORT_PADDING } from '../utils/property-bar-position.js'
 
 const DESKTOP = { viewportWidth: 1280, viewportHeight: 800 }
 const PHONE = { viewportWidth: 360, viewportHeight: 740 }

@@ -36,6 +36,8 @@ export {
 	snapAngle
 } from 'react-svg-canvas'
 
+export type { FloatingPropertyBarProps } from './components/FloatingPropertyBar'
+export { FloatingPropertyBar } from './components/FloatingPropertyBar'
 export type { PivotHandleProps } from './components/PivotHandle'
 export { PivotHandle } from './components/PivotHandle'
 export type { RotationHandleProps } from './components/RotationHandle'
@@ -43,6 +45,17 @@ export type { RotationHandleProps } from './components/RotationHandle'
 export { RotationHandle } from './components/RotationHandle'
 export type { UnsupportedObjectPlaceholderProps } from './components/UnsupportedObjectPlaceholder'
 export { UnsupportedObjectPlaceholder } from './components/UnsupportedObjectPlaceholder'
+export type { BarPosition, BarPositionInput } from './utils/bar-position'
+export {
+	computeBarPosition,
+	DESKTOP_BOTTOM_RESERVED,
+	MOBILE_BOTTOM_RESERVED,
+	MOBILE_MAX_WIDTH,
+	SELECTION_GAP,
+	SMALL_SELECTION_GAP,
+	SMALL_SELECTION_HEIGHT,
+	VIEWPORT_PADDING
+} from './utils/bar-position'
 // Coordinate utilities
 export {
 	getCanvasCoordinates,

@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { Bounds } from '../crdt/runtime-types.js'
-import type { BarPositionInput } from '../utils/property-bar-position.js'
+import type { Bounds } from 'react-svg-canvas'
+
+import type { BarPositionInput } from '../utils/bar-position.js'
 import {
 	computeBarPosition,
 	DESKTOP_BOTTOM_RESERVED,
@@ -10,7 +11,7 @@ import {
 	SELECTION_GAP,
 	SMALL_SELECTION_GAP,
 	VIEWPORT_PADDING
-} from '../utils/property-bar-position.js'
+} from '../utils/bar-position.js'
 
 const DESKTOP = { viewportWidth: 1280, viewportHeight: 800 }
 const PHONE = { viewportWidth: 360, viewportHeight: 740 }
@@ -120,6 +121,25 @@ describe('computeBarPosition - vertical placement', () => {
 		const short = computeBarPosition(input({ screenBounds: sel, barHeight: 48 }))
 		const wrapped = computeBarPosition(input({ screenBounds: sel, barHeight: 96 }))
 		expect(short.top - wrapped.top).toBe(48)
+	})
+})
+
+describe('computeBarPosition - reserved top', () => {
+	it('stays below it next to a selection taller than the viewport', () => {
+		const { top } = computeBarPosition(
+			input({ topReserved: 120, screenBounds: bounds({ y: -50, height: 1000 }) })
+		)
+		expect(top).toBeGreaterThanOrEqual(120)
+	})
+
+	it('flips below when there is only room inside it', () => {
+		const sel = bounds({ y: 150, height: 80 })
+		const above = computeBarPosition(input({ rotation: 180, screenBounds: sel }))
+		expect(above.top).toBe(sel.y - SELECTION_GAP - 48)
+		const { top } = computeBarPosition(
+			input({ rotation: 180, topReserved: 120, screenBounds: sel })
+		)
+		expect(top).toBe(sel.y + sel.height + SELECTION_GAP)
 	})
 })
 

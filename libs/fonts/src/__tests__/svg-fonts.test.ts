@@ -41,37 +41,41 @@ describe('firstFamily', () => {
 })
 
 describe('loadFontFaces', () => {
-	const loaded: string[] = []
+	const LATO = 'normal bold 16px "Lato"'
+	const ROBOTO = 'normal normal 16px "Roboto"'
+	const status = new Map([
+		[LATO, 'loaded'],
+		[ROBOTO, 'unloaded']
+	])
 	beforeAll(() => {
 		Object.defineProperty(document, 'fonts', {
 			configurable: true,
 			value: {
-				check: (spec: string) => {
-					if (spec.includes('Broken')) throw new SyntaxError('bad font spec')
-					return spec.includes('"Lato"')
-				},
+				[Symbol.iterator]: () =>
+					Array.from(status.values(), (s) => ({ status: s })).values(),
+				// As Brave does, also for a face that is not loaded
+				check: () => true,
 				load: async (spec: string) => {
-					loaded.push(spec)
-					return []
+					if (spec.includes('Broken')) throw new SyntaxError('bad font spec')
+					if (status.has(spec)) status.set(spec, 'loaded')
 				}
 			}
 		})
 	})
 
-	it('loads only the missing faces, and says whether it had to', async () => {
+	it('says whether a face was still missing', async () => {
 		const lato = { family: 'Lato', weight: 'bold', style: 'normal' } as const
+		const roboto = { family: 'Roboto', weight: 'normal', style: 'normal' } as const
 		expect(await loadFontFaces([lato])).toBe(false)
-		expect(loaded).toEqual([])
-		expect(await loadFontFaces([lato, { ...lato, family: 'Roboto' }])).toBe(true)
-		expect(loaded).toEqual(['normal bold 16px "Roboto"'])
+		expect(await loadFontFaces([lato, roboto])).toBe(true)
+		expect(await loadFontFaces([lato, roboto])).toBe(false)
 	})
 
 	it('survives a family name that would break the spec', async () => {
-		loaded.length = 0
 		const face = { weight: 'normal', style: 'normal' } as const
 		await expect(loadFontFaces([{ ...face, family: 'Broken' }])).resolves.toBe(false)
-		await loadFontFaces([{ ...face, family: 'Ro"bo\\to' }])
-		expect(loaded).toEqual(['normal normal 16px "Roboto"'])
+		status.set(ROBOTO, 'unloaded')
+		expect(await loadFontFaces([{ ...face, family: 'Ro"bo\\to' }])).toBe(true)
 	})
 })
 

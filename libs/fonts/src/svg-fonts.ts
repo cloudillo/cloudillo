@@ -62,29 +62,29 @@ export function collectSvgFonts(root: Element): FontFaceRef[] {
 
 /**
  * Load the given faces through `document.fonts`, waiting at most `timeoutMs` (late faces
- * still arrive, just after we stop waiting). True if any face was not loaded yet, i.e. text
+ * still arrive, just after we stop waiting). True if any face got loaded meanwhile, i.e. text
  * drawn or measured before this call may have used a fallback.
  */
 export async function loadFontFaces(faces: FontFaceRef[], timeoutMs = 3000): Promise<boolean> {
 	// Absent outside a browser (jsdom)
 	const fonts = globalThis.document?.fonts
 	if (!fonts) return false
-	const specs = faces
-		.map((f) => `${f.style} ${f.weight} 16px "${f.family.replace(/["\\]/g, '')}"`)
-		.filter((spec) => {
-			// check() throws on a spec it cannot parse; the family may come from a peer
-			try {
-				return !fonts.check(spec)
-			} catch {
-				return false
-			}
-		})
-	if (!specs.length) return false
+	// Not `fonts.check()`: Brave answers true for an `@font-face` that is still unloaded
+	const loadedCount = () => Array.from(fonts).filter((f) => f.status === 'loaded').length
+	const before = loadedCount()
+	const specs = faces.map(
+		(f) => `${f.style} ${f.weight} 16px "${f.family.replace(/["\\]/g, '')}"`
+	)
+	let timer: ReturnType<typeof setTimeout> | undefined
 	await Promise.race([
+		// Settled: load() rejects a spec it cannot parse, and the family may come from a peer
 		Promise.allSettled(specs.map((spec) => fonts.load(spec))),
-		new Promise((resolve) => setTimeout(resolve, timeoutMs))
+		new Promise((resolve) => {
+			timer = setTimeout(resolve, timeoutMs)
+		})
 	])
-	return true
+	clearTimeout(timer)
+	return loadedCount() > before
 }
 
 /**

@@ -16,6 +16,8 @@ export interface NumberInputProps
 	onChange?: (value: number) => void
 	/** Fires continuously during scrub for live preview (doesn't commit to CRDT) */
 	onScrub?: (value: number) => void
+	/** Short label before the input, e.g. "X" */
+	prefix?: string
 	suffix?: string
 	min?: number
 	max?: number
@@ -41,6 +43,7 @@ export const NumberInput = createComponent<HTMLDivElement, NumberInputProps>(
 			value,
 			onChange,
 			onScrub,
+			prefix,
 			suffix,
 			min,
 			max,
@@ -229,6 +232,7 @@ export const NumberInput = createComponent<HTMLDivElement, NumberInputProps>(
 				ref={ref}
 				className={mergeClasses('c-number-input', isScrubbing && 'scrubbing', className)}
 			>
+				{prefix && <span className="c-number-input-prefix">{prefix}</span>}
 				<input
 					ref={field.ref}
 					type={parse ? 'text' : 'number'}

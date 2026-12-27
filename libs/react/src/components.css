@@ -1097,6 +1097,13 @@ body.theme-glass {
 	align-items: center;
 }
 
+.c-number-input-prefix {
+	flex: none;
+	margin-right: var(--space-1);
+	color: color-mix(in lch, var(--col-on-container), transparent 35%);
+	font-size: 10px;
+}
+
 .c-color-input {
 	display: flex;
 	align-items: stretch;
@@ -1936,6 +1943,11 @@ dialog.c-modal.c-bottom-sheet-modal {
 
 .c-font-picker__menu {
 	position: fixed;
+	/* Undo the browser's [popover] centring; popper sets left/top inline */
+	inset: auto;
+	margin: 0;
+	box-sizing: border-box;
+	max-width: calc(100vw - 16px);
 	display: grid;
 	grid-template-columns: repeat(3, minmax(10rem, auto));
 	grid-auto-rows: 1fr;

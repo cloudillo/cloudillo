@@ -79,8 +79,8 @@ export function OverflowToolbar({ groups }: { groups: React.ReactNode[] }) {
 						aria-controls={panelId}
 						onClick={() => setOpen((v) => !v)}
 					/>
-					{/* Not a library Popover/Menu: those are in the top layer, above the font list and
-					    the touch menus (#popper-container) that open from here.
+					{/* Not a library Popover/Menu: those are in the top layer, above the
+					    touch menus (#popper-container) that open from here.
 					    Hidden, not unmounted: ColorInput commits up to 1s after the last pick */}
 					<div
 						id={panelId}

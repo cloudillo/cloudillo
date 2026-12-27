@@ -12,11 +12,11 @@ import {
 } from '@cloudillo/fonts'
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { usePopper } from 'react-popper'
 
 import { IcDropdown } from '../../icons.js'
 import { useFieldControl } from '../Form/Field.js'
 import { useEscapeKey, useOutsideClick } from '../hooks.js'
+import { overlayContainer, useAnchoredPosition } from '../Popover/Popover.js'
 import { mergeClasses } from '../utils.js'
 
 export interface FontPickerProps {
@@ -86,14 +86,18 @@ export function FontPicker({
 		setMenuEl(el)
 	}, [])
 
-	const { styles: popperStyles, attributes } = usePopper(buttonRef, menuEl, {
-		placement: 'bottom-start',
-		strategy: 'fixed',
-		modifiers: [
-			{ name: 'offset', options: { offset: [0, 4] } },
-			{ name: 'preventOverflow', options: { padding: 8 } }
-		]
-	})
+	const { style, attributes } = useAnchoredPosition(buttonRef, menuEl)
+
+	// Own top layer entry, or the list would open under a Popover or modal dialog around the
+	// picker. jsdom lacks showPopover. Unmount removes it from the top layer.
+	React.useLayoutEffect(() => {
+		if (!menuEl || typeof menuEl.showPopover !== 'function') return
+		try {
+			menuEl.showPopover()
+		} catch {
+			// already showing
+		}
+	}, [menuEl])
 
 	// Get filtered fonts
 	const fonts = React.useMemo(() => {
@@ -270,10 +274,11 @@ export function FontPicker({
 				createPortal(
 					<div
 						ref={setMenuRef}
+						popover="manual"
 						className="c-font-picker__menu c-nav"
-						style={popperStyles.popper}
+						style={style}
 						role="listbox"
-						{...attributes.popper}
+						{...attributes}
 					>
 						{columns.map((columnGroups, colIdx) => (
 							<div key={colIdx} className="c-font-picker__column">
@@ -323,7 +328,8 @@ export function FontPicker({
 							</div>
 						))}
 					</div>,
-					document.getElementById('popper-container') || document.body
+					// Inside the surrounding popover, where a click does not dismiss it
+					overlayContainer(buttonRef)
 				)}
 		</div>
 	)

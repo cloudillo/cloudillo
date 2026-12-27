@@ -7,27 +7,14 @@ import { useTranslation } from 'react-i18next'
 import { useY } from 'react-yjs'
 import type * as Y from 'yjs'
 
-import type {
-	ObjectId,
-	PrezilloObject,
-	TableGridObject,
-	TemplateId,
-	ViewId,
-	YPrezilloDocument
-} from '../../crdt'
-import { getObject, isLocked } from '../../crdt'
-import { LockedFields } from './LockedFields'
-import type { PropertyPreview } from './PrezilloPropertiesPanel'
-import { QRCodeSection } from './QRCodeSection'
-import { ShapeSection } from './ShapeSection'
-import { StyleSection } from './StyleSection'
-import { TableGridSection } from './TableGridSection'
+import type { ObjectId, PrezilloObject, TemplateId, ViewId, YPrezilloDocument } from '../../crdt'
+import { getObject } from '../../crdt'
+import type { CanvasModeProps, PropertyPreview } from './PrezilloPropertiesPanel'
+import { PropertySectionList } from './PropertySectionList'
 import { TemplateViewPropertiesPanel } from './TemplateViewPropertiesPanel'
-import { TextStyleSection } from './TextStyleSection'
-import { TransformSection } from './TransformSection'
 import { ViewPropertiesPanel } from './ViewPropertiesPanel'
 
-export interface PropertyEditorProps {
+export interface PropertyEditorProps extends CanvasModeProps {
 	doc: YPrezilloDocument
 	yDoc: Y.Doc
 	selectedIds: Set<ObjectId>
@@ -45,6 +32,11 @@ export interface PropertyEditorProps {
 	quillRef?: React.MutableRefObject<Quill | null>
 	/** ID of the text object currently being edited */
 	editingTextId?: ObjectId | null
+	/** Shows a message to the user, e.g. how many objects an edit skipped */
+	onNotice?: (message: string) => void
+	/** Opens the file picker to swap the file of an image */
+	onReplaceImage?: (id: ObjectId) => void
+	onCropImage?: (id: ObjectId) => void
 }
 
 export function PropertyEditor({
@@ -58,7 +50,12 @@ export function PropertyEditor({
 	isTemplateFocused,
 	onPreview,
 	quillRef,
-	editingTextId
+	editingTextId,
+	onNotice,
+	onEnterMode,
+	canvasMode,
+	onReplaceImage,
+	onCropImage
 }: PropertyEditorProps) {
 	const { t } = useTranslation()
 	// Subscribe to object changes - useY returns a version number that changes on updates
@@ -66,13 +63,11 @@ export function PropertyEditor({
 	// A layer's lock covers its objects
 	useY(doc.c)
 
-	// Get selected object if single selection
 	// No useMemo - we want to recalculate on every render triggered by useY
-	let selectedObject: PrezilloObject | null = null
-	if (selectedIds.size === 1) {
-		const id = Array.from(selectedIds)[0]
-		selectedObject = getObject(doc, id) ?? null
-	}
+	const objects = [...selectedIds].flatMap((id): PrezilloObject[] => {
+		const object = getObject(doc, id)
+		return object ? [object] : []
+	})
 
 	// Show view properties when view background was explicitly clicked
 	const showViewProperties = isViewFocused && activeViewId
@@ -109,57 +104,25 @@ export function PropertyEditor({
 		return <div className="c-empty-message">{t('No selection')}</div>
 	}
 
-	// Multiple selection
-	if (selectedIds.size > 1) {
-		return <div className="c-empty-message">{selectedIds.size} objects selected</div>
-	}
-
-	// Single selection but object not found
-	if (!selectedObject) {
+	// Deleted by someone else
+	if (objects.length === 0) {
 		return <div className="c-empty-message">{t('Object not found')}</div>
 	}
 
-	// Check if object is a text type (includes statevar which displays text)
-	const isTextObject = selectedObject.type === 'text' || selectedObject.type === 'statevar'
-
-	// Check if object is a rect (has corner radius)
-	const isRectObject = selectedObject.type === 'rect'
-
-	// Check if object is a QR code
-	const isQrCodeObject = selectedObject.type === 'qrcode'
-
-	// Check if object is a table grid
-	const isTableGridObject = selectedObject.type === 'tablegrid'
-
 	return (
-		<LockedFields locked={isLocked(doc, selectedObject.id)}>
-			<TransformSection doc={doc} yDoc={yDoc} object={selectedObject} onPreview={onPreview} />
-
-			{!isQrCodeObject && <StyleSection doc={doc} yDoc={yDoc} object={selectedObject} />}
-
-			{isTextObject && (
-				<TextStyleSection
-					doc={doc}
-					yDoc={yDoc}
-					object={selectedObject}
-					onPreview={onPreview}
-					quillRef={quillRef}
-					isEditing={editingTextId === selectedObject.id}
-				/>
-			)}
-
-			{isRectObject && <ShapeSection doc={doc} yDoc={yDoc} object={selectedObject} />}
-
-			{isQrCodeObject && <QRCodeSection doc={doc} yDoc={yDoc} object={selectedObject} />}
-
-			{isTableGridObject && (
-				<TableGridSection
-					doc={doc}
-					yDoc={yDoc}
-					object={selectedObject as TableGridObject}
-				/>
-			)}
-		</LockedFields>
+		<PropertySectionList
+			doc={doc}
+			yDoc={yDoc}
+			objects={objects}
+			onPreview={onPreview}
+			quillRef={quillRef}
+			editingTextId={editingTextId}
+			onNotice={onNotice}
+			onEnterMode={onEnterMode}
+			canvasMode={canvasMode}
+			onReplaceImage={onReplaceImage}
+			onCropImage={onCropImage}
+		/>
 	)
 }
 

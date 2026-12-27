@@ -30,7 +30,7 @@ import type {
 	YPrezilloDocument
 } from './stored-types'
 import { effectiveHeight } from './text-fit'
-import { expandObject } from './type-converters'
+import { expandObject, expandStops } from './type-converters'
 
 // ============================================================================
 // Type Converters (Template-specific)
@@ -69,14 +69,14 @@ function expandGradient(stored?: StoredBackgroundGradient): Gradient | undefined
 		return {
 			type: 'linear',
 			angle: stored.ga ?? 0,
-			stops: (stored.gs || []).map(([color, position]) => ({ color, position }))
+			stops: expandStops(stored.gs)
 		}
 	} else {
 		return {
 			type: 'radial',
 			centerX: stored.gx ?? 0.5,
 			centerY: stored.gy ?? 0.5,
-			stops: (stored.gs || []).map(([color, position]) => ({ color, position }))
+			stops: expandStops(stored.gs)
 		}
 	}
 }

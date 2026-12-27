@@ -34,6 +34,7 @@ import { resolveRichText } from '../crdt'
 import { buildBulletIconUrl } from '../data/bullet-icons'
 import { useResolvedRichText } from '../hooks/useResolvedRichText'
 import { buildFillProps, buildStrokeProps, calculateRotationTransformFromBounds } from '../utils'
+import { ArrowLine, lineEnds, Shadowed } from './arrow-markers'
 import { ImageRenderer } from './ImageRenderer'
 import { PollFrameRenderer } from './PollFrameRenderer'
 import { QRCodeRenderer } from './QRCodeRenderer'
@@ -44,7 +45,7 @@ import { TableGridRenderer } from './TableGridRenderer'
 /**
  * Render SVG gradient definition using library functions
  */
-function GradientDef({ id, gradient }: { id: string; gradient: Gradient }) {
+export function GradientDef({ id, gradient }: { id: string; gradient: Gradient }) {
 	if (gradient.type === 'linear' && gradient.stops) {
 		const def = createLinearGradientDef(gradient.angle ?? 180, gradient.stops)
 		return (
@@ -179,7 +180,7 @@ function toBaseTextStyle(ts: ResolvedTextStyle): BaseTextStyle {
 	}
 }
 
-/** Screen-reader name of an object: its type, plus its name or text if it has one */
+/** Screen-reader name of an object: its type, plus its alt text, name or text if it has one */
 export function objectLabel(t: TFunction, doc: YPrezilloDocument, object: PrezilloObject): string {
 	const types: Record<PrezilloObject['type'], string> = {
 		rect: t('Rectangle'),
@@ -199,7 +200,8 @@ export function objectLabel(t: TFunction, doc: YPrezilloDocument, object: Prezil
 		statevar: t('Live value'),
 		unknown: t('Unsupported object')
 	}
-	const text = (object.name || resolveRichText(doc, object.id)?.toString() || '').trim()
+	const alt = object.type === 'image' ? object.alt?.trim() : undefined
+	const text = (alt || object.name || resolveRichText(doc, object.id)?.toString() || '').trim()
 	return text ? `${types[object.type]}, ${text.slice(0, 120)}` : types[object.type]
 }
 
@@ -232,6 +234,8 @@ export const ObjectShape = React.memo(function ObjectShape({
 }: ObjectShapeProps) {
 	const { t } = useTranslation()
 	const yText = useResolvedRichText(doc, object.id)
+	// The slide thumbnails show the same object in this HTML document: ids per mount
+	const mountId = `${React.useId().replace(/[^\w-]/g, '')}-${object.id}`
 	// keyed on text length; same-length edits leave the aria-label stale until next change
 	const label = React.useMemo(
 		() => objectLabel(t, doc, object),
@@ -397,25 +401,35 @@ export const ObjectShape = React.memo(function ObjectShape({
 			</defs>
 		) : null
 
+	// For the group around the drawn object only: the overlays cast no shadow
+	const shadowProps = {
+		id: `shadow-${mountId}`,
+		style,
+		object,
+		bounds: { x, y, width, height }
+	}
+
 	switch (object.type) {
 		case 'rect':
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity}>
 					{gradientDef}
-					<rect
-						x={x}
-						y={y}
-						width={width}
-						height={height}
-						rx={
-							typeof object.cornerRadius === 'number'
-								? object.cornerRadius
-								: undefined
-						}
-						{...fillProps}
-						{...strokeProps}
-						{...commonProps}
-					/>
+					<Shadowed {...shadowProps}>
+						<rect
+							x={x}
+							y={y}
+							width={width}
+							height={height}
+							rx={
+								typeof object.cornerRadius === 'number'
+									? object.cornerRadius
+									: undefined
+							}
+							{...fillProps}
+							{...strokeProps}
+							{...commonProps}
+						/>
+					</Shadowed>
 					{hoverOverlay}
 					{stackedOverlay}
 					{instanceIndicator}
@@ -427,15 +441,17 @@ export const ObjectShape = React.memo(function ObjectShape({
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity}>
 					{gradientDef}
-					<ellipse
-						cx={x + width / 2}
-						cy={y + height / 2}
-						rx={width / 2}
-						ry={height / 2}
-						{...fillProps}
-						{...strokeProps}
-						{...commonProps}
-					/>
+					<Shadowed {...shadowProps}>
+						<ellipse
+							cx={x + width / 2}
+							cy={y + height / 2}
+							rx={width / 2}
+							ry={height / 2}
+							{...fillProps}
+							{...strokeProps}
+							{...commonProps}
+						/>
+					</Shadowed>
 					{hoverOverlay}
 					{stackedOverlay}
 					{instanceIndicator}
@@ -443,21 +459,23 @@ export const ObjectShape = React.memo(function ObjectShape({
 				</g>
 			)
 
-		case 'line': {
-			const points = object.points || [
-				[0, height / 2],
-				[width, height / 2]
-			]
+		case 'line':
+		case 'connector': {
+			const [from, to] = lineEnds(object, { x, y, width, height })
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity}>
-					<line
-						x1={x + points[0][0]}
-						y1={y + points[0][1]}
-						x2={x + points[1][0]}
-						y2={y + points[1][1]}
-						{...strokeProps}
-						{...commonProps}
-					/>
+					<Shadowed {...shadowProps}>
+						<ArrowLine
+							id={`arrow-${mountId}`}
+							from={from}
+							to={to}
+							startArrow={object.startArrow}
+							endArrow={object.endArrow}
+							arrowWidth={style.strokeWidth}
+							{...strokeProps}
+							{...commonProps}
+						/>
+					</Shadowed>
 					{hoverOverlay}
 					{stackedOverlay}
 					{instanceIndicator}
@@ -472,38 +490,40 @@ export const ObjectShape = React.memo(function ObjectShape({
 			const bulletIconUrl = buildBulletIconUrl(textStyle.listBullet)
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
-					{yText ? (
-						<RichTextDisplay
-							x={x}
-							y={y}
-							width={width}
-							height={height}
-							yText={yText}
-							baseStyle={toBaseTextStyle(textStyle)}
-							bulletIconUrl={bulletIconUrl}
-							isPlaceholder={isEmpty}
-						/>
-					) : (
-						// Fallback for objects without Y.Text (shouldn't happen after migration)
-						<foreignObject
-							x={x}
-							y={y}
-							width={width}
-							height={height}
-							style={{ overflow: 'visible' }}
-						>
-							<div
-								style={{
-									color: '#999',
-									fontStyle: 'italic',
-									fontFamily: textStyle.fontFamily,
-									fontSize: textStyle.fontSize
-								}}
+					<Shadowed {...shadowProps}>
+						{yText ? (
+							<RichTextDisplay
+								x={x}
+								y={y}
+								width={width}
+								height={height}
+								yText={yText}
+								baseStyle={toBaseTextStyle(textStyle)}
+								bulletIconUrl={bulletIconUrl}
+								isPlaceholder={isEmpty}
+							/>
+						) : (
+							// Fallback for objects without Y.Text (shouldn't happen after migration)
+							<foreignObject
+								x={x}
+								y={y}
+								width={width}
+								height={height}
+								style={{ overflow: 'visible' }}
 							>
-								{t('Click to add text')}
-							</div>
-						</foreignObject>
-					)}
+								<div
+									style={{
+										color: '#999',
+										fontStyle: 'italic',
+										fontFamily: textStyle.fontFamily,
+										fontSize: textStyle.fontSize
+									}}
+								>
+									{t('Click to add text')}
+								</div>
+							</foreignObject>
+						)}
+					</Shadowed>
 					{/* Invisible rect for click handling since foreignObject has pointerEvents: none */}
 					<rect
 						x={x}
@@ -525,15 +545,31 @@ export const ObjectShape = React.memo(function ObjectShape({
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
 					{gradientDef}
-					<rect x={x} y={y} width={width} height={height} {...fillProps} stroke="none" />
-					<ImageRenderer
-						object={object}
-						ownerTag={ownerTag}
-						token={token}
-						scale={scale}
-						bounds={{ x, y, width, height }}
-					/>
-					<rect x={x} y={y} width={width} height={height} fill="none" {...strokeProps} />
+					<Shadowed {...shadowProps}>
+						<rect
+							x={x}
+							y={y}
+							width={width}
+							height={height}
+							{...fillProps}
+							stroke="none"
+						/>
+						<ImageRenderer
+							object={object}
+							ownerTag={ownerTag}
+							token={token}
+							scale={scale}
+							bounds={{ x, y, width, height }}
+						/>
+						<rect
+							x={x}
+							y={y}
+							width={width}
+							height={height}
+							fill="none"
+							{...strokeProps}
+						/>
+					</Shadowed>
 					{hoverOverlay}
 					{stackedOverlay}
 					{instanceIndicator}
@@ -544,6 +580,18 @@ export const ObjectShape = React.memo(function ObjectShape({
 		case 'document':
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
+					{/* A filter on a live embed would repaint with it: a card behind casts the shadow */}
+					{style.shadow && (
+						<Shadowed {...shadowProps}>
+							<rect
+								x={x}
+								y={y}
+								width={width}
+								height={height}
+								fill="var(--col-container-low)"
+							/>
+						</Shadowed>
+					)}
 					<SvgViewEmbed
 						x={x}
 						y={y}
@@ -612,7 +660,9 @@ export const ObjectShape = React.memo(function ObjectShape({
 		case 'qrcode':
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
-					<QRCodeRenderer object={object} bounds={{ x, y, width, height }} />
+					<Shadowed {...shadowProps}>
+						<QRCodeRenderer object={object} bounds={{ x, y, width, height }} />
+					</Shadowed>
 					{/* Invisible rect for click handling */}
 					<rect
 						x={x}
@@ -632,17 +682,19 @@ export const ObjectShape = React.memo(function ObjectShape({
 		case 'pollframe':
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
-					<PollFrameRenderer
-						object={object}
-						style={style}
-						textStyle={textStyle}
-						bounds={{ x, y, width, height }}
-						voteCount={0}
-						isWinner={false}
-						hasMyVote={false}
-						isInteractive={false}
-						isEditMode={true}
-					/>
+					<Shadowed {...shadowProps}>
+						<PollFrameRenderer
+							object={object}
+							style={style}
+							textStyle={textStyle}
+							bounds={{ x, y, width, height }}
+							voteCount={0}
+							isWinner={false}
+							hasMyVote={false}
+							isInteractive={false}
+							isEditMode={true}
+						/>
+					</Shadowed>
 					{hoverOverlay}
 					{stackedOverlay}
 					{instanceIndicator}
@@ -653,11 +705,13 @@ export const ObjectShape = React.memo(function ObjectShape({
 		case 'tablegrid':
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
-					<TableGridRenderer
-						object={object}
-						style={style}
-						bounds={{ x, y, width, height }}
-					/>
+					<Shadowed {...shadowProps}>
+						<TableGridRenderer
+							object={object}
+							style={style}
+							bounds={{ x, y, width, height }}
+						/>
+					</Shadowed>
 					{/* Invisible rect for click handling */}
 					<rect
 						x={x}
@@ -678,12 +732,14 @@ export const ObjectShape = React.memo(function ObjectShape({
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
 					{gradientDef}
-					<SymbolRenderer
-						object={object}
-						style={style}
-						bounds={{ x, y, width, height }}
-						gradientId={gradientId}
-					/>
+					<Shadowed {...shadowProps}>
+						<SymbolRenderer
+							object={object}
+							style={style}
+							bounds={{ x, y, width, height }}
+							gradientId={gradientId}
+						/>
+					</Shadowed>
 					{/* Invisible rect for click handling */}
 					<rect
 						x={x}
@@ -703,12 +759,14 @@ export const ObjectShape = React.memo(function ObjectShape({
 		case 'statevar':
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity} {...commonProps}>
-					<StateVarRenderer
-						object={object}
-						textStyle={textStyle}
-						bounds={{ x, y, width, height }}
-						stateValues={stateValues ?? { userCount: 1 }}
-					/>
+					<Shadowed {...shadowProps}>
+						<StateVarRenderer
+							object={object}
+							textStyle={textStyle}
+							bounds={{ x, y, width, height }}
+							stateValues={stateValues ?? { userCount: 1 }}
+						/>
+					</Shadowed>
 					{/* Invisible rect for click handling */}
 					<rect
 						x={x}
@@ -750,15 +808,17 @@ export const ObjectShape = React.memo(function ObjectShape({
 			return (
 				<g transform={rotationTransform} opacity={objectOpacity}>
 					{gradientDef}
-					<rect
-						x={x}
-						y={y}
-						width={width}
-						height={height}
-						{...fillProps}
-						{...strokeProps}
-						{...commonProps}
-					/>
+					<Shadowed {...shadowProps}>
+						<rect
+							x={x}
+							y={y}
+							width={width}
+							height={height}
+							{...fillProps}
+							{...strokeProps}
+							{...commonProps}
+						/>
+					</Shadowed>
 					{hoverOverlay}
 					{stackedOverlay}
 					{instanceIndicator}

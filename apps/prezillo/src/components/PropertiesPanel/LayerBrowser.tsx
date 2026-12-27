@@ -27,6 +27,7 @@ import {
 	createContainer,
 	expandContainer,
 	getLayerRows,
+	isContainerWithin,
 	moveContainer,
 	moveObject,
 	reorderContainer,
@@ -202,6 +203,15 @@ export function LayerBrowser({
 				return
 			}
 
+			// Nor next to something that is inside it
+			if (
+				draggedItem?.type === 'container' &&
+				isContainerWithin(doc, targetParentId, draggedItem.id)
+			) {
+				setDropTarget(null)
+				return
+			}
+
 			setDropTarget({
 				id: targetId,
 				type: targetType,
@@ -209,7 +219,7 @@ export function LayerBrowser({
 				position
 			})
 		},
-		[draggedItem]
+		[doc, draggedItem]
 	)
 
 	const handleDragLeave = React.useCallback((e: React.DragEvent) => {

@@ -5,6 +5,7 @@
  * CRDT module - main exports
  */
 
+export * from './arrange-ops'
 export * from './color-utils'
 export * from './container-ops'
 export * from './document'

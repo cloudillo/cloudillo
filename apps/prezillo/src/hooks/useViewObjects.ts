@@ -14,6 +14,7 @@ import {
 	getAbsolutePositionStored,
 	getObjectsInViewInZOrder,
 	getViewOrigin,
+	isObjectShown,
 	resolveObject
 } from '../crdt'
 import { useTextFitRev } from './useTextFitRev'
@@ -87,7 +88,7 @@ export function useViewObjects(doc: YPrezilloDocument, viewId: ViewId | null): P
  * Get all objects visible in multiple views, in z-order.
  * Objects are returned with computed global canvas coordinates for rendering.
  * Used for multi-page rendering where objects from all visible pages are shown.
- * Also includes ALL floating objects (not associated with any page) regardless of position.
+ * Also includes ALL shown floating objects (not associated with any page) regardless of position.
  */
 export function useVisibleViewObjects(
 	doc: YPrezilloDocument,
@@ -141,6 +142,8 @@ export function useVisibleViewObjects(
 			if (stored.vi) continue
 			// Skip prototype objects (they belong to templates, rendered separately)
 			if (prototypeIds.has(id)) continue
+			// The views above leave out invisible objects too
+			if (!isObjectShown(doc, id as ObjectId)) continue
 			// Skip incomplete objects (no position or size)
 			if (!stored.xy || !stored.wh) continue
 

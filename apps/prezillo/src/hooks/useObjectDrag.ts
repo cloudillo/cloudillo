@@ -24,6 +24,7 @@ import {
 	updateObjectPageAssociation,
 	updateObjectPosition
 } from '../crdt'
+import { toStoredPosition } from '../utils/stored-position'
 import type { UsePrezilloDocumentResult } from './usePrezilloDocument'
 import type { TemplateLayout } from './useTemplateLayout'
 
@@ -70,9 +71,43 @@ export interface TempObjectState {
 	}>
 }
 
+/** Screen px a press must travel before it is a drag rather than a click */
+const DRAG_SLOP_PX = 3
+
+/** Calls `onDrag` once, when the pointer pressed by `start` has moved past DRAG_SLOP_PX */
+export function onceDragged(
+	start: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerId'>,
+	onDrag: () => void
+) {
+	const { clientX, clientY, pointerId } = start
+	const handleMove = (e: PointerEvent) => {
+		if (e.pointerId !== pointerId) return
+		if (Math.hypot(e.clientX - clientX, e.clientY - clientY) <= DRAG_SLOP_PX) return
+		stop()
+		onDrag()
+	}
+	const handleEnd = (e: PointerEvent) => {
+		if (e.pointerId === pointerId) stop()
+	}
+	function stop() {
+		window.removeEventListener('pointermove', handleMove)
+		window.removeEventListener('pointerup', handleEnd)
+		window.removeEventListener('pointercancel', handleEnd)
+	}
+	window.addEventListener('pointermove', handleMove)
+	window.addEventListener('pointerup', handleEnd)
+	window.addEventListener('pointercancel', handleEnd)
+}
+
+/** Called once per gesture that a template lock blocks, not for a click */
+export type TemplateLockBlockedFn = (id: ObjectId, group: 'position' | 'size' | 'rotation') => void
+
 export interface UseObjectDragOptions {
 	prezillo: UsePrezilloDocumentResult
 	isReadOnly: boolean
+	/** A canvas mode is active: the selected object stays put */
+	modeActive?: boolean
+	onTemplateLockBlocked?: TemplateLockBlockedFn
 	canvasObjects: CanvasObject[]
 	canvasContextRef: React.RefObject<SvgCanvasContext | null>
 	templateLayouts: Map<TemplateId, TemplateLayout>
@@ -103,6 +138,8 @@ export interface UseObjectDragResult {
 export function useObjectDrag({
 	prezillo,
 	isReadOnly,
+	modeActive,
+	onTemplateLockBlocked,
 	canvasObjects,
 	canvasContextRef,
 	templateLayouts,
@@ -164,6 +201,18 @@ export function useObjectDrag({
 				isInstance(prezillo.doc, objectId) &&
 				isPropertyGroupLocked(prezillo.doc, objectId, 'position')
 			) {
+				// Explain it, but only where a drag would have started otherwise
+				if (
+					(forceStartDrag || prezillo.selectedIds.has(objectId)) &&
+					!isLocked(prezillo.doc, objectId) &&
+					!modeActive
+				) {
+					onceDragged(e, () => {
+						// The click that ends the gesture must not clear the selection
+						justFinishedInteractionRef.current = true
+						onTemplateLockBlocked?.(objectId, 'position')
+					})
+				}
 				return
 			}
 
@@ -223,6 +272,9 @@ export function useObjectDrag({
 
 			// A locked object can be selected (to unlock it), but not dragged
 			if (isLocked(prezillo.doc, objectId)) return
+
+			// After the selection above: pressing another object ends the mode
+			if (modeActive) return
 
 			// Calculate stacked objects (unless Alt key is held to bypass)
 			const stackedObjects: StackedObjectInfo[] = []
@@ -391,21 +443,7 @@ export function useObjectDrag({
 					const deltaX = currentX - initialDragState.objectStartX
 					const deltaY = currentY - initialDragState.objectStartY
 
-					// Convert global canvas coords back to stored coords for CRDT
-					let saveX = currentX
-					let saveY = currentY
-
-					// For prototypes on template frames, subtract template offset
-					if (initialDragState.prototypeTemplateOffset) {
-						saveX -= initialDragState.prototypeTemplateOffset.x
-						saveY -= initialDragState.prototypeTemplateOffset.y
-					}
-
-					// For page-relative objects, subtract page offset
-					if (initialDragState.pageOffset) {
-						saveX -= initialDragState.pageOffset.x
-						saveY -= initialDragState.pageOffset.y
-					}
+					const saved = toStoredPosition({ x: currentX, y: currentY }, initialDragState)
 
 					// One edit, so one undo step: the positions, then any template or page change
 					prezillo.edit(() => {
@@ -414,28 +452,26 @@ export function useObjectDrag({
 							prezillo.yDoc,
 							prezillo.doc,
 							initialDragState.objectId,
-							saveX,
-							saveY
+							saved.x,
+							saved.y
 						)
 
 						// Update all stacked objects
 						if (initialDragState.stackedObjects) {
 							for (const stackedObj of initialDragState.stackedObjects) {
-								let stackedSaveX = stackedObj.startX + deltaX
-								let stackedSaveY = stackedObj.startY + deltaY
-
-								// Subtract page offset if stacked object is page-relative
-								if (stackedObj.pageOffset) {
-									stackedSaveX -= stackedObj.pageOffset.x
-									stackedSaveY -= stackedObj.pageOffset.y
-								}
-
+								const stackedSaved = toStoredPosition(
+									{
+										x: stackedObj.startX + deltaX,
+										y: stackedObj.startY + deltaY
+									},
+									stackedObj
+								)
 								updateObjectPosition(
 									prezillo.yDoc,
 									prezillo.doc,
 									stackedObj.id,
-									stackedSaveX,
-									stackedSaveY
+									stackedSaved.x,
+									stackedSaved.y
 								)
 							}
 						}
@@ -583,6 +619,8 @@ export function useObjectDrag({
 		},
 		[
 			isReadOnly,
+			modeActive,
+			onTemplateLockBlocked,
 			prezillo.activeTool,
 			prezillo.autoSwitchToObjectPage,
 			prezillo.doc,

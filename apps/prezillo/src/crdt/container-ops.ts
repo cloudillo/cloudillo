@@ -71,8 +71,51 @@ export function createContainer(
 	return containerId
 }
 
+/** Whether container `id` is `ancestorId` or somewhere inside it, by the parent fields */
+export function isContainerWithin(
+	doc: YPrezilloDocument,
+	id: string | undefined,
+	ancestorId: string
+): boolean {
+	const seen = new Set<string>()
+	while (id && !seen.has(id)) {
+		if (id === ancestorId) return true
+		seen.add(id)
+		id = doc.c.get(id)?.p
+	}
+	return false
+}
+
 /**
- * Move container to different parent/position
+ * Containers that concurrent moves left inside each other, so that no list under the root reaches
+ * them: one per loop, the lowest id, so every client picks the same. Readers show it at the root.
+ */
+export function getLoopRoots(doc: YPrezilloDocument): ChildRef[] {
+	const looped = [...doc.c.keys()].filter((id) => isContainerWithin(doc, doc.c.get(id)?.p, id))
+	if (!looped.length) return []
+
+	const reached = new Set<string>()
+	const reach = (refs: ChildRef[]) => {
+		for (const [type, id] of refs) {
+			if (type !== 1 || reached.has(id)) continue
+			reached.add(id)
+			reach(doc.ch.get(id)?.toArray() ?? [])
+		}
+	}
+	reach(doc.r.toArray())
+
+	const roots: ChildRef[] = []
+	for (const id of looped.sort()) {
+		if (reached.has(id)) continue
+		roots.push([1, id])
+		reach([[1, id]])
+	}
+	return roots
+}
+
+/**
+ * Move container to different parent/position. Does nothing if the new parent is the container
+ * itself or inside it.
  */
 export function moveContainer(
 	yDoc: Y.Doc,
@@ -82,7 +125,7 @@ export function moveContainer(
 	insertIndex?: number
 ): void {
 	const container = doc.c.get(containerId)
-	if (!container) return
+	if (!container || isContainerWithin(doc, newParentId, containerId)) return
 
 	yDoc.transact(() => {
 		moveChildRef(yDoc, doc, [1, containerId], newParentId, insertIndex)
@@ -109,6 +152,12 @@ export function reorderContainer(
 ): void {
 	const container = doc.c.get(containerId)
 	if (!container) return
+
+	// Shown at the root, but not stored there: moving it there ends the loop
+	if (getLoopRoots(doc).some(([, id]) => id === containerId)) {
+		moveContainer(yDoc, doc, containerId, undefined, newIndex)
+		return
+	}
 
 	const children = container.p ? doc.ch.get(container.p) : doc.r
 

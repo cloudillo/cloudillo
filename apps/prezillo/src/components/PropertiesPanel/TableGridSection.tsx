@@ -5,14 +5,15 @@
  * TableGridSection - Properties panel section for table grid configuration
  */
 
-import { NumberInput, PropertyField, PropertySection } from '@cloudillo/react'
+import { NumberInput, PropertySection } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import type * as Y from 'yjs'
 
 import type { ObjectId, TableGridObject, YPrezilloDocument } from '../../crdt'
 import { updateObject } from '../../crdt'
-import { useEdit } from '../../hooks/useEdit'
+import { useLockableProperty } from '../../hooks'
+import { InheritMarker } from './InheritMarker'
 
 export interface TableGridSectionProps {
 	doc: YPrezilloDocument
@@ -22,45 +23,45 @@ export interface TableGridSectionProps {
 
 export function TableGridSection({ doc, yDoc, object }: TableGridSectionProps) {
 	const { t } = useTranslation()
-	const edit = useEdit()
 	const objectId = object.id as ObjectId
+	const grid = useLockableProperty(yDoc, doc, objectId, 'tableGrid')
 
-	const handleColsChange = React.useCallback(
-		(cols: number) => {
-			const newCols = Math.max(1, Math.min(20, Math.round(cols)))
-			edit(() => updateObject(yDoc, doc, objectId, { cols: newCols }), `${objectId}:cols`)
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	const handleRowsChange = React.useCallback(
-		(rows: number) => {
-			const newRows = Math.max(1, Math.min(20, Math.round(rows)))
-			edit(() => updateObject(yDoc, doc, objectId, { rows: newRows }), `${objectId}:rows`)
-		},
-		[edit, yDoc, doc, objectId]
-	)
+	function setCount(key: 'cols' | 'rows', value: number) {
+		const count = Math.max(1, Math.min(20, Math.round(value)))
+		grid.editUnlocking(
+			() => updateObject(yDoc, doc, objectId, { [key]: count }),
+			`${objectId}:${key}`
+		)
+	}
 
 	return (
-		<PropertySection title={t('Grid')} defaultExpanded>
-			<PropertyField label={t('Columns')} labelWidth={60}>
+		<PropertySection title={t('Grid')} persistKey="grid">
+			<div className="c-property-row">
 				<NumberInput
+					prefix={t('Columns')}
+					aria-label={t('Columns')}
 					value={object.cols}
-					onChange={handleColsChange}
+					onChange={(value) => setCount('cols', value)}
 					min={1}
 					max={20}
 					step={1}
 				/>
-			</PropertyField>
-			<PropertyField label={t('Rows')} labelWidth={60}>
 				<NumberInput
+					prefix={t('Rows')}
+					aria-label={t('Rows')}
 					value={object.rows}
-					onChange={handleRowsChange}
+					onChange={(value) => setCount('rows', value)}
 					min={1}
 					max={20}
 					step={1}
 				/>
-			</PropertyField>
+				<InheritMarker
+					kind="appearance"
+					isInstance={grid.isInstance}
+					isLocked={grid.isLocked}
+					onReset={grid.handleReset}
+				/>
+			</div>
 		</PropertySection>
 	)
 }

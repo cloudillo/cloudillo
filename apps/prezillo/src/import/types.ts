@@ -15,6 +15,23 @@ export function emuToPx(emu: number): number {
 	return emu / EMU_PER_PX
 }
 
+/**
+ * The crop of a picture from its `a:srcRect`, whose insets are in 1/100000 of the image.
+ * Undefined when nothing, or everything, is cropped away.
+ */
+export function srcRectToCrop(
+	srcRect: Record<string, string> | undefined
+): [number, number, number, number] | undefined {
+	// A negative inset (image smaller than its frame) counts as 0, as a crop can't store it
+	const inset = (side: string) => Math.max(0, Number(srcRect?.[`@_${side}`]) || 0)
+	const l = inset('l')
+	const t = inset('t')
+	const w = 100000 - l - inset('r')
+	const h = 100000 - t - inset('b')
+	if (w <= 0 || h <= 0 || (w === 100000 && h === 100000)) return undefined
+	return [l / 100000, t / 100000, w / 100000, h / 100000]
+}
+
 /** Parsed color from OOXML */
 export interface ParsedColor {
 	type: 'rgb' | 'scheme' | 'none'
@@ -92,6 +109,10 @@ export interface ParsedShape {
 	text?: ParsedParagraph[]
 	/** For pictures: relationship ID to image */
 	imageRId?: string
+	/** For pictures: visible part, [x, y, w, h] in fractions of the image */
+	crop?: [number, number, number, number]
+	/** For pictures: alt text */
+	alt?: string
 	/** For connectors */
 	connectorType?: string
 	/** For tables */

@@ -16,9 +16,10 @@ import type {
 	StoredObject,
 	StoredPaletteRef,
 	StoredStyle,
+	TextStyle,
 	YPrezilloDocument
 } from './stored-types'
-import { expandPaletteRef, isPaletteRef } from './type-converters'
+import { expandOwnGradient, expandPaletteRef, hasShadow, isPaletteRef } from './type-converters'
 
 // Default styles
 export const DEFAULT_SHAPE_STYLE: ResolvedShapeStyle = {
@@ -230,15 +231,15 @@ function mergeShapeStyle(
 	override: Partial<StoredStyle | ShapeStyle>,
 	palette?: Palette
 ): ResolvedShapeStyle {
-	const fill =
-		override.f !== undefined
+	// An own gradient wins over `f`, and an own `f` replaces an inherited gradient
+	const own = 'fg' in override ? expandOwnGradient(override) : undefined
+	const fill = own?.stops?.length
+		? { color: own.stops[0].color, gradient: own }
+		: override.f !== undefined
 			? resolveFillField(override.f, palette, base.fill)
 			: { color: base.fill, gradient: base.fillGradient }
 	const strokeColor =
 		override.s !== undefined ? resolveColorField(override.s, palette, base.stroke) : base.stroke
-	const shadowColor = override.sh
-		? resolveColorField(override.sh[3], palette, base.shadow?.color ?? '#000000')
-		: (base.shadow?.color ?? '#000000')
 
 	return {
 		fill: fill.color,
@@ -250,14 +251,20 @@ function mergeShapeStyle(
 		strokeDasharray: override.sd ?? base.strokeDasharray,
 		strokeLinecap: override.sc ?? base.strokeLinecap,
 		strokeLinejoin: override.sj ?? base.strokeLinejoin,
-		shadow: override.sh
+		shadow: hasShadow(override.sh)
 			? {
 					offsetX: override.sh[0],
 					offsetY: override.sh[1],
 					blur: override.sh[2],
-					color: shadowColor
+					color: resolveColorField(
+						override.sh[3],
+						palette,
+						base.shadow?.color ?? '#000000'
+					)
 				}
-			: base.shadow
+			: override.sh === undefined
+				? base.shadow
+				: undefined // explicit none
 	}
 }
 
@@ -268,11 +275,9 @@ const VERTICAL_ALIGN_MAP = { t: 'top', m: 'middle', b: 'bottom' } as const
 
 /**
  * Text style override source - can be either StoredStyle or TextStyle
- * Both have the same text style fields
+ * Both have the same text style fields; only an object's TextStyle has a `null` decoration
  */
-type TextStyleSource = Partial<
-	Pick<StoredStyle, 'ff' | 'fs' | 'fw' | 'fi' | 'td' | 'fc' | 'ta' | 'va' | 'lh' | 'ls' | 'lb'>
->
+type TextStyleSource = TextStyle
 
 /**
  * Merge text style properties from any source (StoredStyle or TextStyle)
@@ -293,7 +298,9 @@ function mergeTextStyleFields(
 		textDecoration: override.td
 			? (TEXT_DECORATION_MAP[override.td as keyof typeof TEXT_DECORATION_MAP] ??
 				base.textDecoration)
-			: base.textDecoration,
+			: override.td === null
+				? 'none' // explicit none
+				: base.textDecoration,
 		fill: fillColor,
 		textAlign: override.ta
 			? (TEXT_ALIGN_MAP[override.ta as keyof typeof TEXT_ALIGN_MAP] ?? base.textAlign)

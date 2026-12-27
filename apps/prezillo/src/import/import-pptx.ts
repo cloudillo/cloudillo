@@ -35,7 +35,7 @@ import type {
 	ParsedTheme,
 	ParsedTransform
 } from './types'
-import { emuToPx } from './types'
+import { emuToPx, srcRectToCrop } from './types'
 
 // ============================================================================
 // XML Parser setup
@@ -500,12 +500,19 @@ function parseShape(sp: Record<string, unknown>, type: ParsedShape['type']): Par
 	const verticalAnchor = bodyPr?.['@_anchor']
 	const growToText = bodyPr?.['a:spAutoFit'] !== undefined
 
-	// For pictures: get image reference
+	// For pictures: get image reference, crop and alt text
 	let imageRId: string | undefined
+	let crop: ParsedShape['crop']
+	let alt: string | undefined
 	if (type === 'picture') {
 		const blipFill = sp['p:blipFill'] as Record<string, unknown> | undefined
 		const blip = blipFill?.['a:blip'] as Record<string, string> | undefined
 		imageRId = blip?.['@_r:embed']
+		crop = srcRectToCrop(blipFill?.['a:srcRect'] as Record<string, string> | undefined)
+		// PowerPoint writes line breaks as character references, which the parser leaves as they are
+		alt = cNvPr?.['@_descr']?.replace(/(?:&#x[9AD];|\s)+/gi, ' ').trim()
+		// PptxGenJS writes this for a picture without alt text
+		if (alt === 'preencoded.png') alt = undefined
 	}
 
 	return {
@@ -518,6 +525,8 @@ function parseShape(sp: Record<string, unknown>, type: ParsedShape['type']): Par
 		line,
 		text,
 		imageRId,
+		crop,
+		alt,
 		verticalAnchor,
 		growToText
 	}
@@ -1206,7 +1215,9 @@ async function createImageObject(
 			xy: [x, y],
 			wh: [w, h],
 			r: rotation || undefined,
-			fid: result.fileId
+			fid: result.fileId,
+			...(shape.crop && { cp: shape.crop }),
+			...(shape.alt && { alt: shape.alt })
 		}
 
 		yDoc.transact(() => {

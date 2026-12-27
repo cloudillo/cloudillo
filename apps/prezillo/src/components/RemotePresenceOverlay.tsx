@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { isRenderableEditing, type PrezilloPresence } from '../awareness'
 import type { PrezilloObject } from '../crdt'
 import { calculateRotationTransform } from '../utils/transforms'
+import { lineEnds } from './arrow-markers'
 
 export interface RemotePresenceOverlayProps {
 	remotePresence: Map<number, PrezilloPresence>
@@ -58,17 +59,15 @@ function Ghost({
 				/>
 			)
 			break
-		case 'line': {
-			const points = obj.points || [
-				[0, height / 2],
-				[width, height / 2]
-			]
+		case 'line':
+		case 'connector': {
+			const [from, to] = lineEnds(obj, { x, y, width, height })
 			shape = (
 				<line
-					x1={x + points[0][0]}
-					y1={y + points[0][1]}
-					x2={x + points[1][0]}
-					y2={y + points[1][1]}
+					x1={from[0]}
+					y1={from[1]}
+					x2={to[0]}
+					y2={to[1]}
 					stroke={color}
 					strokeWidth={3}
 					strokeDasharray="4,4"

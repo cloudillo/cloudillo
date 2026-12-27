@@ -9,13 +9,13 @@
 import * as Y from 'yjs'
 
 import {
-	bringForward,
-	bringToFront,
 	createContainer,
 	deletePrototypeWithInstances,
 	deleteTemplate,
 	detachInstance,
 	duplicateObject,
+	getAbsoluteBounds,
+	getLayerRows,
 	getObjectsInViewInZOrder,
 	getOrCreateDocument,
 	moveContainer,
@@ -24,6 +24,7 @@ import {
 	removeTemplateFromView,
 	reorderContainer,
 	reorderObject,
+	reorderObjects,
 	resizeObject,
 	resolveObject,
 	toggleObjectHidden,
@@ -271,7 +272,7 @@ describe('an id listed twice', () => {
 		expect(ids(doc.r)).toEqual([A, C, B])
 
 		setRoot(doc, [A, B, A, C])
-		bringForward(yDoc, doc, A)
+		reorderObjects(yDoc, doc, [A], 'forward')
 		expect(ids(doc.r)).toEqual([B, A, C])
 
 		const group = createContainer(yDoc, doc, 'group')
@@ -303,6 +304,50 @@ describe('an id listed twice', () => {
 	})
 })
 
+describe('z-order of several objects', () => {
+	it.each([
+		['forward', [A, B], [C, A, B]],
+		['backward', [B, C], [B, C, A]],
+		['forward', [B, C], [A, B, C]],
+		['backward', [A, B], [A, B, C]],
+		['toFront', [B, A], [C, A, B]],
+		['toBack', [C, B], [B, C, A]]
+	] as const)('%s %j', (operation, selected, expected) => {
+		const { yDoc, doc } = load()
+		setRoot(doc, [A, B, C])
+		reorderObjects(yDoc, doc, selected, operation)
+		expect(ids(doc.r)).toEqual(expected)
+	})
+})
+
+describe('resizing a flat line', () => {
+	const pts = [
+		[0, 0],
+		[100, 0]
+	]
+	const line = { t: 'L', xy: [0, 0], wh: [100, 0], pts } as unknown as StoredObject
+
+	it('gives it no height', () => {
+		const { yDoc, doc } = load()
+		doc.o.set(A, line)
+		resizeObject(yDoc, doc, A, { height: 100 })
+		expect(doc.o.get(A)).toEqual(line)
+	})
+
+	it('scales its length', () => {
+		const { yDoc, doc } = load()
+		doc.o.set(A, line)
+		resizeObject(yDoc, doc, A, { width: 200 })
+		expect(doc.o.get(A)).toMatchObject({
+			wh: [200, 0],
+			pts: [
+				[0, 0],
+				[200, 0]
+			]
+		})
+	})
+})
+
 describe('two clients', () => {
 	/** Two synced docs with two layers */
 	function pair() {
@@ -320,7 +365,7 @@ describe('two clients', () => {
 
 	it('keep a z-order change and a concurrent move', () => {
 		const { one, two, sync } = pair()
-		bringToFront(one.yDoc, one.doc, A)
+		reorderObjects(one.yDoc, one.doc, [A], 'toFront')
 		updateObjectPosition(two.yDoc, two.doc, A, 300, 400)
 		sync()
 
@@ -342,6 +387,46 @@ describe('two clients', () => {
 		}
 		moveObject(one.yDoc, one.doc, A, undefined)
 		expect(layers.map((id) => ids(one.doc.ch.get(id)))).toEqual([[], []])
+	})
+
+	it('still see two layers moved into each other, and can take them apart', () => {
+		const { one, two, layers, sync } = pair()
+		moveObject(one.yDoc, one.doc, A, layers[0])
+		sync()
+		moveContainer(one.yDoc, one.doc, layers[0], layers[1])
+		moveContainer(two.yDoc, two.doc, layers[1], layers[0])
+		sync()
+
+		const [top, inner] = [...layers].sort()
+		for (const { doc } of [one, two]) {
+			expect(ids(doc.r)).not.toContain(top)
+			const rows = getLayerRows(doc)
+			expect(rows.get('')).toContainEqual([1, top])
+			expect(rows.get(top)).toContainEqual([1, inner])
+			expect(drawn(doc)).toContain(A)
+			expect(getAbsoluteBounds(doc, A)).not.toBeNull()
+		}
+
+		reorderContainer(one.yDoc, one.doc, top, 0)
+		expect(ids(one.doc.r)?.[0]).toBe(top)
+		expect(one.doc.c.get(top)?.p).toBeUndefined()
+		expect(ids(one.doc.ch.get(top))).toContain(inner)
+		expect(ids(one.doc.ch.get(inner))).not.toContain(top)
+	})
+})
+
+describe('moving a container into itself', () => {
+	it('does nothing, at any depth', () => {
+		const { yDoc, doc } = load()
+		const outer = createContainer(yDoc, doc, 'layer')
+		const inner = createContainer(yDoc, doc, 'group', { parentId: outer })
+		moveObject(yDoc, doc, A, inner)
+		const before = yDoc.toJSON()
+
+		moveContainer(yDoc, doc, outer, outer, 0)
+		moveContainer(yDoc, doc, outer, inner, 0)
+		expect(yDoc.toJSON()).toEqual(before)
+		expect(drawn(doc)).toContain(A)
 	})
 })
 

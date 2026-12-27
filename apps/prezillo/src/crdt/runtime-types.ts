@@ -85,6 +85,8 @@ export type Routing = 'straight' | 'orthogonal' | 'curved'
 // Shape style (expanded)
 export interface ShapeStyle {
 	fill?: string
+	/** The object's own gradient; wins over `fill` */
+	fillGradient?: Gradient
 	fillOpacity?: number
 	stroke?: string
 	strokeWidth?: number
@@ -119,7 +121,7 @@ export interface TextStyle {
 export interface ResolvedShapeStyle {
 	fill: string
 	fillOpacity: number
-	/** Optional gradient for fill (when using palette gradient) */
+	/** Optional gradient for fill (a palette gradient or the object's own) */
 	fillGradient?: Gradient
 	stroke: string
 	strokeWidth: number
@@ -219,6 +221,9 @@ export interface TextObject extends PrezilloObjectBase {
 export interface ImageObject extends PrezilloObjectBase {
 	type: 'image'
 	fileId: string
+	/** Visible part [x, y, w, h] as 0-1 fractions of the source image; absent = uncropped */
+	crop?: [number, number, number, number]
+	alt?: string
 }
 
 // Embed object

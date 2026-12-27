@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import {
+	Button,
 	FontPicker,
 	IcAlignBottom,
 	IcAlignCenter,
@@ -18,23 +19,20 @@ import {
 	IcUnderline,
 	NativeSelect,
 	NumberInput,
-	PropertyField,
-	PropertySection
+	PropertySection,
+	Segmented,
+	SegmentedItem
 } from '@cloudillo/react'
 import type Quill from 'quill'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import type * as Y from 'yjs'
 
-import type { ObjectId, PrezilloObject, TextStyleField, YPrezilloDocument } from '../../crdt'
+import type { ObjectId, ResolvedTextStyle, TextStyleField } from '../../crdt'
 import {
 	isInstance,
-	isPropertyGroupLocked,
 	isTextInherited,
 	isTextStyleFieldOverridden,
-	resetPropertyGroup,
 	resetText,
-	resetTextStyleField,
 	resolveTextStyle,
 	setTextBlank,
 	unlockTextStyleField,
@@ -42,23 +40,32 @@ import {
 	updateObjectTextStyle
 } from '../../crdt'
 import { BULLET_ICONS, getBulletIcon, migrateBullet } from '../../data/bullet-icons'
+import { type InlineTextFormat, useTextFormat } from '../../hooks'
 import { useEdit } from '../../hooks/useEdit'
 import { useResolvedRichText } from '../../hooks/useResolvedRichText'
 import { IcNone } from '../../icons.js'
 import { mergeClasses } from '../../utils'
 import { FONT_SIZES } from '../../utils/text-styles'
+import { commonValue, MIXED, type SelectionProps, unmixed, useSelectionEdit } from './common-value'
+import { InheritMarker } from './InheritMarker'
 import type { PropertyPreview } from './PrezilloPropertiesPanel'
-import { PropertyLockButton } from './PropertyLockButton'
 
-export interface TextStyleSectionProps {
-	doc: YPrezilloDocument
-	yDoc: Y.Doc
-	object: PrezilloObject
+type TextStyleUpdates = Parameters<typeof updateObjectTextStyle>[3]
+
+const TEXT_ALIGN = { left: 'l', center: 'c', right: 'r', justify: 'j' } as const
+const VERTICAL_ALIGN = { top: 't', middle: 'm', bottom: 'b' } as const
+/** The fields of the bold, italic and underline buttons, which share one marker */
+const FORMAT_FIELDS: TextStyleField[] = ['fw', 'fi', 'td']
+
+/** Without floating point errors like 1.1999999 */
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+export interface TextStyleSectionProps extends SelectionProps {
 	onPreview?: (preview: PropertyPreview | null) => void
 	/** Quill instance ref for inline formatting (available when editing text) */
 	quillRef?: React.MutableRefObject<Quill | null>
-	/** Whether a text object is currently being edited */
-	isEditing?: boolean
+	/** The text object open in the editor, if any */
+	editingTextId?: ObjectId | null
 }
 
 /**
@@ -82,549 +89,441 @@ function BulletIconPreview({ bulletId, size = 20 }: { bulletId: string; size?: n
 	)
 }
 
+/** The resolved text styles of the objects, and the write of the text controls */
+export function useTextStyleEdit(props: SelectionProps): TextControlProps {
+	const { doc, yDoc, objects } = props
+	const { writeEach } = useSelectionEdit(props)
+
+	const styles = objects.flatMap(({ id }) => {
+		const stored = doc.o.get(id)
+		return stored ? [resolveTextStyle(doc, stored)] : []
+	})
+
+	/** Editing an inherited field overrides it; an overridden one must not be unlocked again */
+	function setStyle(updates: TextStyleUpdates, mergeKey?: string) {
+		writeEach(({ id }) => {
+			for (const field of Object.keys(updates) as TextStyleField[]) {
+				if (!isTextStyleFieldOverridden(doc, id, field)) {
+					unlockTextStyleField(yDoc, doc, id, field)
+				}
+			}
+			updateObjectTextStyle(yDoc, doc, id, updates)
+		}, mergeKey)
+	}
+
+	return { styles, setStyle }
+}
+
+/** What the text controls read and write: the result of `useTextStyleEdit` */
+export interface TextControlProps {
+	styles: ResolvedTextStyle[]
+	setStyle: (updates: TextStyleUpdates, mergeKey?: string) => void
+}
+
+/** `undefined` = no bullet */
+const commonBullet = (styles: ResolvedTextStyle[]) =>
+	commonValue(styles, ({ listBullet }) => (listBullet ? migrateBullet(listBullet) : undefined))
+
+/** The value a select shows for different values */
+function MixedOption() {
+	const { t } = useTranslation()
+	return (
+		<option value="" disabled hidden>
+			{t('Mixed')}
+		</option>
+	)
+}
+
+export function FontControl({ styles, setStyle }: TextControlProps) {
+	const { t } = useTranslation()
+	const fontFamily = unmixed(commonValue(styles, (style) => style.fontFamily))
+	return (
+		<FontPicker
+			className="flex-fill"
+			aria-label={t('Font')}
+			value={fontFamily ?? t('Mixed')}
+			onChange={(ff) => setStyle({ ff })}
+		/>
+	)
+}
+
+export function FontSizeControl({ styles, setStyle }: TextControlProps) {
+	const { t } = useTranslation()
+	const fontSize = unmixed(commonValue(styles, (style) => style.fontSize))
+	return (
+		<NativeSelect
+			className="flex-fill"
+			aria-label={t('Font size')}
+			value={fontSize ?? ''}
+			onChange={(evt) => setStyle({ fs: parseInt(evt.target.value, 10) })}
+		>
+			{fontSize === undefined && <MixedOption />}
+			{FONT_SIZES.map((size) => (
+				<option key={size} value={size}>
+					{size}px
+				</option>
+			))}
+		</NativeSelect>
+	)
+}
+
+/** Formats the selected text while editing, else the whole objects */
+export function FormatButtons({
+	quillRef,
+	editingTextId,
+	...props
+}: Omit<TextStyleSectionProps, 'onPreview'>) {
+	const { t } = useTranslation()
+	const { doc, yDoc, objects } = props
+	const edit = useEdit()
+	const { reportLocked } = useSelectionEdit(props)
+	const format = useTextFormat({
+		edit,
+		yDoc,
+		doc,
+		objectIds: objects.map(({ id }) => id),
+		quillRef,
+		editingTextId
+	})
+
+	function toggleFormat(name: InlineTextFormat) {
+		format.toggle(name)
+		if (!format.isEditing) reportLocked()
+	}
+
+	return (
+		<div className="c-hbox flex-fill">
+			<FormatButton
+				icon={<IcBold />}
+				label={t('Bold (Ctrl+B)')}
+				pressed={format.active.bold}
+				onClick={() => toggleFormat('bold')}
+			/>
+			<FormatButton
+				icon={<IcItalic />}
+				label={t('Italic (Ctrl+I)')}
+				pressed={format.active.italic}
+				onClick={() => toggleFormat('italic')}
+			/>
+			<FormatButton
+				icon={<IcUnderline />}
+				label={t('Underline (Ctrl+U)')}
+				pressed={format.active.underline}
+				onClick={() => toggleFormat('underline')}
+			/>
+			{format.isEditing && (
+				<>
+					<FormatButton
+						icon={<IcStrikethrough />}
+						label={t('Strikethrough')}
+						pressed={format.active.strike}
+						onClick={format.toggleStrike}
+					/>
+					<div className="c-toolbar-divider" />
+					<FormatButton
+						icon={<IcList />}
+						label={t('Bullet list')}
+						pressed={format.active.list === 'bullet'}
+						onClick={() => format.toggleList('bullet')}
+					/>
+					<FormatButton
+						icon={<IcListNumbers />}
+						label={t('Numbered list')}
+						pressed={format.active.list === 'ordered'}
+						onClick={() => format.toggleList('ordered')}
+					/>
+				</>
+			)}
+		</div>
+	)
+}
+
+export function TextAlignControl({ styles, setStyle }: TextControlProps) {
+	const { t } = useTranslation()
+	return (
+		<Segmented
+			size="sm"
+			aria-label={t('Align')}
+			value={unmixed(commonValue(styles, (style) => style.textAlign))}
+			onChange={(align) => setStyle({ ta: TEXT_ALIGN[align as keyof typeof TEXT_ALIGN] })}
+		>
+			<SegmentedItem value="left" icon={IcAlignLeft} label={t('Align left')} />
+			<SegmentedItem value="center" icon={IcAlignCenter} label={t('Align center')} />
+			<SegmentedItem value="right" icon={IcAlignRight} label={t('Align right')} />
+			<SegmentedItem value="justify" icon={IcAlignJustify} label={t('Justify')} />
+		</Segmented>
+	)
+}
+
+export function VerticalAlignControl({ styles, setStyle }: TextControlProps) {
+	const { t } = useTranslation()
+	return (
+		<Segmented
+			size="sm"
+			aria-label={t('V.Align')}
+			value={unmixed(commonValue(styles, (style) => style.verticalAlign))}
+			onChange={(align) =>
+				setStyle({ va: VERTICAL_ALIGN[align as keyof typeof VERTICAL_ALIGN] })
+			}
+		>
+			<SegmentedItem value="top" icon={IcAlignTop} label={t('Align top')} />
+			<SegmentedItem value="middle" icon={IcAlignMiddle} label={t('Align middle')} />
+			<SegmentedItem value="bottom" icon={IcAlignBottom} label={t('Align bottom')} />
+		</Segmented>
+	)
+}
+
+/** The bullet of the whole objects */
+export function BulletGrid({
+	styles,
+	setStyle,
+	onSelect
+}: TextControlProps & { onSelect?: () => void }) {
+	const { t } = useTranslation()
+	const bullet = commonBullet(styles)
+	const currentBulletId = unmixed(bullet)
+
+	function selectBullet(bulletId: string | null) {
+		// `null` = no bullet; on an instance the op stores it explicitly
+		setStyle({ lb: bulletId })
+		onSelect?.()
+	}
+
+	return (
+		<div className="c-bullet-grid">
+			<button
+				type="button"
+				className={mergeClasses(
+					'c-bullet-btn',
+					bullet === undefined ? 'active' : '',
+					'c-bullet-none'
+				)}
+				aria-pressed={bullet === undefined}
+				onClick={() => selectBullet(null)}
+				title={t('No bullets')}
+			>
+				<IcNone size={20} />
+			</button>
+			{BULLET_ICONS.map((bullet) => (
+				<button
+					key={bullet.id}
+					type="button"
+					className={mergeClasses(
+						'c-bullet-btn',
+						currentBulletId === bullet.id ? 'active' : ''
+					)}
+					aria-pressed={currentBulletId === bullet.id}
+					onClick={() => selectBullet(bullet.id)}
+					title={t(bullet.name)}
+				>
+					<BulletIconPreview bulletId={bullet.id} size={20} />
+				</button>
+			))}
+		</div>
+	)
+}
+
+/** For objects with text: either all `text` or all `statevar` */
 export function TextStyleSection({
 	doc,
 	yDoc,
-	object,
+	objects,
+	onNotice,
 	onPreview,
 	quillRef,
-	isEditing
+	editingTextId
 }: TextStyleSectionProps) {
 	const { t } = useTranslation()
 	const edit = useEdit()
-	const objectId = object.id as ObjectId
+	const { overrideEach, groupMarker, textMarker } = useSelectionEdit({
+		doc,
+		yDoc,
+		objects,
+		onNotice
+	})
+	const objectId = objects[0].id
+	const isSingle = objects.length === 1
 	const [showBulletPicker, setShowBulletPicker] = React.useState(false)
 
-	// Check if this object is an instance of a template prototype
 	const objectIsInstance = isInstance(doc, objectId)
 	// Re-renders when the object switches between its own text and the template's
 	useResolvedRichText(doc, objectId)
 	const textInherited = isTextInherited(doc, objectId)
+	const text = useTextStyleEdit({ doc, yDoc, objects, onNotice })
+	const { styles, setStyle } = text
+	if (styles.length === 0) return null
 
-	// Check per-field override state
-	const isFontOverridden = isTextStyleFieldOverridden(doc, objectId, 'ff')
-	const isSizeOverridden = isTextStyleFieldOverridden(doc, objectId, 'fs')
-	const isAlignOverridden = isTextStyleFieldOverridden(doc, objectId, 'ta')
-	const isVAlignOverridden = isTextStyleFieldOverridden(doc, objectId, 'va')
-	const isBulletOverridden = isTextStyleFieldOverridden(doc, objectId, 'lb')
-	const isLineHeightOverridden = isTextStyleFieldOverridden(doc, objectId, 'lh')
-
-	// Per-field unlock/reset handlers
-	const handleUnlockField = React.useCallback(
-		(field: TextStyleField) => {
-			edit(() => unlockTextStyleField(yDoc, doc, objectId, field))
-		},
-		[edit, yDoc, doc, objectId]
+	const lineHeight = unmixed(commonValue(styles, (style) => style.lineHeight))
+	const letterSpacing = unmixed(commonValue(styles, (style) => style.letterSpacing))
+	const bullet = commonBullet(styles)
+	const currentBulletId = unmixed(bullet)
+	const allTextType = objects.every(({ type }) => type === 'text')
+	const textFit = unmixed(
+		commonValue(objects, (object) => (object.type === 'text' && object.textFit) || 'fixed')
 	)
-
-	const handleResetField = React.useCallback(
-		(field: TextStyleField) => {
-			edit(() => resetTextStyleField(yDoc, doc, objectId, field))
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	// Get resolved text style
-	const stored = doc.o.get(object.id)
-	const resolvedStyle = stored ? resolveTextStyle(doc, stored) : null
-
-	// Get migrated bullet ID for display
-	const currentBulletId = resolvedStyle?.listBullet
-		? migrateBullet(resolvedStyle.listBullet)
-		: undefined
-
-	const handleBulletChange = React.useCallback(
-		(bulletId: string) => {
-			edit(() =>
-				updateObjectTextStyle(yDoc, doc, objectId, {
-					lb: bulletId || null
-				})
-			)
-			setShowBulletPicker(false)
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	const handleFontFamilyChange = React.useCallback(
-		(family: string) => {
-			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { ff: family }))
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	const handleFontSizeChange = React.useCallback(
-		(e: React.ChangeEvent<HTMLSelectElement>) => {
-			const size = parseInt(e.target.value, 10)
-			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { fs: size }))
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	const handleTextAlignChange = React.useCallback(
-		(align: 'left' | 'center' | 'right' | 'justify') => {
-			const taMap = { left: 'l', center: 'c', right: 'r', justify: 'j' } as const
-			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { ta: taMap[align] }))
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	const handleVerticalAlignChange = React.useCallback(
-		(align: 'top' | 'middle' | 'bottom') => {
-			const vaMap = { top: 't', middle: 'm', bottom: 'b' } as const
-			edit(() => updateObjectTextStyle(yDoc, doc, objectId, { va: vaMap[align] }))
-		},
-		[edit, yDoc, doc, objectId]
-	)
-
-	const textFit = (object.type === 'text' && object.textFit) || 'fixed'
-	const setTextFit = (value: string) =>
-		edit(() =>
-			updateObject(yDoc, doc, objectId, { textFit: value === 'grow' ? 'grow' : 'fixed' })
-		)
-
-	const handleLineHeightChange = React.useCallback(
-		(value: number) => {
-			// Round to 2 decimals to avoid floating point errors
-			const rounded = Math.round(value * 100) / 100
-			edit(
-				() => updateObjectTextStyle(yDoc, doc, objectId, { lh: rounded }),
-				`${objectId}:lineHeight`
-			)
-			// Clear preview on commit
-			onPreview?.(null)
-		},
-		[edit, yDoc, doc, objectId, onPreview]
-	)
-
-	const handleLineHeightScrub = React.useCallback(
-		(value: number) => {
-			// Check lock state using base values (lineHeightLocked is computed later)
-			if (objectIsInstance && !isLineHeightOverridden) return
-			// Round to 2 decimals to avoid floating point errors (e.g., 1.1999999)
-			const rounded = Math.round(value * 100) / 100
-			onPreview?.({ objectId, lineHeight: rounded })
-		},
-		[objectId, onPreview, objectIsInstance, isLineHeightOverridden]
-	)
-
-	// Inline formatting handlers (apply to Quill selection when editing)
-	const handleInlineBold = React.useCallback(() => {
-		const quill = quillRef?.current
-		if (!quill) return
-		const format = quill.getFormat()
-		quill.format('bold', !format.bold)
-	}, [quillRef])
-
-	const handleInlineItalic = React.useCallback(() => {
-		const quill = quillRef?.current
-		if (!quill) return
-		const format = quill.getFormat()
-		quill.format('italic', !format.italic)
-	}, [quillRef])
-
-	const handleInlineUnderline = React.useCallback(() => {
-		const quill = quillRef?.current
-		if (!quill) return
-		const format = quill.getFormat()
-		quill.format('underline', !format.underline)
-	}, [quillRef])
-
-	const handleInlineStrikethrough = React.useCallback(() => {
-		const quill = quillRef?.current
-		if (!quill) return
-		const format = quill.getFormat()
-		quill.format('strike', !format.strike)
-	}, [quillRef])
-
-	const handleListBullet = React.useCallback(() => {
-		const quill = quillRef?.current
-		if (!quill) return
-		const format = quill.getFormat()
-		quill.format('list', format.list === 'bullet' ? false : 'bullet')
-	}, [quillRef])
-
-	const handleListOrdered = React.useCallback(() => {
-		const quill = quillRef?.current
-		if (!quill) return
-		const format = quill.getFormat()
-		quill.format('list', format.list === 'ordered' ? false : 'ordered')
-	}, [quillRef])
-
-	// Get current Quill selection format for button active state
-	const [selectionFormat, setSelectionFormat] = React.useState<Record<string, unknown>>({})
-	React.useEffect(() => {
-		const quill = quillRef?.current
-		if (!quill || !isEditing) {
-			setSelectionFormat({})
-			return
-		}
-		const onSelectionChange = () => {
-			setSelectionFormat(quill.getFormat() || {})
-		}
-		quill.on('selection-change', onSelectionChange)
-		quill.on('text-change', onSelectionChange)
-		// Get initial format
-		onSelectionChange()
-		return () => {
-			quill.off('selection-change', onSelectionChange)
-			quill.off('text-change', onSelectionChange)
-		}
-	}, [quillRef, isEditing])
-
-	if (!resolvedStyle) return null
-
-	// Determine field lock states for instances
-	const fontLocked = objectIsInstance && !isFontOverridden
-	const sizeLocked = objectIsInstance && !isSizeOverridden
-	const alignLocked = objectIsInstance && !isAlignOverridden
-	const vAlignLocked = objectIsInstance && !isVAlignOverridden
-	const bulletLocked = objectIsInstance && !isBulletOverridden
-	const lineHeightLocked = objectIsInstance && !isLineHeightOverridden
-	const textFitLocked = isPropertyGroupLocked(doc, objectId, 'textFit')
+	/** One marker for the given fields: overridden if any of them is */
+	function marker(...fields: TextStyleField[]) {
+		return <InheritMarker kind="appearance" {...textMarker(...fields)} />
+	}
 
 	return (
-		<PropertySection title={t('Text')} defaultExpanded>
-			{/* Whose text the box shows. Unlocking makes it blank */}
-			{object.type === 'text' && objectIsInstance && (
-				<PropertyField label={t('Content')} labelWidth={80}>
-					<div className="c-hbox ai-center g-1 f-1">
-						<span className="flex-fill">
-							{textInherited ? t('From template') : t('Own text')}
-						</span>
-						<PropertyLockButton
-							isInstance={objectIsInstance}
-							isLocked={textInherited}
-							onUnlock={() => edit(() => setTextBlank(yDoc, doc, objectId))}
-							onReset={() => edit(() => resetText(yDoc, doc, objectId))}
-						/>
-					</div>
-				</PropertyField>
+		<PropertySection title={t('Text')} persistKey="text">
+			{/* Whose text the box shows. Unlocking makes it blank, so it needs a click of its own */}
+			{isSingle && allTextType && objectIsInstance && (
+				<div className="c-property-row">
+					<span className="c-property-group-label">{t('Content')}</span>
+					<span className="flex-fill">
+						{textInherited ? t('From template') : t('Own text')}
+					</span>
+					<InheritMarker
+						kind="geometry"
+						isInstance={objectIsInstance}
+						isLocked={textInherited}
+						onUnlock={() => edit(() => setTextBlank(yDoc, doc, objectId))}
+						onReset={() => edit(() => resetText(yDoc, doc, objectId))}
+					/>
+				</div>
 			)}
 
-			{/* Font Family */}
-			<PropertyField label={t('Font')} labelWidth={40}>
-				<div className="c-hbox ai-center g-1 f-1">
-					<FontPicker
-						value={resolvedStyle.fontFamily}
-						onChange={handleFontFamilyChange}
-						disabled={fontLocked}
-					/>
-					<PropertyLockButton
-						isInstance={objectIsInstance}
-						isLocked={fontLocked}
-						onUnlock={() => handleUnlockField('ff')}
-						onReset={() => handleResetField('ff')}
-					/>
-				</div>
-			</PropertyField>
+			<div className="c-property-row">
+				<FontControl {...text} />
+				{marker('ff')}
+			</div>
 
-			{/* Font Size */}
-			<PropertyField label={t('Size')} labelWidth={40}>
-				<div className="c-hbox ai-center g-1 f-1">
-					<NativeSelect
-						value={resolvedStyle.fontSize}
-						onChange={handleFontSizeChange}
-						className="c-input--full"
-						disabled={sizeLocked}
-					>
-						{FONT_SIZES.map((size) => (
-							<option key={size} value={size}>
-								{size}px
-							</option>
-						))}
-					</NativeSelect>
-					<PropertyLockButton
-						isInstance={objectIsInstance}
-						isLocked={sizeLocked}
-						onUnlock={() => handleUnlockField('fs')}
-						onReset={() => handleResetField('fs')}
-					/>
-				</div>
-			</PropertyField>
+			<div className="c-property-row">
+				<span className="c-property-group-label">{t('Size')}</span>
+				<FontSizeControl {...text} />
+				{marker('fs')}
+			</div>
 
-			{/* Inline Formatting (visible when editing) */}
-			{isEditing && (
-				<PropertyField label={t('Style')} labelWidth={40}>
-					<div className="c-hbox">
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								selectionFormat.bold ? 'active' : ''
-							)}
-							onClick={handleInlineBold}
-							title={t('Bold (Ctrl+B)')}
-						>
-							<IcBold />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								selectionFormat.italic ? 'active' : ''
-							)}
-							onClick={handleInlineItalic}
-							title={t('Italic (Ctrl+I)')}
-						>
-							<IcItalic />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								selectionFormat.underline ? 'active' : ''
-							)}
-							onClick={handleInlineUnderline}
-							title={t('Underline (Ctrl+U)')}
-						>
-							<IcUnderline />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								selectionFormat.strike ? 'active' : ''
-							)}
-							onClick={handleInlineStrikethrough}
-							title={t('Strikethrough')}
-						>
-							<IcStrikethrough />
-						</button>
-						<div className="c-toolbar-divider" />
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								selectionFormat.list === 'bullet' ? 'active' : ''
-							)}
-							onClick={handleListBullet}
-							title={t('Bullet list')}
-						>
-							<IcList />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								selectionFormat.list === 'ordered' ? 'active' : ''
-							)}
-							onClick={handleListOrdered}
-							title={t('Numbered list')}
-						>
-							<IcListNumbers />
-						</button>
-					</div>
-				</PropertyField>
-			)}
+			{/* The selected text while editing, else the whole object */}
+			<div className="c-property-row">
+				<FormatButtons {...{ doc, yDoc, objects, onNotice, quillRef, editingTextId }} />
+				{marker(...FORMAT_FIELDS)}
+			</div>
 
-			{/* Text Align */}
-			<PropertyField label={t('Align')} labelWidth={40}>
-				<div className="c-hbox ai-center g-1 f-1">
-					<div className="c-hbox">
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.textAlign === 'left' ? 'active' : ''
-							)}
-							onClick={() => handleTextAlignChange('left')}
-							title={t('Align left')}
-							disabled={alignLocked}
-						>
-							<IcAlignLeft />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.textAlign === 'center' ? 'active' : ''
-							)}
-							onClick={() => handleTextAlignChange('center')}
-							title={t('Align center')}
-							disabled={alignLocked}
-						>
-							<IcAlignCenter />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.textAlign === 'right' ? 'active' : ''
-							)}
-							onClick={() => handleTextAlignChange('right')}
-							title={t('Align right')}
-							disabled={alignLocked}
-						>
-							<IcAlignRight />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.textAlign === 'justify' ? 'active' : ''
-							)}
-							onClick={() => handleTextAlignChange('justify')}
-							title={t('Justify')}
-							disabled={alignLocked}
-						>
-							<IcAlignJustify />
-						</button>
-					</div>
-					<PropertyLockButton
-						isInstance={objectIsInstance}
-						isLocked={alignLocked}
-						onUnlock={() => handleUnlockField('ta')}
-						onReset={() => handleResetField('ta')}
-					/>
-				</div>
-			</PropertyField>
+			<div className="c-property-row">
+				<span className="c-property-group-label flex-fill">{t('Align')}</span>
+				<TextAlignControl {...text} />
+				{marker('ta')}
+			</div>
 
-			{/* Vertical Align */}
-			<PropertyField label={t('V.Align')} labelWidth={40}>
-				<div className="c-hbox ai-center g-1 f-1">
-					<div className="c-hbox">
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.verticalAlign === 'top' ? 'active' : ''
-							)}
-							onClick={() => handleVerticalAlignChange('top')}
-							title={t('Align top')}
-							disabled={vAlignLocked}
-						>
-							<IcAlignTop />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.verticalAlign === 'middle' ? 'active' : ''
-							)}
-							onClick={() => handleVerticalAlignChange('middle')}
-							title={t('Align middle')}
-							disabled={vAlignLocked}
-						>
-							<IcAlignMiddle />
-						</button>
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								resolvedStyle.verticalAlign === 'bottom' ? 'active' : ''
-							)}
-							onClick={() => handleVerticalAlignChange('bottom')}
-							title={t('Align bottom')}
-							disabled={vAlignLocked}
-						>
-							<IcAlignBottom />
-						</button>
-					</div>
-					<PropertyLockButton
-						isInstance={objectIsInstance}
-						isLocked={vAlignLocked}
-						onUnlock={() => handleUnlockField('va')}
-						onReset={() => handleResetField('va')}
-					/>
-				</div>
-			</PropertyField>
+			<div className="c-property-row">
+				<span className="c-property-group-label flex-fill">{t('V.Align')}</span>
+				<VerticalAlignControl {...text} />
+				{marker('va')}
+			</div>
 
 			{/* What happens to text that does not fit the box */}
-			{object.type === 'text' && (
-				<PropertyField label={t('Overflow')} labelWidth={80}>
-					<div className="c-hbox ai-center g-1 f-1">
-						<NativeSelect
-							value={textFit}
-							onChange={(e) => setTextFit(e.target.value)}
-							className="c-input--full"
-							disabled={textFitLocked}
-						>
-							<option value="fixed">{t('Keep box size')}</option>
-							<option value="grow">{t('Grow box to fit')}</option>
-						</NativeSelect>
-						<PropertyLockButton
-							isInstance={objectIsInstance}
-							isLocked={textFitLocked}
-							// The prototype may have no value to copy, so write the one in effect
-							onUnlock={() => setTextFit(textFit)}
-							onReset={() =>
-								edit(() => resetPropertyGroup(yDoc, doc, objectId, 'textFit'))
-							}
-						/>
-					</div>
-				</PropertyField>
+			{allTextType && (
+				<div className="c-property-row">
+					<span className="c-property-group-label">{t('Overflow')}</span>
+					<NativeSelect
+						className="flex-fill"
+						aria-label={t('Overflow')}
+						value={textFit ?? ''}
+						onChange={(evt) => {
+							const value = evt.target.value === 'grow' ? 'grow' : 'fixed'
+							overrideEach('textFit', ({ id }) =>
+								updateObject(yDoc, doc, id, { textFit: value })
+							)
+						}}
+					>
+						{textFit === undefined && <MixedOption />}
+						<option value="fixed">{t('Keep box size')}</option>
+						<option value="grow">{t('Grow box to fit')}</option>
+					</NativeSelect>
+					<InheritMarker kind="appearance" {...groupMarker('textFit')} />
+				</div>
 			)}
 
-			{/* Line Height */}
-			<PropertyField label={t('Line')} labelWidth={40}>
-				<div className="c-hbox ai-center g-1 f-1">
-					<NumberInput
-						value={resolvedStyle.lineHeight}
-						onChange={handleLineHeightChange}
-						onScrub={handleLineHeightScrub}
-						min={0.5}
-						max={3.0}
-						step={0.1}
-						suffix="×"
-						disabled={lineHeightLocked}
-					/>
-					<PropertyLockButton
-						isInstance={objectIsInstance}
-						isLocked={lineHeightLocked}
-						onUnlock={() => handleUnlockField('lh')}
-						onReset={() => handleResetField('lh')}
-					/>
-				</div>
-			</PropertyField>
+			<span className="c-property-group-label">{t('Spacing')}</span>
+			<div className="c-property-row">
+				<NumberInput
+					prefix="↕"
+					suffix="×"
+					aria-label={t('Line height')}
+					title={t('Line height')}
+					value={lineHeight}
+					placeholder={lineHeight === undefined ? t('Mixed') : undefined}
+					onChange={(value) => {
+						setStyle({ lh: round2(value) }, 'lineHeight')
+						onPreview?.(null)
+					}}
+					// The canvas can preview one object only
+					onScrub={(value) => {
+						if (isSingle) onPreview?.({ objectId, lineHeight: round2(value) })
+					}}
+					min={0.5}
+					max={3}
+					step={0.1}
+				/>
+				{marker('lh')}
+				<NumberInput
+					prefix="↔"
+					suffix="px"
+					aria-label={t('Letter spacing')}
+					title={t('Letter spacing')}
+					value={letterSpacing}
+					placeholder={letterSpacing === undefined ? t('Mixed') : undefined}
+					onChange={(value) => setStyle({ ls: round2(value) }, 'letterSpacing')}
+					min={-20}
+					max={100}
+					step={0.5}
+				/>
+				{marker('ls')}
+			</div>
 
-			{/* List Bullet */}
-			<PropertyField label={t('List')} labelWidth={40}>
-				<div className="c-hbox ai-center g-1 f-1">
-					<div className="c-bullet-picker">
-						<button
-							className={mergeClasses(
-								'c-button icon xs',
-								currentBulletId ? 'active' : ''
-							)}
-							onClick={() => !bulletLocked && setShowBulletPicker(!showBulletPicker)}
-							title={t('List bullet')}
-							disabled={bulletLocked}
-						>
-							{currentBulletId ? (
-								<BulletIconPreview bulletId={currentBulletId} size={18} />
-							) : (
-								<IcList size={18} />
-							)}
-						</button>
-						{showBulletPicker && !bulletLocked && (
-							<div className="c-bullet-dropdown">
-								<div className="c-bullet-grid">
-									{/* None option - visually distinct */}
-									<button
-										className={mergeClasses(
-											'c-bullet-btn',
-											!currentBulletId ? 'active' : '',
-											'c-bullet-none'
-										)}
-										onClick={() => handleBulletChange('')}
-										title={t('No bullets')}
-									>
-										<IcNone size={20} />
-									</button>
-									{/* Bullet icon options */}
-									{BULLET_ICONS.map((bullet) => (
-										<button
-											key={bullet.id}
-											className={mergeClasses(
-												'c-bullet-btn',
-												currentBulletId === bullet.id ? 'active' : ''
-											)}
-											onClick={() => handleBulletChange(bullet.id)}
-											title={t(bullet.name)}
-										>
-											<BulletIconPreview bulletId={bullet.id} size={20} />
-										</button>
-									))}
-								</div>
-							</div>
+			<div className="c-property-row">
+				<span className="c-property-group-label">{t('List')}</span>
+				<div className="c-bullet-picker">
+					<button
+						type="button"
+						className={mergeClasses(
+							'c-button icon xs',
+							currentBulletId ? 'active' : ''
 						)}
-					</div>
-					<PropertyLockButton
-						isInstance={objectIsInstance}
-						isLocked={bulletLocked}
-						onUnlock={() => handleUnlockField('lb')}
-						onReset={() => handleResetField('lb')}
-					/>
+						onClick={() => setShowBulletPicker(!showBulletPicker)}
+						title={t('List bullet')}
+					>
+						{currentBulletId ? (
+							<BulletIconPreview bulletId={currentBulletId} size={18} />
+						) : (
+							<IcList size={18} />
+						)}
+					</button>
+					{showBulletPicker && (
+						<div className="c-bullet-dropdown">
+							<BulletGrid {...text} onSelect={() => setShowBulletPicker(false)} />
+						</div>
+					)}
 				</div>
-			</PropertyField>
+				<span className="flex-fill">{bullet === MIXED && t('Mixed')}</span>
+				{marker('lb')}
+			</div>
 		</PropertySection>
+	)
+}
+
+interface FormatButtonProps {
+	icon: React.ReactNode
+	label: string
+	pressed: boolean
+	onClick: () => void
+}
+
+function FormatButton({ icon, label, pressed, onClick }: FormatButtonProps) {
+	return (
+		<Button
+			variant="ghost"
+			size="xs"
+			icon={icon}
+			aria-label={label}
+			pressed={pressed}
+			// Quill's selection must not change before the command runs
+			immediate
+			onClick={onClick}
+		/>
 	)
 }
 

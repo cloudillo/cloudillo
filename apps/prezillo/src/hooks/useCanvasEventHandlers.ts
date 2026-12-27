@@ -10,6 +10,7 @@ import type { useDialog } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { CanvasModeControls } from '../components/PropertyBar/bar-slots'
 import type { ObjectId, PrezilloObject } from '../crdt'
 import {
 	checkDocumentConsistency,
@@ -26,8 +27,11 @@ import {
 } from '../crdt'
 import { isEditableTarget, POPOVER_TARGET_SELECTOR } from '../utils/editable-target'
 import type { UsePrezilloDocumentResult } from './usePrezilloDocument'
+import type { InlineTextFormat } from './useTextFormat'
 
 type CanvasObject = PrezilloObject & { _templateId?: string; _isPrototype?: boolean }
+
+const TEXT_FORMAT_KEYS = { b: 'bold', i: 'italic', u: 'underline' } as const
 
 export interface UseCanvasEventHandlersOptions {
 	prezillo: UsePrezilloDocumentResult
@@ -35,10 +39,16 @@ export interface UseCanvasEventHandlersOptions {
 	/** The active view's objects in z-order, the Tab cycle (canvasObjects adds prototypes) */
 	viewObjects: PrezilloObject[]
 	isReadOnly: boolean
+	/** The active canvas mode: Esc and Enter end it, and the object cannot be edited otherwise */
+	mode?: CanvasModeControls | null
 	dialog: ReturnType<typeof useDialog>
 	handleDuplicate: () => void
+	/** Ctrl+B, Ctrl+I, Ctrl+U; has to skip locked objects */
+	toggleTextFormat: (format: InlineTextFormat) => void
 	setEditingTextId: (id: ObjectId | null) => void
 	startTextEdit: (id: ObjectId) => void
+	/** Double-click on an image */
+	onCropImage?: (id: ObjectId) => void
 	setActiveDocumentId?: (id: ObjectId | null) => void
 	justFinishedInteractionRef: React.MutableRefObject<boolean>
 	objectMenuRef: React.RefObject<HTMLDivElement | null>
@@ -65,10 +75,13 @@ export function useCanvasEventHandlers({
 	canvasObjects,
 	viewObjects,
 	isReadOnly,
+	mode,
 	dialog,
 	handleDuplicate,
+	toggleTextFormat,
 	setEditingTextId,
 	startTextEdit,
+	onCropImage,
 	setActiveDocumentId,
 	justFinishedInteractionRef,
 	objectMenuRef,
@@ -116,6 +129,8 @@ export function useCanvasEventHandlers({
 	function handleObjectClick(e: React.MouseEvent, objectId: ObjectId) {
 		e.stopPropagation()
 		const addToSelection = e.shiftKey || e.ctrlKey || e.metaKey
+		// A click on the object of the mode is part of the mode
+		if (mode?.id === objectId && !addToSelection) return
 
 		// Single-click to edit: if clicking an already-selected text object, enter edit mode
 		const obj = prezillo.doc.o.get(objectId)
@@ -137,6 +152,7 @@ export function useCanvasEventHandlers({
 		// Readers may still activate embedded documents
 		if (isReadOnly && obj?.t !== 'D') return
 		e.stopPropagation()
+		if (mode?.id === objectId) return
 
 		// Auto-switch to object's page if clicking on an object from a different page
 		prezillo.autoSwitchToObjectPage(objectId)
@@ -145,6 +161,8 @@ export function useCanvasEventHandlers({
 			startTextEdit(objectId)
 		} else if (obj?.t === 'D') {
 			setActiveDocumentId?.(objectId)
+		} else if (obj?.t === 'I' && !isLocked(prezillo.doc, objectId)) {
+			onCropImage?.(objectId)
 		}
 	}
 
@@ -275,6 +293,31 @@ export function useCanvasEventHandlers({
 	function handleKeyDown(evt: KeyboardEvent) {
 		if (evt.defaultPrevented || isEditableTarget(evt.target)) return
 		const hasModifier = evt.ctrlKey || evt.metaKey
+
+		if (mode && !evt.altKey) {
+			const plain = !hasModifier && !evt.shiftKey
+			if (plain && evt.key === 'Escape') {
+				evt.preventDefault()
+				mode.onCancel()
+				return
+			}
+			if (plain && evt.key === 'Enter') {
+				// Enter presses the bar's own buttons, so that a focused Cancel cancels
+				if ((evt.target as Element | null)?.closest?.('[data-property-bar] button')) return
+				evt.preventDefault()
+				// The held Enter that started the mode must not end it
+				if (!evt.repeat) mode.onDone()
+				return
+			}
+			const editsObject = hasModifier
+				? evt.key === 'd' || Object.hasOwn(TEXT_FORMAT_KEYS, evt.key)
+				: evt.key.startsWith('Arrow') || evt.key === 'Delete' || evt.key === 'Backspace'
+			if (editsObject) {
+				evt.preventDefault()
+				return
+			}
+		}
+
 		// Modifier chords (Ctrl+D, Ctrl+Z, ...) stay live on buttons; plain keys (Delete,
 		// Enter, arrows) belong to the focused button / listbox
 		if (
@@ -291,7 +334,8 @@ export function useCanvasEventHandlers({
 			!evt.altKey &&
 			((evt.target as Element | null)?.matches?.('.prezillo-canvas > svg') ?? false) &&
 			!document.querySelector(POPOVER_TARGET_SELECTOR)
-		if (onCanvas && evt.key === 'Tab') {
+		// In a mode Tab goes on to its handles: another selection would end it
+		if (onCanvas && evt.key === 'Tab' && !mode) {
 			const dir = evt.shiftKey ? -1 : 1
 			const order = viewObjects.map((o) => o.id)
 			const next = cycleIndex(
@@ -389,6 +433,13 @@ export function useCanvasEventHandlers({
 					if (!isReadOnly && prezillo.selectedIds.size > 0) {
 						handleDuplicate()
 					}
+					evt.preventDefault()
+					break
+				case 'b':
+				case 'i':
+				case 'u':
+					// Never from the text editor, which keeps its key events: Quill has its own bindings
+					if (!isReadOnly && !evt.repeat) toggleTextFormat(TEXT_FORMAT_KEYS[evt.key])
 					evt.preventDefault()
 					break
 			}

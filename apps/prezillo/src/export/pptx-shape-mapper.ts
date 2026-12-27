@@ -6,8 +6,10 @@
  */
 
 import type { DeltaOp } from '@cloudillo/canvas-text'
+import { stripXmlControl } from '@cloudillo/core'
 import type PptxGenJS from 'pptxgenjs'
 
+import { type Crop, fullImageBounds } from '../components/ImageRenderer'
 import { calculateGridPositions } from '../components/TableGridRenderer'
 import type {
 	ConnectorObject,
@@ -35,6 +37,7 @@ import {
 	resolveTextStyle
 } from '../crdt'
 import { getSymbolById } from '../data/symbol-library'
+import { EMU_PER_INCH } from '../import/types'
 import {
 	hexToColor,
 	mapArrowType,
@@ -98,7 +101,13 @@ export function addObjectToSlide(
 			break
 
 		case 'image':
-			addImage(slide, object as ImageObject, context.imageCache, { x, y, w, h, rotate })
+			addImage(slide, object as ImageObject, context.imageCache, style, {
+				x,
+				y,
+				w,
+				h,
+				rotate
+			})
 			break
 
 		case 'path':
@@ -120,7 +129,13 @@ export function addObjectToSlide(
 			break
 
 		case 'qrcode':
-			addQrCode(slide, object as QrCodeObject, context.qrCache, { x, y, w, h, rotate })
+			addQrCode(slide, object as QrCodeObject, context.qrCache, style, {
+				x,
+				y,
+				w,
+				h,
+				rotate
+			})
 			break
 
 		case 'pollframe':
@@ -236,9 +251,9 @@ function addLine(
 		if (lineOpts.line) lineOpts.line.endArrowType = mapArrowType(obj.endArrow.type)
 	}
 
-	// Determine if line goes bottom-left to top-right
-	const flipV = y2 < y1 !== x2 < x1
-	if (flipV) lineOpts.flipV = true
+	// The shape runs from top left to bottom right: flip it, so that its start stays the line's start
+	if (x2 < x1) lineOpts.flipH = true
+	if (y2 < y1) lineOpts.flipV = true
 
 	slide.addShape('line', lineOpts)
 }
@@ -272,7 +287,6 @@ function addText(
 	if (!hasExplicitFill) {
 		textOpts.fill = { type: 'none' }
 		textOpts.line = undefined
-		textOpts.shadow = undefined
 	}
 
 	slide.addText(textRuns, {
@@ -286,6 +300,7 @@ function addImage(
 	slide: PptxGenJS.Slide,
 	obj: ImageObject,
 	imageCache: Map<string, string>,
+	style: ResolvedShapeStyle,
 	pos: PosProps
 ): void {
 	const dataUrl = imageCache.get(obj.fileId)
@@ -301,8 +316,34 @@ function addImage(
 
 	slide.addImage({
 		data: dataUrl,
-		...pos
+		...pos,
+		shadow: mapShadow(style),
+		// PptxGenJS writes control characters as is, which are not valid XML
+		...(obj.alt && { altText: stripXmlControl(obj.alt) }),
+		...(obj.crop && cropProps(obj.crop, pos))
 	})
+}
+
+/** PptxGenJS measures a crop against `w`/`h`, the size of the whole image, and draws it at the size in `sizing` */
+function cropProps(
+	crop: Crop,
+	{ w, h }: PosProps
+): Pick<PptxGenJS.ImageProps, 'w' | 'h' | 'sizing'> {
+	const full = fullImageBounds({ x: 0, y: 0, width: w, height: h }, crop)
+	return {
+		w: toEmu(full.width),
+		h: toEmu(full.height),
+		sizing: { type: 'crop', x: toEmu(-full.x), y: toEmu(-full.y), w: toEmu(w), h: toEmu(h) }
+	}
+}
+
+/**
+ * PptxGenJS reads a number below 100 as inches and any other as EMU. The whole image can be larger
+ * than 100 inches, so sizes go in EMU, where anything below 100 is too small to matter.
+ */
+function toEmu(inches: number): number {
+	const emu = Math.round(inches * EMU_PER_INCH)
+	return emu < 100 ? 0 : emu
 }
 
 function addPath(
@@ -382,11 +423,12 @@ function addQrCode(
 	slide: PptxGenJS.Slide,
 	obj: QrCodeObject,
 	qrCache: Map<string, string>,
+	style: ResolvedShapeStyle,
 	pos: PosProps
 ): void {
 	const dataUrl = qrCache.get(obj.id)
 	if (dataUrl) {
-		slide.addImage({ data: dataUrl, ...pos })
+		slide.addImage({ data: dataUrl, ...pos, shadow: mapShadow(style) })
 	} else {
 		// Fallback placeholder
 		slide.addShape('rect', {

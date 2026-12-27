@@ -10,13 +10,27 @@
  * - Opacity support
  * - Smooth fade-in on load
  * - Automatic variant selection based on display size
+ * - Non-destructive crop
  */
 
 import { useFileImage } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { ImageObject } from '../crdt/index.js'
+import type { Bounds, ImageObject } from '../crdt/index.js'
+
+/** The visible part of an image, in fractions of the whole one */
+export type Crop = NonNullable<ImageObject['crop']>
+
+/** Where the whole image is when its cropped part fills `box` */
+export function fullImageBounds(box: Bounds, crop?: Crop): Bounds {
+	if (!crop) return box
+	const [x, y, w, h] = crop
+	// A damaged document can have an empty crop
+	const width = box.width / Math.max(w, 0.001)
+	const height = box.height / Math.max(h, 0.001)
+	return { x: box.x - x * width, y: box.y - y * height, width, height }
+}
 
 export interface ImageRendererProps {
 	object: ImageObject
@@ -41,13 +55,15 @@ export function ImageRenderer({ object, ownerTag, token, scale = 1, bounds }: Im
 	const y = bounds?.y ?? object.y
 	const width = bounds?.width ?? object.width
 	const height = bounds?.height ?? object.height
-	const { fileId } = object
+	const { fileId, crop } = object
+	const image = fullImageBounds({ x, y, width, height }, crop)
+	const clipId = `image-crop-${React.useId().replace(/[^\w-]/g, '')}`
 
 	const { url: imageUrl, state } = useFileImage(
 		ownerTag,
 		fileId,
-		width * scale,
-		height * scale,
+		image.width * scale,
+		image.height * scale,
 		token
 	)
 
@@ -115,15 +131,23 @@ export function ImageRenderer({ object, ownerTag, token, scale = 1, bounds }: Im
 				</g>
 			)}
 
+			{/* Not a nested <svg>: dragging measures the `ownerSVGElement` of what was pressed */}
+			{crop && (
+				<clipPath id={clipId}>
+					<rect x={x} y={y} width={width} height={height} />
+				</clipPath>
+			)}
+
 			{/* The actual image */}
 			{imageUrl && (
 				<image
 					href={imageUrl}
-					x={x}
-					y={y}
-					width={width}
-					height={height}
-					preserveAspectRatio="xMidYMid slice"
+					x={image.x}
+					y={image.y}
+					width={image.width}
+					height={image.height}
+					preserveAspectRatio={crop ? 'none' : 'xMidYMid slice'}
+					clipPath={crop && `url(#${clipId})`}
 					style={{
 						display: state === 'error' ? 'none' : 'block',
 						opacity: state === 'loaded' ? 1 : 0,

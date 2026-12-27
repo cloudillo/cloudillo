@@ -77,9 +77,12 @@ export function getAbsolutePositionStored(
 	}
 
 	// Then apply container hierarchy
+	// Concurrent moves can leave containers inside each other
+	const seen = new Set<string>()
 	let parentId = object.p
 
-	while (parentId) {
+	while (parentId && !seen.has(parentId)) {
+		seen.add(parentId)
 		const parent = doc.c.get(parentId)
 		if (!parent) break
 

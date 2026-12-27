@@ -25,7 +25,9 @@ import {
 import type * as Runtime from './runtime-types'
 import type { PrezilloObject } from './runtime-types'
 import type {
+	ArrowDef,
 	ChildRef,
+	ShapeStyle,
 	StoredConnector,
 	StoredDocEmbed,
 	StoredEmbed,
@@ -282,6 +284,18 @@ function setStoredPivot(stored: StoredObject, pv: [number, number]): void {
 	else stored.pv = pv
 }
 
+/** No arrow: omitted on a plain object, an explicit `null` on an instance (see `inherited`) */
+function setStoredArrow<K extends 'sa' | 'ea' | 'sar' | 'ear'>(
+	stored: { proto?: string } & { [key in K]?: ArrowDef | null },
+	key: K,
+	value: unknown
+): void {
+	const arrow = compactArrowStyle(value as Runtime.ArrowStyle | undefined)
+	const target: { [key in K]?: ArrowDef | null } = stored
+	if (!arrow && !stored.proto) delete target[key]
+	else target[key] = arrow ?? null
+}
+
 /**
  * Ungated stored fields whose default value is omitted from the stored object:
  * set the field when the value differs from the default, delete it otherwise.
@@ -357,6 +371,8 @@ function applyRuntimeUpdateToStored(
 				const compacted = compactShapeStyle(value as Runtime.ShapeStyle)
 				if (compacted) {
 					stored.s = { ...(stored.s || {}), ...compacted }
+					// A new plain fill replaces the object's own gradient
+					if (compacted.f !== undefined && !compacted.fg) delete stored.s.fg
 				}
 			}
 			break
@@ -398,6 +414,18 @@ function applyRuntimeUpdateToStored(
 		// Type-specific: Image
 		case 'fileId':
 			if (stored.t === 'I') (stored as StoredImage).fid = value as string
+			break
+		case 'crop':
+			if (stored.t === 'I') {
+				if (!value && !stored.proto) delete (stored as StoredImage).cp
+				else (stored as StoredImage).cp = (value as Runtime.ImageObject['crop']) ?? null
+			}
+			break
+		case 'alt':
+			if (stored.t === 'I') {
+				if (!value && !stored.proto) delete (stored as StoredImage).alt
+				else (stored as StoredImage).alt = (value as string | undefined) ?? ''
+			}
 			break
 
 		// Type-specific: Path
@@ -538,26 +566,12 @@ function applyRuntimeUpdateToStored(
 
 		// Arrow styles (used by both Line and Connector)
 		case 'startArrow':
-			if (stored.t === 'L') {
-				const arrow = compactArrowStyle(value as Runtime.ArrowStyle)
-				if (!arrow) delete (stored as StoredLine).sa
-				else (stored as StoredLine).sa = arrow
-			} else if (stored.t === 'C') {
-				const arrow = compactArrowStyle(value as Runtime.ArrowStyle)
-				if (!arrow) delete (stored as StoredConnector).sar
-				else (stored as StoredConnector).sar = arrow
-			}
+			if (stored.t === 'L') setStoredArrow(stored as StoredLine, 'sa', value)
+			else if (stored.t === 'C') setStoredArrow(stored as StoredConnector, 'sar', value)
 			break
 		case 'endArrow':
-			if (stored.t === 'L') {
-				const arrow = compactArrowStyle(value as Runtime.ArrowStyle)
-				if (!arrow) delete (stored as StoredLine).ea
-				else (stored as StoredLine).ea = arrow
-			} else if (stored.t === 'C') {
-				const arrow = compactArrowStyle(value as Runtime.ArrowStyle)
-				if (!arrow) delete (stored as StoredConnector).ear
-				else (stored as StoredConnector).ear = arrow
-			}
+			if (stored.t === 'L') setStoredArrow(stored as StoredLine, 'ea', value)
+			else if (stored.t === 'C') setStoredArrow(stored as StoredConnector, 'ear', value)
 			break
 
 		default: {
@@ -627,8 +641,34 @@ export function updateObjectPosition(
 }
 
 /**
+ * A line's points scaled with its box, or `undefined` if they stay. They are what is drawn. An axis
+ * without extent (a horizontal or vertical line) has nothing to scale.
+ */
+function scaledLinePoints(
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	bounds: Partial<Runtime.Bounds>
+): Runtime.LineObject['points'] | undefined {
+	const stored = doc.o.get(objectId)
+	if (stored?.t !== 'L') return undefined
+	const wh = getResolvedWh(doc, stored)
+	const points = (resolveObject(doc, objectId) as Runtime.LineObject | undefined)?.points
+	if (!wh || !points) return undefined
+
+	const scaleX = bounds.width !== undefined && wh[0] ? bounds.width / wh[0] : 1
+	const scaleY = bounds.height !== undefined && wh[1] ? bounds.height / wh[1] : 1
+	if (scaleX === 1 && scaleY === 1) return undefined
+	const [[x1, y1], [x2, y2]] = points
+	return [
+		[x1 * scaleX, y1 * scaleY],
+		[x2 * scaleX, y2 * scaleY]
+	]
+}
+
+/**
  * A resize by the user. Pass only what the user changed: a height that merely grew to fit the text
- * must not be stored. Changing the height of a growing text box makes it a fixed one.
+ * must not be stored. Changing the height of a growing text box makes it a fixed one. A line's
+ * points scale along; an instance gets its own. A flat line stays flat.
  */
 export function resizeObject(
 	yDoc: Y.Doc,
@@ -637,8 +677,18 @@ export function resizeObject(
 	bounds: Partial<Runtime.Bounds>
 ): void {
 	const fix = bounds.height !== undefined && isGrowingText(doc, doc.o.get(objectId))
+	const points = scaledLinePoints(doc, objectId, bounds)
+	const sized = { ...bounds }
+	const stored = doc.o.get(objectId)
+	if (stored?.t === 'L') {
+		// A box larger than the flat line in it would be wrong
+		const wh = getResolvedWh(doc, stored)
+		if (wh?.[0] === 0) delete sized.width
+		if (wh?.[1] === 0) delete sized.height
+	}
 	updateObject(yDoc, doc, objectId, {
-		...bounds,
+		...sized,
+		...(points && { points }),
 		...(fix && { textFit: 'fixed' })
 	} as Partial<PrezilloObject>)
 }
@@ -791,8 +841,34 @@ export function updateObjectPageAssociation(
 }
 
 /**
+ * Merge stored-format shape style properties into an object's own style.
+ * `undefined` deletes a key, so an instance inherits it again; `NO_SHADOW` is an explicit "none".
+ */
+export function updateObjectShapeStyle(
+	yDoc: Y.Doc,
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	partial: Partial<ShapeStyle>
+): void {
+	const existing = doc.o.get(objectId)
+	if (!existing) return
+
+	const s = Object.fromEntries(
+		Object.entries({ ...existing.s, ...partial }).filter(([, value]) => value !== undefined)
+	) as ShapeStyle
+
+	yDoc.transact(() => {
+		const updated = { ...existing, s }
+		if (Object.keys(s).length === 0) delete (updated as Partial<StoredObject>).s
+		doc.o.set(objectId, updated)
+	}, yDoc.clientID)
+}
+
+/**
  * Update text style properties on an object
- * Pass null to delete a property (reset to default)
+ * Pass null to delete a property (reset to default). On an instance that would bring the template's
+ * value back, so for `td` and `lb`, whose default has no value of its own, null stores an explicit
+ * none there (`td: null`, `lb: ''`).
  */
 export function updateObjectTextStyle(
 	yDoc: Y.Doc,
@@ -846,7 +922,7 @@ export function updateObjectTextStyle(
 		else newStyle.fi = textStyleUpdates.fi
 	}
 	if (textStyleUpdates.td !== undefined) {
-		if (textStyleUpdates.td === null) delete newStyle.td
+		if (textStyleUpdates.td === null && !existing.proto) delete newStyle.td
 		else newStyle.td = textStyleUpdates.td
 	}
 	if (textStyleUpdates.fc !== undefined) {
@@ -862,8 +938,8 @@ export function updateObjectTextStyle(
 		else newStyle.ls = textStyleUpdates.ls
 	}
 	if (textStyleUpdates.lb !== undefined) {
-		if (textStyleUpdates.lb === null) delete newStyle.lb
-		else newStyle.lb = textStyleUpdates.lb
+		if (textStyleUpdates.lb === null && !existing.proto) delete newStyle.lb
+		else newStyle.lb = textStyleUpdates.lb ?? ''
 	}
 
 	yDoc.transact(() => {
@@ -1032,70 +1108,48 @@ export function reorderObject(
 	}, yDoc.clientID)
 }
 
-/**
- * Z-index reorder operation types
- */
-type ZIndexOperation = ZOrderOp
-
-/**
- * Internal helper to reorder object within its container
- * Consolidates common z-index logic for all four operations
- */
-function reorderInChildren(
+/** Moves the objects within their containers. They keep their order among themselves. */
+export function reorderObjects(
 	yDoc: Y.Doc,
 	doc: YPrezilloDocument,
-	objectId: ObjectId,
-	operation: ZIndexOperation
+	objectIds: Iterable<ObjectId>,
+	operation: ZOrderOp
 ): void {
-	const object = doc.o.get(objectId)
-	if (!object) return
+	const selected = new Set<string>(objectIds)
+	const byParent = new Map<Y.Array<ChildRef>, string[]>()
+	for (const id of selected) {
+		const object = doc.o.get(id)
+		const children = object && (object.p ? doc.ch.get(object.p) : doc.r)
+		if (children) byParent.set(children, [...(byParent.get(children) ?? []), id])
+	}
 
-	const children = object.p ? doc.ch.get(object.p) : doc.r
-
-	if (!children) return
+	const oneStep = operation === 'forward' || operation === 'backward'
+	// The object that ends up furthest goes last to an end, but first by one step
+	const ascending = operation === 'toFront' || operation === 'backward'
 
 	yDoc.transact(() => {
-		const childRef: ChildRef = [0, objectId]
-		dropRepeatedRefs(children)
-		const currentIndex = findChildRefIndex(children, childRef)
-		if (currentIndex < 0) return
+		for (const [children, ids] of byParent) {
+			dropRepeatedRefs(children)
+			const ordered = ids
+				.map((id) => ({ id, index: findChildRefIndex(children, [0, id]) }))
+				.filter(({ index }) => index >= 0)
+				.sort((a, b) => (ascending ? a.index - b.index : b.index - a.index))
 
-		// Calculate target index and check if move is needed
-		const targetIndex = zOrderTarget(currentIndex, children.length, operation)
-
-		if (targetIndex >= 0) {
-			children.delete(currentIndex, 1)
-			children.insert(targetIndex, [childRef])
+			for (const { id } of ordered) {
+				// Again: the moves before it can have shifted it
+				const index = findChildRefIndex(children, [0, id])
+				const target = zOrderTarget(index, children.length, operation)
+				if (target < 0) continue
+				// Objects already at the edge must not swap among themselves
+				if (oneStep) {
+					const [type, neighbour] = children.get(target)
+					if (type === 0 && selected.has(neighbour)) continue
+				}
+				children.delete(index, 1)
+				children.insert(target, [[0, id]])
+			}
 		}
 	}, yDoc.clientID)
-}
-
-/**
- * Bring object to front (highest z-index in its container)
- */
-export function bringToFront(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
-	reorderInChildren(yDoc, doc, objectId, 'toFront')
-}
-
-/**
- * Send object to back (lowest z-index in its container)
- */
-export function sendToBack(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
-	reorderInChildren(yDoc, doc, objectId, 'toBack')
-}
-
-/**
- * Bring object forward one level (increase z-index by 1)
- */
-export function bringForward(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
-	reorderInChildren(yDoc, doc, objectId, 'forward')
-}
-
-/**
- * Send object backward one level (decrease z-index by 1)
- */
-export function sendBackward(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
-	reorderInChildren(yDoc, doc, objectId, 'backward')
 }
 
 /**

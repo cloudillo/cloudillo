@@ -16,7 +16,7 @@ import { QuillBinding } from 'y-quill'
 import type * as Y from 'yjs'
 
 import type { ObjectId } from '../crdt'
-import { getOrCreateRichText, isLocked, resolveTextStyle, setTextBlank } from '../crdt'
+import { getOrCreateRichText, isLocked, setTextBlank } from '../crdt'
 import type { UsePrezilloDocumentResult } from './usePrezilloDocument'
 import { useResolvedRichText } from './useResolvedRichText'
 
@@ -34,10 +34,6 @@ export interface UseTextEditingResult {
 	editingHint: string
 	/** Ref to access the Quill instance for formatting from properties panel */
 	quillRef: React.MutableRefObject<Quill | null>
-
-	// Computed
-	selectedTextObject: { id: string; obj: unknown } | null
-	selectedTextStyle: ReturnType<typeof resolveTextStyle> | null
 
 	// Handlers
 	/** Open the editor on a text object; not on a locked one */
@@ -84,23 +80,6 @@ export function useTextEditing({ prezillo }: UseTextEditingOptions): UseTextEdit
 		return () => editingText.unobserve(onText)
 	}, [yDoc, doc, editingTextId, editingText])
 
-	// Check if selection is a text object
-	const selectedTextObject = React.useMemo(() => {
-		if (prezillo.selectedIds.size !== 1) return null
-		const id = Array.from(prezillo.selectedIds)[0]
-		const obj = prezillo.doc.o.get(id)
-		if (obj?.t !== 'T') return null
-		return { id, obj }
-	}, [prezillo.selectedIds, prezillo.doc.o])
-
-	// Get current text style for selected text object
-	const selectedTextStyle = React.useMemo(() => {
-		if (!selectedTextObject) return null
-		const freshObj = prezillo.doc.o.get(selectedTextObject.id)
-		if (!freshObj) return null
-		return resolveTextStyle(prezillo.doc, freshObj)
-	}, [selectedTextObject, prezillo.doc.o, prezillo.doc])
-
 	const startTextEdit = React.useCallback(
 		(id: ObjectId) => {
 			if (isLocked(doc, id)) return
@@ -133,8 +112,6 @@ export function useTextEditing({ prezillo }: UseTextEditingOptions): UseTextEdit
 		editingText,
 		editingHint,
 		quillRef,
-		selectedTextObject,
-		selectedTextStyle,
 		startTextEdit,
 		handleTextEditSave,
 		undoWhileEditing

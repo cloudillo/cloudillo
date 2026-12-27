@@ -47,7 +47,9 @@ import { useViewObjects } from '../hooks/useViewObjects'
 import type { BlankMode, PresentationMsg } from '../presentation-channel'
 import { getExternalScreen, isSwipe, tapZone } from '../presenter'
 import { buildFillProps, buildStrokeProps, calculateRotationTransform } from '../utils'
+import { ArrowLine, lineEnds, Shadowed } from './arrow-markers'
 import { ImageRenderer } from './ImageRenderer'
+import { GradientDef } from './ObjectShape'
 import { PollFrameRenderer } from './PollFrameRenderer'
 import { NotesText, PresenterView, PresenterWindow } from './PresenterWindow'
 import { QRCodeRenderer } from './QRCodeRenderer'
@@ -131,12 +133,15 @@ function PresentationObjectShape({
 	noEmbeds?: boolean
 }) {
 	const yText = useResolvedRichText(doc, object.id)
+	// Thumbnails and the slide itself show the same object in one HTML document: ids per mount
+	const mountId = `${React.useId().replace(/[^\w-]/g, '')}-${object.id}`
 	// Hidden objects are not rendered in presentation mode
 	if (object.hidden) return null
 
 	// Build SVG props using centralized utilities
 	const strokeProps = buildStrokeProps(style)
-	const fillProps = buildFillProps(style)
+	const gradientId = style.fillGradient ? `grad-${mountId}` : null
+	const fillProps = buildFillProps(style, gradientId)
 
 	// Use centralized rotation transform calculation
 	const rotationTransform = calculateRotationTransform(object)
@@ -171,17 +176,16 @@ function PresentationObjectShape({
 				/>
 			)
 			break
-		case 'line': {
-			const [start, end] = object.points || [
-				[0, object.height / 2],
-				[object.width, object.height / 2]
-			]
+		case 'line':
+		case 'connector': {
+			const [from, to] = lineEnds(object)
 			content = (
-				<line
-					x1={object.x + start[0]}
-					y1={object.y + start[1]}
-					x2={object.x + end[0]}
-					y2={object.y + end[1]}
+				<ArrowLine
+					id={`arrow-${mountId}`}
+					from={from}
+					to={to}
+					startArrow={object.startArrow}
+					endArrow={object.endArrow}
 					{...strokeProps}
 				/>
 			)
@@ -225,8 +229,10 @@ function PresentationObjectShape({
 			}
 			break
 		}
-		case 'image':
-			content = (
+		case 'image': {
+			const image = object as ImageObject
+			const alt = image.alt?.trim()
+			const picture = (
 				<>
 					<rect
 						x={object.x}
@@ -237,7 +243,7 @@ function PresentationObjectShape({
 						stroke="none"
 					/>
 					<ImageRenderer
-						object={object as ImageObject}
+						object={image}
 						ownerTag={ownerTag}
 						token={token}
 						scale={imageScale}
@@ -252,7 +258,15 @@ function PresentationObjectShape({
 					/>
 				</>
 			)
+			content = alt ? (
+				<g role="img" aria-label={alt}>
+					{picture}
+				</g>
+			) : (
+				picture
+			)
 			break
+		}
 		case 'document': {
 			const docObj = object as DocumentObject
 			content =
@@ -301,6 +315,7 @@ function PresentationObjectShape({
 				<SymbolRenderer
 					object={object as SymbolObject}
 					style={style}
+					gradientId={gradientId}
 					bounds={{
 						x: object.x,
 						y: object.y,
@@ -365,6 +380,39 @@ function PresentationObjectShape({
 					{...strokeProps}
 				/>
 			)
+	}
+
+	if (style.shadow) {
+		const shadowProps = { id: `shadow-${mountId}`, style, object }
+		content =
+			object.type === 'document' ? (
+				// A filter on a live embed would repaint with it: a card behind casts the shadow
+				<>
+					<Shadowed {...shadowProps}>
+						<rect
+							x={object.x}
+							y={object.y}
+							width={object.width}
+							height={object.height}
+							fill="var(--col-container-low)"
+						/>
+					</Shadowed>
+					{content}
+				</>
+			) : (
+				<Shadowed {...shadowProps}>{content}</Shadowed>
+			)
+	}
+
+	if (gradientId && style.fillGradient) {
+		content = (
+			<>
+				<defs>
+					<GradientDef id={gradientId} gradient={style.fillGradient} />
+				</defs>
+				{content}
+			</>
+		)
 	}
 
 	// Wrap with rotation and opacity if needed

@@ -35,6 +35,247 @@ body,
 	color: color-mix(in lch, var(--col-on-container), transparent 35%);
 }
 
+/* Name, toggles and template summary above the sections of one object */
+.c-object-header {
+	padding-bottom: var(--space-2);
+	margin-bottom: var(--space-2);
+	border-bottom: 1px solid var(--col-outline);
+}
+
+.c-object-header-row {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+
+.c-object-header-row > svg {
+	flex: none;
+}
+
+.c-object-header-name {
+	flex: 1;
+	min-width: 0;
+	padding: var(--space-1);
+	border: none;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: text;
+}
+
+.c-object-header-name:hover:not(:disabled) {
+	background: var(--col-container-high);
+}
+
+.c-object-header-name:disabled {
+	cursor: default;
+}
+
+.c-object-header-template {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 var(--space-2);
+	font-size: 11px;
+	color: color-mix(in lch, var(--col-on-container), transparent 35%);
+}
+
+/* One line of the panel: inputs share the width, the template marker sits at the right end */
+.c-property-row {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+
+.c-property-row > .c-number-input {
+	flex: 1;
+	min-width: 0;
+}
+
+/* Align and distribute buttons */
+.c-align-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+}
+
+/* The selected objects have different colours: a crossed swatch. The picker sets the colour inline */
+.c-color-mixed .c-palette-color-picker-preview {
+	background: linear-gradient(
+		to top right,
+		transparent calc(50% - 1px),
+		var(--col-on-container) calc(50% - 1px) calc(50% + 1px),
+		transparent calc(50% + 1px)
+	);
+	background-color: var(--col-container) !important;
+}
+
+/* Floating property bar: triggers, their colour swatches and popovers */
+.c-floating-bar > .c-button {
+	min-width: 32px;
+	padding-inline: var(--space-1);
+	gap: var(--space-1);
+}
+
+.c-bar-swatch {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 18px;
+	height: 18px;
+	border-radius: var(--radius-sm);
+	/* Not `background`: the colour is from the document and could be a `url()` */
+	background-color: var(--swatch-color);
+	box-shadow: 0 0 0 1px var(--col-outline);
+}
+
+/* A stroke is a frame, so that it differs from the fill next to it */
+.c-bar-swatch.outline {
+	border: 4px solid var(--swatch-color);
+	background: none;
+}
+
+.c-bar-swatch.dashed {
+	border-style: dashed;
+}
+
+.c-bar-swatch.none {
+	border: none;
+}
+
+.c-bar-swatch.none:not(.outline) {
+	background: repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%) 50% / 8px 8px;
+	color: #444;
+}
+
+.c-bar-swatch.mixed {
+	border: none;
+	background: linear-gradient(
+		to top right,
+		transparent calc(50% - 1px),
+		var(--col-on-container) calc(50% - 1px) calc(50% + 1px),
+		transparent calc(50% + 1px)
+	);
+}
+
+.c-bar-popover {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	box-sizing: border-box;
+	width: 260px;
+	max-width: calc(100vw - 16px);
+	padding: var(--space-2);
+}
+
+/* As a sheet on mobile */
+.c-bottom-sheet .c-bar-popover {
+	width: auto;
+	max-width: none;
+	padding: var(--space-3);
+}
+
+/* Inherited, not clickable; the clickable states use .c-property-lock__btn */
+.c-inherit-marker {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: color-mix(in lch, var(--col-on-container), transparent 55%);
+}
+
+.c-pivot-popover {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-2);
+	width: 160px;
+	padding: var(--space-2);
+}
+
+.c-pivot-grid {
+	display: grid;
+	grid-template-columns: repeat(3, 24px);
+	gap: var(--space-1);
+}
+
+.c-pivot-grid-cell {
+	height: 24px;
+	padding: 0;
+	border: 1px solid var(--col-outline);
+	border-radius: var(--radius-sm);
+	background: none;
+	cursor: pointer;
+}
+
+.c-pivot-grid-cell:hover {
+	background: var(--col-container-high);
+}
+
+.c-pivot-grid-cell[aria-pressed='true'] {
+	border-color: var(--col-primary);
+	background: var(--col-primary);
+}
+
+/* Corner radius and line endpoint handles, in the fixed layer of the canvas */
+.canvas-handle {
+	fill: #ffffff;
+	stroke: #0066ff;
+	stroke-width: 1.5px;
+	pointer-events: none;
+}
+
+.canvas-handle-hit {
+	fill: transparent;
+	cursor: move;
+	pointer-events: all;
+}
+
+/* Crop mode, in the fixed layer too */
+.canvas-crop-image {
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+.canvas-crop-box {
+	fill: transparent;
+	stroke: #0066ff;
+	stroke-width: 1.5px;
+	cursor: move;
+	pointer-events: all;
+}
+
+.canvas-crop-box:focus-visible {
+	outline: var(--focus-ring-width, 3px) solid var(--col-focus);
+	outline-offset: var(--focus-ring-offset, 2px);
+}
+
+.canvas-crop-bar {
+	stroke: #0066ff;
+	stroke-width: 5px;
+	stroke-linecap: round;
+	pointer-events: none;
+}
+
+/* The focused element is the hit line of the edge, for which browsers draw no outline */
+.canvas-crop-bar:has(+ .canvas-handle-hit:focus-visible) {
+	stroke: var(--col-focus);
+	stroke-width: 12px;
+}
+
+.canvas-handle-hit:focus-visible {
+	outline: none;
+}
+
 /* Number Input */
 .c-number-input .c-input {
 	font-size: 11px;
@@ -233,16 +474,9 @@ body,
 	margin-bottom: var(--space-1);
 }
 
-/* Font size select in toolbar */
-.c-font-size-select {
-	width: 60px;
-	padding: var(--space-1);
-	font-size: 12px;
-}
-
-/* Stroke width input - fixed narrow width */
-.c-stroke-width-input {
-	width: 50px;
+/* Above the mobile properties sheet (.c-bottom-sheet, 9999), which would cover its last items */
+.c-action-sheet-backdrop {
+	z-index: 10000;
 }
 
 /* Slides rail (left, desktop) */
@@ -574,69 +808,15 @@ h3.c-property-section-header {
    Mobile Property Panel
    ========================================================================== */
 
-.c-mobile-property-header {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	padding: 0 var(--space-2);
-}
-
 .c-mobile-property-label {
+	text-align: center;
 	font-size: 12px;
 	font-weight: 500;
 	color: color-mix(in lch, var(--col-on-container), transparent 35%);
 }
 
 .c-mobile-property-content {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
-}
-
-.c-mobile-property-tabs {
-	padding: 0 var(--space-3);
-	border-bottom: 1px solid var(--col-outline);
-	flex-shrink: 0;
-}
-
-.c-mobile-property-tabs .c-tabs {
-	gap: 0;
-}
-
-.c-mobile-property-tabs .c-tab {
-	padding: var(--space-2) var(--space-3);
-	font-size: 12px;
-	min-height: 40px;
-}
-
-.c-mobile-property-tab-content {
-	flex: 1;
-	overflow-y: auto;
-	padding: var(--space-3);
-	-webkit-overflow-scrolling: touch;
-}
-
-/* Remove section borders in mobile view */
-.c-mobile-property-tab-content .c-property-section {
-	border: none;
-	padding-bottom: 0;
-	margin-bottom: 0;
-}
-
-/* Remove section header in mobile view (tabs replace it) */
-.c-mobile-property-tab-content .c-property-section-header {
-	display: none;
-}
-
-.c-mobile-property-empty {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	height: 100%;
-	padding: var(--space-4);
-	color: color-mix(in lch, var(--col-on-container), transparent 35%);
-	font-size: 13px;
-	text-align: center;
+	padding: 0 var(--space-3) var(--space-3);
 }
 
 /* Larger touch targets on mobile */
@@ -1952,19 +2132,7 @@ span.view-picker-counter {
 	border-radius: var(--radius-sm);
 }
 
-/* Property Lock Button - for template instance properties */
-.c-property-lock {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-1);
-}
-
-.c-property-lock__label {
-	font-size: 10px;
-	font-weight: 500;
-	color: color-mix(in lch, var(--col-on-container), transparent 35%);
-}
-
+/* Lock and reset button of `InheritMarker` */
 .c-property-lock__btn {
 	display: inline-flex;
 	align-items: center;
@@ -1999,10 +2167,6 @@ span.view-picker-counter {
 	background: var(--col-container-primary);
 }
 
-.c-property-lock__btn--unlocked {
-	color: color-mix(in lch, var(--col-on-container), transparent 55%);
-}
-
 .c-property-lock__btn--reset {
 	color: var(--col-warning);
 }
@@ -2021,27 +2185,9 @@ span.view-picker-counter {
 	letter-spacing: 0.5px;
 }
 
-/* Locked property field styling */
-.c-property-field--locked {
-	opacity: 0.5;
-	pointer-events: none;
-}
-
-.c-property-field--locked .c-input,
-.c-property-field--locked .c-select,
-.c-property-field--locked select,
-.c-property-field--locked button:not(.c-property-lock__btn) {
-	background: var(--col-container-low);
-	cursor: not-allowed;
-}
-
 /* Every field of a locked object (LockedFields) */
 .c-property-editor--locked {
 	opacity: 0.5;
-}
-
-.c-property-editor--locked .c-property-field--locked {
-	opacity: 1;
 }
 
 /* ==========================================================================

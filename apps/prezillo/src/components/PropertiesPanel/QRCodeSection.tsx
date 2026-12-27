@@ -17,15 +17,9 @@ import type {
 	QrErrorCorrection,
 	YPrezilloDocument
 } from '../../crdt'
-import {
-	isInstance,
-	isPropertyGroupLocked,
-	resetPropertyGroup,
-	unlockPropertyGroup,
-	updateObject
-} from '../../crdt'
-import { useEdit } from '../../hooks/useEdit'
-import { PropertyGroupHeader } from './PropertyGroupHeader'
+import { updateObject } from '../../crdt'
+import { type UseLockablePropertyResult, useLockableProperty } from '../../hooks'
+import { InheritMarker } from './InheritMarker'
 
 export interface QRCodeSectionProps {
 	doc: YPrezilloDocument
@@ -42,72 +36,27 @@ const ERROR_CORRECTION_OPTIONS: { value: QrErrorCorrection; label: string }[] = 
 
 export function QRCodeSection({ doc, yDoc, object }: QRCodeSectionProps) {
 	const { t } = useTranslation()
-	const edit = useEdit()
 	const objectId = object.id as ObjectId
-
 	const qrObject = object as QrCodeObject
 
-	// Check if this object is an instance of a template prototype
-	const objectIsInstance = isInstance(doc, objectId)
-
-	// Check lock state for each property group
-	const urlLocked = isPropertyGroupLocked(doc, objectId, 'qrUrl')
-	const colorsLocked = isPropertyGroupLocked(doc, objectId, 'qrColors')
-	const errorCorrectionLocked = isPropertyGroupLocked(doc, objectId, 'qrErrorCorrection')
-
-	// Unlock/reset handlers
-	const handleUnlockUrl = React.useCallback(() => {
-		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'qrUrl'))
-	}, [edit, yDoc, doc, objectId])
-
-	const handleResetUrl = React.useCallback(() => {
-		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'qrUrl'))
-	}, [edit, yDoc, doc, objectId])
-
-	const handleUnlockColors = React.useCallback(() => {
-		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'qrColors'))
-	}, [edit, yDoc, doc, objectId])
-
-	const handleResetColors = React.useCallback(() => {
-		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'qrColors'))
-	}, [edit, yDoc, doc, objectId])
-
-	const handleUnlockErrorCorrection = React.useCallback(() => {
-		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'qrErrorCorrection'))
-	}, [edit, yDoc, doc, objectId])
-
-	const handleResetErrorCorrection = React.useCallback(() => {
-		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'qrErrorCorrection'))
-	}, [edit, yDoc, doc, objectId])
-
-	// Determine disabled states
-	const urlDisabled = objectIsInstance && urlLocked
-	const colorsDisabled = objectIsInstance && colorsLocked
-	const errorCorrectionDisabled = objectIsInstance && errorCorrectionLocked
+	const url = useLockableProperty(yDoc, doc, objectId, 'qrUrl')
+	const colors = useLockableProperty(yDoc, doc, objectId, 'qrColors')
+	const errorCorrection = useLockableProperty(yDoc, doc, objectId, 'qrErrorCorrection')
 
 	// Local state for URL input - only sync to CRDT on blur
 	const [localUrl, setLocalUrl] = React.useState(qrObject.url || '')
-
-	// Refs to track pending changes for flush on unmount
 	const pendingUrlRef = React.useRef<string | null>(null)
-	const objectIdRef = React.useRef(object.id)
-	objectIdRef.current = object.id
 
-	// Flush pending URL change to CRDT
+	const editUrl = url.editUnlocking
 	const flushPendingUrl = React.useCallback(() => {
-		const url = pendingUrlRef.current
-		if (url !== null && !urlDisabled) {
-			edit(() => updateObject(yDoc, doc, objectIdRef.current as ObjectId, { url }))
-			pendingUrlRef.current = null
-		}
-	}, [edit, yDoc, doc, urlDisabled])
+		const pending = pendingUrlRef.current
+		if (pending === null) return
+		pendingUrlRef.current = null
+		editUrl(() => updateObject(yDoc, doc, objectId, { url: pending }))
+	}, [editUrl, yDoc, doc, objectId])
 
-	// Flush pending changes on unmount
-	React.useEffect(() => {
-		return () => {
-			flushPendingUrl()
-		}
-	}, [flushPendingUrl])
+	// Flush on unmount, and into the old object when another one is selected
+	React.useEffect(() => flushPendingUrl, [flushPendingUrl])
 
 	// Sync local state when external value changes (only if no pending edit)
 	React.useEffect(() => {
@@ -116,129 +65,79 @@ export function QRCodeSection({ doc, yDoc, object }: QRCodeSectionProps) {
 		}
 	}, [qrObject.url])
 
-	const handleUrlChange = React.useCallback(
-		(e: React.ChangeEvent<HTMLInputElement>) => {
-			if (urlDisabled) return
-			const value = e.target.value
-			setLocalUrl(value)
-			pendingUrlRef.current = value
-		},
-		[urlDisabled]
-	)
-
-	const handleUrlBlur = React.useCallback(() => {
-		flushPendingUrl()
-	}, [flushPendingUrl])
-
-	const handleErrorCorrectionChange = React.useCallback(
-		(e: React.ChangeEvent<HTMLSelectElement>) => {
-			if (errorCorrectionDisabled) return
-			edit(() =>
-				updateObject(yDoc, doc, objectId, {
-					errorCorrection: e.target.value as QrErrorCorrection
-				})
-			)
-		},
-		[edit, yDoc, doc, objectId, errorCorrectionDisabled]
-	)
-
-	const handleForegroundChange = React.useCallback(
-		(color: string) => {
-			if (colorsDisabled) return
-			edit(() =>
-				updateObject(yDoc, doc, objectId, {
-					foreground: color
-				})
-			)
-		},
-		[edit, yDoc, doc, objectId, colorsDisabled]
-	)
-
-	const handleBackgroundChange = React.useCallback(
-		(color: string) => {
-			if (colorsDisabled) return
-			edit(() =>
-				updateObject(yDoc, doc, objectId, {
-					background: color
-				})
-			)
-		},
-		[edit, yDoc, doc, objectId, colorsDisabled]
-	)
-
 	// Only show for qrcode objects
 	if (object.type !== 'qrcode') return null
 
 	return (
-		<PropertySection title={t('QR Code')} defaultExpanded>
-			{/* URL with lock */}
-			<PropertyGroupHeader
-				label="URL"
-				isInstance={objectIsInstance}
-				isLocked={urlLocked}
-				onUnlock={handleUnlockUrl}
-				onReset={handleResetUrl}
+		<PropertySection title={t('QR Code')} persistKey="qr">
+			<GroupLabel label="URL" group={url} />
+			<Input
+				value={localUrl}
+				onChange={(evt: React.ChangeEvent<HTMLInputElement>) => {
+					setLocalUrl(evt.target.value)
+					pendingUrlRef.current = evt.target.value
+				}}
+				onBlur={flushPendingUrl}
+				placeholder="https://cloudillo.org"
+				aria-label="URL"
+				className="c-input--full mb-2"
 			/>
-			<div className={urlDisabled ? 'c-property-field--locked mb-2' : 'mb-2'}>
-				<Input
-					value={localUrl}
-					onChange={handleUrlChange}
-					onBlur={handleUrlBlur}
-					placeholder="https://cloudillo.org"
-					className="c-input--full"
-					disabled={urlDisabled}
+
+			<GroupLabel label={t('Level')} group={errorCorrection} />
+			<NativeSelect
+				value={qrObject.errorCorrection || 'medium'}
+				onChange={(evt) => {
+					const value = evt.target.value as QrErrorCorrection
+					errorCorrection.editUnlocking(() =>
+						updateObject(yDoc, doc, objectId, { errorCorrection: value })
+					)
+				}}
+				aria-label={t('Level')}
+				className="c-input--full mb-2"
+			>
+				{ERROR_CORRECTION_OPTIONS.map((opt) => (
+					<option key={opt.value} value={opt.value}>
+						{t(opt.label)}
+					</option>
+				))}
+			</NativeSelect>
+
+			<GroupLabel label={t('Colors')} group={colors} />
+			<PropertyField label="FG" labelWidth={30}>
+				<ColorInput
+					value={qrObject.foreground || '#000000'}
+					onChange={(foreground) =>
+						colors.editUnlocking(() =>
+							updateObject(yDoc, doc, objectId, { foreground })
+						)
+					}
 				/>
-			</div>
-
-			{/* Error correction level with lock */}
-			<PropertyGroupHeader
-				label={t('Level')}
-				isInstance={objectIsInstance}
-				isLocked={errorCorrectionLocked}
-				onUnlock={handleUnlockErrorCorrection}
-				onReset={handleResetErrorCorrection}
-			/>
-			<div className={errorCorrectionDisabled ? 'c-property-field--locked mb-2' : 'mb-2'}>
-				<NativeSelect
-					value={qrObject.errorCorrection || 'medium'}
-					onChange={handleErrorCorrectionChange}
-					className="c-input--full"
-					disabled={errorCorrectionDisabled}
-				>
-					{ERROR_CORRECTION_OPTIONS.map((opt) => (
-						<option key={opt.value} value={opt.value}>
-							{t(opt.label)}
-						</option>
-					))}
-				</NativeSelect>
-			</div>
-
-			{/* Colors with lock */}
-			<PropertyGroupHeader
-				label={t('Colors')}
-				isInstance={objectIsInstance}
-				isLocked={colorsLocked}
-				onUnlock={handleUnlockColors}
-				onReset={handleResetColors}
-			/>
-			<div className={colorsDisabled ? 'c-property-field--locked' : ''}>
-				<PropertyField label="FG" labelWidth={30}>
-					<ColorInput
-						value={qrObject.foreground || '#000000'}
-						onChange={handleForegroundChange}
-						disabled={colorsDisabled}
-					/>
-				</PropertyField>
-
-				<PropertyField label="BG" labelWidth={30}>
-					<ColorInput
-						value={qrObject.background || '#ffffff'}
-						onChange={handleBackgroundChange}
-						disabled={colorsDisabled}
-					/>
-				</PropertyField>
-			</div>
+			</PropertyField>
+			<PropertyField label="BG" labelWidth={30}>
+				<ColorInput
+					value={qrObject.background || '#ffffff'}
+					onChange={(background) =>
+						colors.editUnlocking(() =>
+							updateObject(yDoc, doc, objectId, { background })
+						)
+					}
+				/>
+			</PropertyField>
 		</PropertySection>
+	)
+}
+
+function GroupLabel({ label, group }: { label: string; group: UseLockablePropertyResult }) {
+	return (
+		<div className="c-property-row">
+			<span className="c-property-group-label flex-fill">{label}</span>
+			<InheritMarker
+				kind="appearance"
+				isInstance={group.isInstance}
+				isLocked={group.isLocked}
+				onReset={group.handleReset}
+			/>
+		</div>
 	)
 }
 

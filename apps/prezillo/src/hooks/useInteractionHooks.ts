@@ -36,7 +36,8 @@ import {
 	updateObjectPivot,
 	updateObjectRotation
 } from '../crdt'
-import type { TempObjectState } from './useObjectDrag'
+import { toStoredPosition } from '../utils/stored-position'
+import { onceDragged, type TemplateLockBlockedFn, type TempObjectState } from './useObjectDrag'
 import type { UsePrezilloDocumentResult } from './usePrezilloDocument'
 import type { UseSnapSettingsResult } from './useSnappingConfig'
 import type { TemplateLayout } from './useTemplateLayout'
@@ -77,6 +78,11 @@ export interface UseInteractionHooksOptions {
 	snapResizeRef: React.MutableRefObject<UseSnappingReturn['snapResize'] | null>
 	clearSnaps: () => void
 	isReadOnly: boolean
+	/** A canvas mode is active: no resize or rotation */
+	modeActive?: boolean
+	/** Makes the writes of the active mode one undo step; the pivot is only written with it */
+	modeMergeKey?: symbol
+	onTemplateLockBlocked?: TemplateLockBlockedFn
 	setTempObjectState: React.Dispatch<React.SetStateAction<TempObjectState | null>>
 	justFinishedInteractionRef: React.MutableRefObject<boolean>
 }
@@ -110,11 +116,16 @@ export function useInteractionHooks({
 	snapResizeRef,
 	clearSnaps,
 	isReadOnly,
+	modeActive = false,
+	modeMergeKey,
+	onTemplateLockBlocked,
 	setTempObjectState,
 	justFinishedInteractionRef
 }: UseInteractionHooksOptions): UseInteractionHooksResult {
 	// Ref to capture initial selection state at interaction start (prevents stale closure issues)
 	const interactionStartRef = React.useRef<StoredSelection | null>(null)
+	// Whether the pointer was dragged since the rotation started, not just clicked
+	const hasRotatedRef = React.useRef(false)
 
 	// Get canvas bounds for the single selected object (used by resize/rotate/pivot hooks)
 	// Uses canvasObjects which has global canvas coordinates matching the rendering
@@ -236,6 +247,27 @@ export function useInteractionHooks({
 	const gesturesDisabled =
 		isReadOnly || !storedSelection || isLocked(prezillo.doc, storedSelection.id)
 
+	/**
+	 * Whether the template locks what a gesture on a handle would change. If so, the press is used
+	 * up here, and the callback runs once it turns into a drag.
+	 */
+	const blockedByTemplate = (
+		e: React.PointerEvent,
+		group: Parameters<TemplateLockBlockedFn>[1]
+	): boolean => {
+		const id = storedSelectionRef.current?.id
+		if (!id || !isInstance(prezillo.doc, id)) return false
+		if (!isPropertyGroupLocked(prezillo.doc, id, group)) return false
+		e.preventDefault()
+		e.stopPropagation()
+		onceDragged(e, () => {
+			// The click that ends the gesture must not clear the selection
+			justFinishedInteractionRef.current = true
+			onTemplateLockBlocked?.(id, group)
+		})
+		return true
+	}
+
 	/** Whether a resize changed the height, beyond the rounding of a rotated one */
 	const heightChanged = (initial: StoredSelection, height: number) =>
 		Math.abs(height - initial.bounds.height) > 0.01
@@ -257,7 +289,11 @@ export function useInteractionHooks({
 	}
 
 	// Resize hook - provides rotation-aware resize with snapping
-	const { isResizing, activeHandle, handleResizeStart } = useResizable({
+	const {
+		isResizing,
+		activeHandle,
+		handleResizeStart: startResize
+	} = useResizable({
 		bounds: storedSelection?.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
 		rotation: storedSelection?.rotation ?? 0,
 		pivotX: storedSelection?.pivotX ?? 0.5,
@@ -265,20 +301,13 @@ export function useInteractionHooks({
 		objectId: storedSelection?.id,
 		snapResize: snapResizeRef.current ?? undefined,
 		transformCoordinates: resizeTransformCoordinates,
-		disabled: gesturesDisabled,
+		disabled: gesturesDisabled || modeActive,
 		aspectRatio: selectionAspectRatio,
 		cornerAspectLock,
 		onResizeStart: ({ bounds }) => {
 			// Use ref to get latest storedSelection (react-yjs keeps it updated)
 			const current = storedSelectionRef.current
 			if (!current) return
-			// Block resize for locked template instance size
-			if (
-				isInstance(prezillo.doc, current.id) &&
-				isPropertyGroupLocked(prezillo.doc, current.id, 'size')
-			) {
-				return
-			}
 			interactionStartRef.current = current
 			setTempObjectState({
 				objectId: current.id,
@@ -319,27 +348,10 @@ export function useInteractionHooks({
 			if (!initial) return
 
 			const bounds = fitResize(initial, handle, dragged)
-			// Convert canvas coords back to stored coords for CRDT
-			let saveX = bounds.x
-			let saveY = bounds.y
-
-			// For prototypes on template frames, subtract template offset
-			if (initial.prototypeTemplateOffset) {
-				saveX -= initial.prototypeTemplateOffset.x
-				saveY -= initial.prototypeTemplateOffset.y
-			}
-
-			// For page-relative objects, subtract page offset
-			if (initial.pageOffset) {
-				saveX -= initial.pageOffset.x
-				saveY -= initial.pageOffset.y
-			}
-
 			// Commit to CRDT with stored coords
 			prezillo.edit(() =>
 				resizeObject(prezillo.yDoc, prezillo.doc, initial.id, {
-					x: saveX,
-					y: saveY,
+					...toStoredPosition(bounds, initial),
 					width: bounds.width,
 					...(heightChanged(initial, dragged.height) && { height: dragged.height })
 				})
@@ -356,7 +368,7 @@ export function useInteractionHooks({
 	})
 
 	// Rotation hook - provides rotation with snap zone
-	const { rotationState, handleRotateStart: hookRotateStart } = useRotatable({
+	const { rotationState, handleRotateStart: startRotate } = useRotatable({
 		bounds: storedSelection?.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
 		rotation: storedSelection?.rotation ?? 0,
 		// Calculate screen-space arc radius to match the visual RotationHandle exactly
@@ -374,18 +386,11 @@ export function useInteractionHooks({
 		translateTo: translateToRef,
 		translateFrom: translateFromRef,
 		screenSpaceSnapZone: true,
-		disabled: gesturesDisabled,
+		disabled: gesturesDisabled || modeActive,
 		onRotateStart: (_angle) => {
 			// Use ref to get latest storedSelection (react-yjs keeps it updated)
 			const current = storedSelectionRef.current
 			if (!current) return
-			// Block rotation for locked template instance rotation
-			if (
-				isInstance(prezillo.doc, current.id) &&
-				isPropertyGroupLocked(prezillo.doc, current.id, 'rotation')
-			) {
-				return
-			}
 			interactionStartRef.current = current
 			setTempObjectState({
 				objectId: current.id,
@@ -426,10 +431,12 @@ export function useInteractionHooks({
 			// Use captured initial state to prevent stale closure issues
 			const initial = interactionStartRef.current
 			if (!initial) return
-			// Commit to CRDT
-			prezillo.edit(() =>
-				updateObjectRotation(prezillo.yDoc, prezillo.doc, initial.id, finalRotation)
-			)
+			// Commit to CRDT. Not for a click: a double-click enters pivot mode.
+			if (hasRotatedRef.current) {
+				prezillo.edit(() =>
+					updateObjectRotation(prezillo.yDoc, prezillo.doc, initial.id, finalRotation)
+				)
+			}
 			// Clear awareness and temp state
 			if (prezillo.live) {
 				clearEditingState(prezillo.live)
@@ -441,7 +448,7 @@ export function useInteractionHooks({
 	})
 
 	// Pivot drag hook - provides pivot positioning with snap to 9 points
-	const { pivotState, handlePivotDragStart: hookPivotDragStart } = usePivotDrag({
+	const { pivotState, handlePivotDragStart: startPivotDrag } = usePivotDrag({
 		bounds: storedSelection?.bounds ?? { x: 0, y: 0, width: 0, height: 0 },
 		rotation: storedSelection?.rotation ?? 0,
 		pivotX: storedSelection?.pivotX ?? 0.5,
@@ -491,15 +498,47 @@ export function useInteractionHooks({
 			// Use captured initial state to prevent stale closure issues
 			const initial = interactionStartRef.current
 			if (!initial) return
-			// Commit to CRDT - updateObjectPivot handles position compensation internally
-			prezillo.edit(() =>
-				updateObjectPivot(prezillo.yDoc, prezillo.doc, initial.id, pivot.x, pivot.y)
-			)
+			// Commit to CRDT - updateObjectPivot handles position compensation internally.
+			// No key: the mode ended during the drag, e.g. with Esc.
+			if (modeMergeKey) {
+				prezillo.edit(
+					() =>
+						updateObjectPivot(
+							prezillo.yDoc,
+							prezillo.doc,
+							initial.id,
+							pivot.x,
+							pivot.y
+						),
+					modeMergeKey
+				)
+			}
 			setTempObjectState(null)
 			interactionStartRef.current = null
 			justFinishedInteractionRef.current = true
 		}
 	})
+
+	const handleResizeStart = (handle: ResizeHandle, e: React.PointerEvent) => {
+		if (gesturesDisabled || modeActive || blockedByTemplate(e, 'size')) return
+		startResize(handle, e)
+	}
+
+	const hookRotateStart = (e: React.PointerEvent) => {
+		if (gesturesDisabled || modeActive || blockedByTemplate(e, 'rotation')) return
+		hasRotatedRef.current = false
+		onceDragged(e, () => {
+			hasRotatedRef.current = true
+		})
+		startRotate(e)
+	}
+
+	const hookPivotDragStart = (e: React.PointerEvent) => {
+		if (gesturesDisabled) return
+		// The pivot of a rotated object also moves it, so a locked template position blocks it
+		if (storedSelection.rotation !== 0 && blockedByTemplate(e, 'position')) return
+		startPivotDrag(e)
+	}
 
 	return {
 		storedSelection,

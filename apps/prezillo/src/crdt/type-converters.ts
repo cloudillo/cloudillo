@@ -179,6 +179,24 @@ const TEXT_DECO_REVERSE: Record<string, string> = {
 	none: ''
 }
 
+/** Stored "no shadow". Not `null`: v0.8.23 reads the entries of any `sh` there is. */
+export const NO_SHADOW: NonNullable<Stored.ShapeStyle['sh']> = [0, 0, 0, '#000000']
+
+export function hasShadow(sh: Stored.ShapeStyle['sh']): sh is NonNullable<Stored.ShapeStyle['sh']> {
+	return Array.isArray(sh) && sh.slice(0, 3).some((value) => value !== 0)
+}
+
+/**
+ * The object's own gradient. It is stored with its first stop as `f`: another `f` is a newer fill,
+ * written by an older client that keeps the `fg` it does not know.
+ */
+export function expandOwnGradient(s: Stored.ShapeStyle | undefined): Gradient | undefined {
+	const first = s?.fg?.gs?.[0]?.[0]
+	if (!s || first === undefined || (s.f !== undefined && s.f !== first)) return undefined
+	const gradient = expandBackgroundGradient(s.fg)
+	return gradient?.stops?.length ? gradient : undefined
+}
+
 // Shape style conversion
 // Note: Color fields can be string or PaletteRef in stored format.
 // This function only extracts string colors - palette refs should be resolved in style-ops.ts
@@ -190,6 +208,8 @@ export function expandShapeStyle(
 
 	// Only extract string colors, skip PaletteRefs (they'll be resolved in style-ops)
 	if (stored.f !== undefined && typeof stored.f === 'string') result.fill = stored.f
+	const gradient = expandOwnGradient(stored)
+	if (gradient) result.fillGradient = gradient
 	if (stored.fo !== undefined) result.fillOpacity = stored.fo
 	if (stored.s !== undefined && typeof stored.s === 'string') result.stroke = stored.s
 	if (stored.sw !== undefined) result.strokeWidth = stored.sw
@@ -197,7 +217,7 @@ export function expandShapeStyle(
 	if (stored.sd !== undefined) result.strokeDasharray = stored.sd
 	if (stored.sc !== undefined) result.strokeLinecap = stored.sc
 	if (stored.sj !== undefined) result.strokeLinejoin = stored.sj
-	if (stored.sh !== undefined) {
+	if (hasShadow(stored.sh)) {
 		const shadowColor = stored.sh[3]
 		result.shadow = {
 			offsetX: stored.sh[0],
@@ -217,6 +237,8 @@ export function compactShapeStyle(
 	const result: Stored.ShapeStyle = {}
 
 	if (runtime.fill !== undefined) result.f = runtime.fill
+	const gradient = compactBackgroundGradient(runtime.fillGradient)
+	if (gradient) result.fg = gradient
 	if (runtime.fillOpacity !== undefined) result.fo = runtime.fillOpacity
 	if (runtime.stroke !== undefined) result.s = runtime.stroke
 	if (runtime.strokeWidth !== undefined) result.sw = runtime.strokeWidth
@@ -249,7 +271,10 @@ export function expandTextStyle(
 	if (stored.fs !== undefined) result.fontSize = stored.fs
 	if (stored.fw !== undefined) result.fontWeight = stored.fw
 	if (stored.fi !== undefined) result.fontItalic = stored.fi
-	if (stored.td !== undefined) result.textDecoration = TEXT_DECO_MAP[stored.td]
+	// null = explicit none
+	if (stored.td !== undefined) {
+		result.textDecoration = stored.td === null ? 'none' : TEXT_DECO_MAP[stored.td]
+	}
 	// Only extract string colors, skip PaletteRefs
 	if (stored.fc !== undefined && typeof stored.fc === 'string') result.fill = stored.fc
 	if (stored.ta !== undefined) result.textAlign = TEXT_ALIGN_MAP[stored.ta]
@@ -286,16 +311,36 @@ export function compactTextStyle(
 	return Object.keys(result).length > 0 ? result : undefined
 }
 
-// Arrow style conversion
-function expandArrowStyle(stored: Stored.ArrowDef | undefined): Runtime.ArrowStyle | undefined {
-	if (!stored) return undefined
+// Arrow style conversion; null = explicit none. A type of a newer client reads as none too.
+export function expandArrowStyle(
+	stored: Stored.ArrowDef | null | undefined
+): Runtime.ArrowStyle | undefined {
+	if (!stored || !Object.hasOwn(ARROW_TYPE_MAP, stored[0])) return undefined
+	const size = stored[1]
 	return {
 		type: ARROW_TYPE_MAP[stored[0]],
-		size: stored[1],
+		size: Number.isFinite(size) && Number(size) > 0 ? size : undefined,
 		filled: stored[2]
 	}
 }
 
+/** `undefined` for a malformed crop too */
+export function expandCrop(cp: Stored.StoredImage['cp']): Runtime.ImageObject['crop'] {
+	return Array.isArray(cp) &&
+		cp.length === 4 &&
+		cp.every(Number.isFinite) &&
+		cp[2] > 0 &&
+		cp[3] > 0
+		? cp
+		: undefined
+}
+
+/** `undefined` for a malformed alt text too */
+export function expandAlt(alt: unknown): string | undefined {
+	return typeof alt === 'string' ? alt : undefined
+}
+
+/** `undefined` for no arrow; on an instance the caller must store `null` instead */
 export function compactArrowStyle(
 	runtime: Runtime.ArrowStyle | undefined
 ): Stored.ArrowDef | undefined {
@@ -458,7 +503,9 @@ export function expandObject(id: string, stored: Stored.StoredObject): Runtime.P
 			return {
 				...base,
 				type: 'image',
-				fileId: (stored as Stored.StoredImage).fid
+				fileId: (stored as Stored.StoredImage).fid,
+				crop: expandCrop((stored as Stored.StoredImage).cp),
+				alt: expandAlt((stored as Stored.StoredImage).alt)
 			} as Runtime.ImageObject
 
 		case 'M':
@@ -646,7 +693,9 @@ export function compactObject(runtime: Runtime.PrezilloObject): Stored.StoredObj
 			return {
 				...base,
 				t: 'I',
-				fid: img.fileId
+				fid: img.fileId,
+				...(img.crop && { cp: img.crop }),
+				...(img.alt && { alt: img.alt })
 			} as Stored.StoredImage
 		}
 
@@ -780,6 +829,16 @@ export function expandContainer(id: string, stored: Stored.StoredContainer): Run
 	}
 }
 
+/** Skips damaged stops: a peer can store anything */
+export function expandStops(gs: unknown): NonNullable<Gradient['stops']> {
+	if (!Array.isArray(gs)) return []
+	return gs.flatMap((stop) =>
+		Array.isArray(stop) && typeof stop[0] === 'string' && Number.isFinite(stop[1])
+			? [{ color: stop[0], position: stop[1] }]
+			: []
+	)
+}
+
 // Background gradient conversion
 export function expandBackgroundGradient(
 	stored: Stored.StoredBackgroundGradient | undefined
@@ -793,11 +852,11 @@ export function expandBackgroundGradient(
 
 	if (type === 'linear') {
 		gradient.angle = stored.ga ?? 180
-		gradient.stops = stored.gs?.map(([color, position]) => ({ color, position })) ?? []
+		gradient.stops = expandStops(stored.gs)
 	} else if (type === 'radial') {
 		gradient.centerX = stored.gx ?? 0.5
 		gradient.centerY = stored.gy ?? 0.5
-		gradient.stops = stored.gs?.map(([color, position]) => ({ color, position })) ?? []
+		gradient.stops = expandStops(stored.gs)
 	}
 
 	return gradient

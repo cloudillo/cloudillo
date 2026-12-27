@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 
 export interface LockedFieldsProps {
 	locked: boolean
-	/** Shows an unlock button; without it, a hint to use the Layers tab */
+	/** Shows an unlock button; without it, a hint to use the lock toggle of the `ObjectHeader` */
 	onUnlock?: () => void
 	unlockLabel?: string
 	children: React.ReactNode
@@ -28,7 +28,9 @@ export function LockedFields({ locked, onUnlock, unlockLabel, children }: Locked
 					</div>
 				) : (
 					<div className="c-empty-message">
-						{t('Locked. Unlock it in the Layers tab to edit.')}
+						{t(
+							'Locked. Unlock it with the lock button above, or its layer in the Layers tab.'
+						)}
 					</div>
 				))}
 			<div

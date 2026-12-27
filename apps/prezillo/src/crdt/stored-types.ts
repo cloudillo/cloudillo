@@ -107,14 +107,18 @@ export type ColorValue = string | StoredPaletteRef
 // Shape style (compact)
 export interface ShapeStyle {
 	f?: string | StoredPaletteRef // fill color (hex OR palette reference)
+	// own gradient fill, wins over f; f then holds the first stop's color for older clients
+	fg?: StoredBackgroundGradient
 	fo?: number // fillOpacity
 	s?: string | StoredPaletteRef // stroke color (hex OR palette reference)
 	sw?: number // strokeWidth
 	so?: number // strokeOpacity
-	sd?: string // strokeDasharray
+	sd?: string // strokeDasharray ('' = solid, overriding the template's dash on an instance)
 	sc?: 'butt' | 'round' | 'square' // strokeLinecap
 	sj?: 'miter' | 'round' | 'bevel' // strokeLinejoin
-	sh?: [number, number, number, string | StoredPaletteRef] // shadow: [offsetX, offsetY, blur, color]
+	// shadow: [offsetX, offsetY, blur, color]; zero offsets and blur = none, overriding the template's
+	// on an instance
+	sh?: [number, number, number, string | StoredPaletteRef]
 }
 
 // Text style (compact)
@@ -123,13 +127,15 @@ export interface TextStyle {
 	fs?: number // fontSize
 	fw?: 'normal' | 'bold' | number // fontWeight
 	fi?: boolean // fontItalic
-	td?: 'u' | 's' // textDecoration: underline/strikethrough
+	// textDecoration: underline/strikethrough; null = none, overriding the template's on an instance
+	td?: 'u' | 's' | null
 	fc?: string | StoredPaletteRef // fill color (hex OR palette reference)
 	ta?: 'l' | 'c' | 'r' | 'j' // textAlign: left/center/right/justify
 	va?: 't' | 'm' | 'b' // verticalAlign: top/middle/bottom
 	lh?: number // lineHeight
 	ls?: number // letterSpacing
-	lb?: string // listBullet: UTF-8 character for list prefix
+	// listBullet: UTF-8 character for list prefix ('' = none, overriding the template's on an instance)
+	lb?: string
 }
 
 // Base object fields (common to all objects)
@@ -169,8 +175,9 @@ export interface StoredEllipse extends StoredObjectBase {
 export interface StoredLine extends StoredObjectBase {
 	t: 'L'
 	pts: [[number, number], [number, number]] // [start, end] relative
-	sa?: ArrowDef // startArrow
-	ea?: ArrowDef // endArrow
+	// Arrows: null = none, overriding the template's on an instance
+	sa?: ArrowDef | null // startArrow
+	ea?: ArrowDef | null // endArrow
 }
 
 // Path
@@ -198,6 +205,10 @@ export interface StoredText extends StoredObjectBase {
 export interface StoredImage extends StoredObjectBase {
 	t: 'I'
 	fid: string // fileId from MediaPicker
+	// crop: [x, y, w, h] as 0-1 fractions of the source image; null = uncropped, overriding the
+	// template's crop on an instance
+	cp?: [number, number, number, number] | null
+	alt?: string // alt text ('' = none, overriding the template's on an instance)
 }
 
 // Embed (media)
@@ -227,8 +238,9 @@ export interface StoredConnector extends StoredObjectBase {
 	ea?: AnchorPoint // endAnchor
 	wp?: [number, number][] // waypoints
 	rt?: RoutingCode // routing
-	sar?: ArrowDef // startArrow
-	ear?: ArrowDef // endArrow
+	// Arrows: null = none, overriding the template's on an instance
+	sar?: ArrowDef | null // startArrow
+	ear?: ArrowDef | null // endArrow
 }
 
 // QR Code

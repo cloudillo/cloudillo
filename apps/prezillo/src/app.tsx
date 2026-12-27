@@ -18,6 +18,7 @@ import {
 
 import {
 	FixedPivotHandle,
+	FixedPivotMarker,
 	FixedRotationHandle,
 	FixedSelectionBox,
 	FixedSnapGuides,
@@ -40,7 +41,8 @@ import {
 	encodeCanvasClipboard,
 	isBounds,
 	resolveForeignPaste,
-	uploadPastedImage
+	uploadPastedImage,
+	VIEWPORT_PADDING
 } from '@cloudillo/canvas-tools'
 import { docRef, getAppBus } from '@cloudillo/core'
 import { downloadYDocExport } from '@cloudillo/crdt'
@@ -73,6 +75,18 @@ import {
 } from '@cloudillo/react'
 
 import { ContextMenu } from './components/ContextMenu'
+import {
+	CornerRadiusHandle,
+	MIN_SECONDARY_HANDLE_SIZE
+} from './components/handles/CornerRadiusHandle'
+import {
+	type CropChange,
+	CropHandles,
+	loadImageSize,
+	sliceCrop
+} from './components/handles/CropHandles'
+import { type GradientGeometry, GradientHandle } from './components/handles/GradientHandle'
+import { LineEndpointHandles, type LineGeometry } from './components/handles/LineEndpointHandles'
 import { ObjectShape, objectLabel } from './components/ObjectShape'
 import { PresentationMode, PresentationSlide } from './components/PresentationMode'
 import {
@@ -80,6 +94,14 @@ import {
 	PrezilloPropertiesPanel,
 	type PropertyPreview
 } from './components/PropertiesPanel'
+import { ownGradient, writeGradient } from './components/PropertiesPanel/AppearanceSection'
+import type {
+	CanvasMode,
+	CanvasModeProps
+} from './components/PropertiesPanel/PrezilloPropertiesPanel'
+import type { BarMode, CanvasModeControls } from './components/PropertyBar/bar-slots'
+import { PrezilloPropertyBar } from './components/PropertyBar/PrezilloPropertyBar'
+import type { BarCommands } from './components/PropertyBar/popovers'
 import { RemotePresenceOverlay } from './components/RemotePresenceOverlay'
 import { SlidesRail } from './components/SlidesRail'
 import { splitViewOccupants } from './components/SlideThumbnail'
@@ -93,8 +115,11 @@ import { ViewPicker } from './components/ViewPicker'
 import { ZoneDivider } from './components/ZoneDivider'
 import type {
 	ContainerId,
+	ImageObject,
+	LineObject,
 	ObjectId,
 	PrezilloObject,
+	RectObject,
 	TableGridObject,
 	TemplateId,
 	ViewId
@@ -107,6 +132,7 @@ import {
 } from './crdt'
 import { buildBulletIconUrl } from './data/bullet-icons'
 import {
+	type TemplateLockBlockedFn,
 	type TempObjectState,
 	useDocumentHandler,
 	useGetParent,
@@ -121,7 +147,7 @@ import {
 	useTemplates,
 	useTextEditing,
 	useTextFitRev,
-	useTextStyling,
+	useTextFormat,
 	useViewNavigation
 } from './hooks'
 import { useCanvasEventHandlers } from './hooks/useCanvasEventHandlers'
@@ -143,6 +169,18 @@ declare const __APP_VERSION__: string
  */
 /** Screen px a no-tool press must travel before it is a marquee rather than a click */
 const MARQUEE_SLOP_PX = 3
+
+/**
+ * Using these leaves an open text edit open: the properties panel, the property bar with its
+ * popovers and sheets (their backdrops too), and the font list, which can be outside of both.
+ */
+const KEEPS_TEXT_EDIT_SELECTOR = [
+	'[data-properties-panel]',
+	'[data-property-bar]',
+	'dialog:has([data-property-bar])',
+	'.c-action-sheet-backdrop:has([data-property-bar])',
+	'.c-font-picker__menu'
+].join(', ')
 
 /** Rubber band in the fixed layer; nothing until the press passes MARQUEE_SLOP_PX */
 function FixedMarquee({ band }: { band: ToolEvent }) {
@@ -185,19 +223,19 @@ import {
 import {
 	addObject as addCrdtObject,
 	addObjectToTemplate,
-	bringForward,
-	bringToFront,
 	createTemplate,
 	getAbsoluteBounds,
 	getStackedObjects,
 	getView,
 	getViewsUsingTemplate,
 	isLocked,
+	isPropertyGroupLocked,
+	reorderObjects,
 	resolveActiveContainer,
 	resolveShapeStyle,
 	resolveTextStyle,
-	sendBackward,
-	sendToBack,
+	unlockIfLocked,
+	updateObject,
 	updateObjectPosition,
 	updateObjectRotation
 } from './crdt'
@@ -205,7 +243,9 @@ import { downloadPDF, downloadPPTX } from './export'
 import { registerPendingImageTempId } from './hooks'
 import { IcAudience, IcDebug, IcPlay, IcPptx, IcRepair } from './icons.js'
 import { openPresenterWindow } from './presenter'
+import { captureMode, restoreCaptured } from './utils/canvas-mode'
 import { isEditableTarget } from './utils/editable-target'
+import { toStoredPosition } from './utils/stored-position'
 
 //////////////
 // Main App //
@@ -275,7 +315,19 @@ export function PrezilloApp() {
 	const dialog = useDialog()
 
 	// Toast for notifications
-	const { toast } = useToast()
+	const { toast, dismiss: dismissToast } = useToast()
+
+	// Notices of the properties panel. A slider repeats one on every move: show it once.
+	const lastNoticeRef = React.useRef({ message: '', at: 0 })
+	const handlePanelNotice = React.useCallback(
+		(message: string) => {
+			const { message: lastMessage, at } = lastNoticeRef.current
+			const now = Date.now()
+			lastNoticeRef.current = { message, at: now }
+			if (message !== lastMessage || now - at > 2000) toast({ variant: 'warning', message })
+		},
+		[toast]
+	)
 
 	// Presentation mode (extracted hook)
 	const {
@@ -576,7 +628,7 @@ export function PrezilloApp() {
 
 	// Ref to track when handle bar drag is initiated (prevents blur from closing editor)
 	const isDraggingFromHandleRef = React.useRef(false)
-	// Ref to track when properties panel is clicked (prevents blur from closing editor)
+	// Same for using the properties panel or the property bar
 	const isPanelClickRef = React.useRef(false)
 
 	// Track if we just finished an interaction (resize/rotate/pivot) to prevent canvas click from clearing selection
@@ -594,8 +646,6 @@ export function PrezilloApp() {
 		editingText,
 		editingHint,
 		quillRef,
-		selectedTextObject,
-		selectedTextStyle,
 		startTextEdit,
 		handleTextEditSave,
 		undoWhileEditing
@@ -615,6 +665,9 @@ export function PrezilloApp() {
 	// For left-click: ensures proper close before blur event
 	React.useEffect(() => {
 		if (!editingTextId) return
+		const clearFlag = () => {
+			isPanelClickRef.current = false
+		}
 		const handleClickOutside = (e: PointerEvent) => {
 			const target = e.target as Element
 
@@ -624,13 +677,19 @@ export function PrezilloApp() {
 			// Don't close when clicking inside the editor (Quill uses contenteditable div, not textarea)
 			if (target.closest?.('[data-rich-text-editor]')) return
 
-			// Don't close when clicking inside the properties panel (for inline formatting buttons)
-			if (target.closest?.('[data-properties-panel]')) {
+			// Don't close when clicking inside the properties panel or the property bar
+			if (target.closest?.(KEEPS_TEXT_EDIT_SELECTOR)) {
 				// Set flag so the Quill blur handler also ignores this blur
 				isPanelClickRef.current = true
-				requestAnimationFrame(() => {
-					isPanelClickRef.current = false
-				})
+				// A tap moves the focus only after the finger lifts, just before its click
+				if (e.pointerType === 'touch') {
+					document.addEventListener('click', () => requestAnimationFrame(clearFlag), {
+						capture: true,
+						once: true
+					})
+				} else {
+					requestAnimationFrame(clearFlag)
+				}
 				return
 			}
 
@@ -639,26 +698,36 @@ export function PrezilloApp() {
 
 			handleTextEditSaveWithFlag()
 		}
-		// Use capture phase to catch event before blur fires
+		// Focus also moves there without a press: F6, or a popover that takes the focus as it opens
+		const handleFocusOut = (e: FocusEvent) => {
+			if (!(e.relatedTarget as Element | null)?.closest?.(KEEPS_TEXT_EDIT_SELECTOR)) return
+			isPanelClickRef.current = true
+			requestAnimationFrame(clearFlag)
+		}
+		// Use capture phase to catch the events before the editor's blur handler
 		document.addEventListener('pointerdown', handleClickOutside, true)
-		return () => document.removeEventListener('pointerdown', handleClickOutside, true)
+		document.addEventListener('focusout', handleFocusOut, true)
+		return () => {
+			document.removeEventListener('pointerdown', handleClickOutside, true)
+			document.removeEventListener('focusout', handleFocusOut, true)
+		}
 	}, [editingTextId, handleTextEditSaveWithFlag])
 
-	// Not memoised, see `selectionLocked`
-	const editableTextObject =
-		selectedTextObject && !isLocked(prezillo.doc, selectedTextObject.id as ObjectId)
-			? selectedTextObject
-			: null
+	// The bar can lock the object while its text is open, and Quill checks no locks
+	const editingLocked = !!editingTextId && isLocked(prezillo.doc, editingTextId)
+	React.useEffect(() => {
+		if (editingLocked) setEditingTextId(null)
+	}, [editingLocked, setEditingTextId])
 
-	// Text styling (extracted hook)
-	const {
-		handleTextAlignChange,
-		handleVerticalAlignChange,
-		handleFontSizeChange,
-		handleBoldToggle,
-		handleItalicToggle,
-		handleUnderlineToggle
-	} = useTextStyling({ prezillo, selectedTextObject: editableTextObject, selectedTextStyle })
+	// For the shortcuts; the panel and the property bar have their own
+	const { toggle: toggleTextFormat } = useTextFormat({
+		edit: prezillo.edit,
+		yDoc: prezillo.yDoc,
+		doc: prezillo.doc,
+		objectIds: prezillo.selectedIds,
+		quillRef,
+		editingTextId
+	})
 
 	// Hover state - which object is being hovered (only active when nothing selected)
 	const [hoveredObjectId, setHoveredObjectId] = React.useState<ObjectId | null>(null)
@@ -698,6 +767,176 @@ export function PrezilloApp() {
 
 	// Temporary object state during drag/resize/rotate (local visual only, not persisted)
 	const [tempObjectState, setTempObjectState] = React.useState<TempObjectState | null>(null)
+	// The same for the corner radius, line endpoint, gradient and crop handles, in canvas coordinates
+	const [handlePreview, setHandlePreview] = React.useState<{
+		objectId: ObjectId
+		changes?: Partial<RectObject> | Partial<LineObject>
+		gradient?: GradientGeometry
+		crop?: CropChange
+	} | null>(null)
+
+	const showPropertyBar = !isReadOnly && !isPresentationMode && !isFullscreenFollowing
+
+	// A canvas mode edits one aspect of the selected object, as one undo step. It ends as Done when
+	// its object is no longer the only one selected, is removed or gets locked.
+	const [startedMode, setCanvasMode] = React.useState<CanvasMode | null>(null)
+	const canvasMode = startedMode && canEnterMode(startedMode.id) ? startedMode : null
+	if (startedMode && !canvasMode) setCanvasMode(null)
+
+	function canEnterMode(id: ObjectId) {
+		return (
+			showPropertyBar &&
+			prezillo.selectedIds.size === 1 &&
+			prezillo.selectedIds.has(id) &&
+			prezillo.doc.o.has(id) &&
+			!isLocked(prezillo.doc, id)
+		)
+	}
+
+	function focusCanvas() {
+		canvasContainerRef.current
+			?.querySelector<SVGElement>(':scope > svg')
+			?.focus({ preventScroll: true })
+	}
+
+	const handleOpenPanel = () => {
+		if (isMobile) setMobileSnapPoint('half')
+		else setIsPanelVisible(true)
+	}
+
+	/** `init` is the first write of the mode. All its writes have to pass `canvasMode.mergeKey`. */
+	function onEnterMode(kind: BarMode, id: ObjectId, init?: () => void) {
+		if (!canEnterMode(id)) return
+		// Already in it: capturing again would lose what Cancel restores
+		if (canvasMode?.kind === kind) return
+		const stored = prezillo.doc.o.get(id)
+		if (!stored) return
+		const mergeKey = Symbol(kind)
+		setEditingTextId(null)
+		// The stops of a gradient are edited in the panel, even if its mobile sheet covers a part of the
+		// object. For the other modes the sheet they may be started from makes way.
+		if (kind === 'gradient') handleOpenPanel()
+		else setMobileSnapPoint((point) => (point === 'closed' ? point : 'peek'))
+		setCanvasMode({
+			kind,
+			id,
+			mergeKey,
+			captured: captureMode(kind, stored)
+		})
+		if (init) prezillo.edit(init, mergeKey)
+	}
+	const onEnterModeRef = React.useRef(onEnterMode)
+	onEnterModeRef.current = onEnterMode
+
+	/** An uncropped image starts with what its box shows, for which its proportions are needed */
+	async function enterCropMode(id: ObjectId) {
+		const image = getObject(prezillo.doc, id)
+		if (image?.type !== 'image') return
+		if (image.crop) {
+			onEnterMode('crop', id)
+			return
+		}
+		const { ownerTag, token } = prezillo.cloudillo
+		const size = await loadImageSize(ownerTag, image.fileId, token)
+		if (!size) {
+			toast({ variant: 'error', message: t('Failed to load') })
+			return
+		}
+		// Read again, and enter with the current selection: both can change while it loads
+		const current = getObject(prezillo.doc, id)
+		if (current?.type !== 'image' || current.fileId !== image.fileId) return
+		onEnterModeRef.current(
+			'crop',
+			id,
+			current.crop
+				? undefined
+				: () =>
+						updateObject(prezillo.yDoc, prezillo.doc, id, {
+							crop: sliceCrop(size, current)
+						})
+		)
+	}
+
+	function handleModeDone() {
+		setCanvasMode(null)
+		focusCanvas()
+	}
+
+	function handleModeCancel() {
+		setCanvasMode(null)
+		focusCanvas()
+		const stored = canvasMode && prezillo.doc.o.get(canvasMode.id)
+		const restored = stored && restoreCaptured(stored, canvasMode.captured)
+		if (!restored) return
+		prezillo.edit(() => {
+			prezillo.doc.o.set(canvasMode.id, restored)
+		}, canvasMode.mergeKey)
+	}
+
+	function handleCropReset() {
+		if (!canvasMode) return
+		prezillo.edit(
+			() => updateObject(prezillo.yDoc, prezillo.doc, canvasMode.id, { crop: undefined }),
+			canvasMode.mergeKey
+		)
+	}
+
+	const modeControls: CanvasModeControls | null = canvasMode && {
+		kind: canvasMode.kind,
+		id: canvasMode.id,
+		onDone: handleModeDone,
+		onCancel: handleModeCancel,
+		onReset: canvasMode.kind === 'crop' ? handleCropReset : undefined
+	}
+
+	// The toast below can outlive the mode it was shown in
+	const canvasModeRef = React.useRef(canvasMode)
+	canvasModeRef.current = canvasMode
+
+	// Explains why a drag on an instance does nothing. Only the last one stays: each has its button.
+	const lockHintRef = React.useRef('')
+	const handleTemplateLockBlocked = React.useCallback<TemplateLockBlockedFn>(
+		(id, group) => {
+			function handleUnlock() {
+				dismissToast(lockHintRef.current)
+				const mode = canvasModeRef.current
+				prezillo.edit(
+					() => unlockIfLocked(prezillo.yDoc, prezillo.doc, id, group),
+					mode?.id === id ? mode.mergeKey : undefined
+				)
+			}
+			const messages = {
+				position: t('Position comes from the template'),
+				size: t('Size comes from the template'),
+				rotation: t('Rotation comes from the template')
+			}
+			dismissToast(lockHintRef.current)
+			lockHintRef.current = toast({
+				variant: 'warning',
+				message: messages[group],
+				actions: (
+					<Button size="sm" onClick={handleUnlock}>
+						{t('Unlock')}
+					</Button>
+				)
+			})
+		},
+		[toast, dismissToast, t, prezillo.edit, prezillo.yDoc, prezillo.doc]
+	)
+
+	const modeKey = canvasMode?.mergeKey
+	React.useEffect(() => {
+		if (!modeKey) return
+		// A frame later: the menu or popover it was started from returns the focus as it closes
+		const frame = requestAnimationFrame(focusCanvas)
+		// An undo or redo closes the undo step of the mode, and Cancel must not bring back what it undid
+		const endMode = () => setCanvasMode(null)
+		prezillo.undoManager.on('stack-item-popped', endMode)
+		return () => {
+			cancelAnimationFrame(frame)
+			prezillo.undoManager.off('stack-item-popped', endMode)
+		}
+	}, [modeKey, prezillo.undoManager])
 
 	// Track grab point for snap weighting
 	const grabPointRef = React.useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 })
@@ -841,7 +1080,9 @@ export function PrezilloApp() {
 		},
 		onInsertComplete: () => {
 			prezillo.setActiveTool(null)
-		}
+		},
+		// Cancelling a crop of the old image would put it on the new one
+		onImageReplaced: (id) => setCanvasMode((mode) => (mode?.id === id ? null : mode))
 	})
 	imageHandlerRef.current = imageHandler
 
@@ -1053,6 +1294,15 @@ export function PrezilloApp() {
 		}
 	}, [])
 
+	const handleBringToFront = (ids: ObjectId[]) =>
+		prezillo.edit(() => reorderObjects(prezillo.yDoc, prezillo.doc, ids, 'toFront'))
+	const handleBringForward = (ids: ObjectId[]) =>
+		prezillo.edit(() => reorderObjects(prezillo.yDoc, prezillo.doc, ids, 'forward'))
+	const handleSendBackward = (ids: ObjectId[]) =>
+		prezillo.edit(() => reorderObjects(prezillo.yDoc, prezillo.doc, ids, 'backward'))
+	const handleSendToBack = (ids: ObjectId[]) =>
+		prezillo.edit(() => reorderObjects(prezillo.yDoc, prezillo.doc, ids, 'toBack'))
+
 	// Create spatial objects for snapping (active page only - cross-page snapping would be confusing)
 	const snapObjects = React.useMemo<SnapSpatialObject[]>(() => {
 		// Use activeViewObjects for snapping (only objects on the active page)
@@ -1112,6 +1362,8 @@ export function PrezilloApp() {
 	const { dragState, setDragState, handleObjectPointerDown } = useObjectDrag({
 		prezillo,
 		isReadOnly,
+		modeActive: !!canvasMode,
+		onTemplateLockBlocked: handleTemplateLockBlocked,
 		canvasObjects,
 		canvasContextRef,
 		templateLayouts,
@@ -1148,6 +1400,9 @@ export function PrezilloApp() {
 		snapResizeRef,
 		clearSnaps,
 		isReadOnly,
+		modeActive: !!canvasMode,
+		modeMergeKey: canvasMode?.mergeKey,
+		onTemplateLockBlocked: handleTemplateLockBlocked,
 		setTempObjectState,
 		justFinishedInteractionRef
 	})
@@ -1241,10 +1496,13 @@ export function PrezilloApp() {
 		canvasObjects,
 		viewObjects: activeViewObjects,
 		isReadOnly,
+		mode: modeControls,
 		dialog,
 		handleDuplicate,
+		toggleTextFormat,
 		setEditingTextId,
 		startTextEdit,
+		onCropImage: enterCropMode,
 		setActiveDocumentId,
 		justFinishedInteractionRef,
 		objectMenuRef,
@@ -1262,6 +1520,51 @@ export function PrezilloApp() {
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
 	}, [isPresentationMode, isFullscreenFollowing])
+
+	const barCommands: BarCommands = {
+		onBringToFront: handleBringToFront,
+		onBringForward: handleBringForward,
+		onSendBackward: handleSendBackward,
+		onSendToBack: handleSendToBack,
+		// These two change the selection, so they end a text edit the bar kept open
+		onDuplicate: () => {
+			setEditingTextId(null)
+			handleDuplicate()
+		},
+		onDelete: () => {
+			setEditingTextId(null)
+			void handleDelete()
+		},
+		onOpenPanel: handleOpenPanel
+	}
+
+	// F6 moves the focus into the property bar and back to the open text editor or the canvas.
+	// Capture phase: the text editor keeps its key events.
+	React.useEffect(() => {
+		if (!showPropertyBar) return
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key !== 'F6' || e.ctrlKey || e.metaKey || e.altKey) return
+			const from = e.target as Element | null
+			let target: HTMLElement | SVGElement | null | undefined
+			if (from?.closest?.('.c-floating-bar')) {
+				if (editingTextId && quillRef.current) {
+					e.preventDefault()
+					quillRef.current.focus()
+					return
+				}
+				target = canvasContainerRef.current?.querySelector<SVGElement>(':scope > svg')
+			} else if (!from?.closest?.('dialog, [popover], [role="dialog"]')) {
+				target = document.querySelector<HTMLElement>(
+					'[data-property-bar] > .c-floating-bar > button[tabindex="0"]'
+				)
+			}
+			if (!target) return
+			e.preventDefault()
+			target.focus({ preventScroll: true })
+		}
+		window.addEventListener('keydown', onKeyDown, true)
+		return () => window.removeEventListener('keydown', onKeyDown, true)
+	}, [showPropertyBar, editingTextId, quillRef])
 
 	// The selection, for screen readers (the sr-only status beside the canvas): Tab cycling
 	// moves it without moving anything they can see
@@ -1312,7 +1615,8 @@ export function PrezilloApp() {
 		const ids = Array.from(selectedIds)
 		const onCopy = (e: ClipboardEvent) => {
 			const cut = e.type === 'cut'
-			if ((cut && isReadOnly) || isEditableTarget(e.target) || !e.clipboardData) return
+			if ((cut && (isReadOnly || modeKey)) || isEditableTarget(e.target) || !e.clipboardData)
+				return
 			// A real text selection elsewhere on the page copies as text, as usual
 			const sel = document.getSelection()
 			if (sel && !sel.isCollapsed) return
@@ -1330,7 +1634,7 @@ export function PrezilloApp() {
 			document.removeEventListener('copy', onCopy)
 			document.removeEventListener('cut', onCopy)
 		}
-	}, [prezillo.doc, prezillo.selectedIds, isReadOnly, isPresentationMode])
+	}, [prezillo.doc, prezillo.selectedIds, isReadOnly, modeKey, isPresentationMode])
 
 	// Bigger handles with a 44px hit area on touch screens
 	const [coarsePointer] = React.useState(
@@ -1397,22 +1701,160 @@ export function PrezilloApp() {
 		textFitRev
 	])
 
-	// Get selected object rotation and pivot (for single selection only)
-	const selectedObjectTransform = React.useMemo(() => {
-		if (prezillo.selectedIds.size !== 1) return null
-		const id = Array.from(prezillo.selectedIds)[0]
-		const obj = prezillo.doc.o.get(id)
-		if (!obj) return null
-		return {
-			id,
-			rotation: tempObjectState?.rotation ?? (obj.r || 0),
-			pivotX: tempObjectState?.pivotX ?? obj.pv?.[0] ?? 0.5,
-			pivotY: tempObjectState?.pivotY ?? obj.pv?.[1] ?? 0.5
+	// Where the canvas is in the window. Read after each commit, as the slides rail and the toolbar
+	// move it; sets the state only when it did move.
+	const [canvasOrigin, setCanvasOrigin] = React.useState({ x: 0, y: 0 })
+	React.useLayoutEffect(() => {
+		const rect = canvasContainerRef.current
+			?.querySelector(':scope > svg')
+			?.getBoundingClientRect()
+		if (rect && (rect.left !== canvasOrigin.x || rect.top !== canvasOrigin.y)) {
+			setCanvasOrigin({ x: rect.left, y: rect.top })
 		}
-	}, [prezillo.selectedIds, prezillo.doc.o, tempObjectState])
-	// Not memoised: `doc.o` and `doc.c` keep their identity when a lock changes
+	})
+
+	const isInteracting =
+		!!tempObjectState ||
+		!!handlePreview ||
+		!!dragState ||
+		isResizing ||
+		rotationState.isRotating ||
+		pivotState.isDragging
+
+	// `selectionBounds` in window pixels, for the property bar; null hides the bar
+	const screenSelectionBounds = React.useMemo(() => {
+		const ctx = canvasContextRef.current
+		if (!ctx || !selectionBounds || isInteracting) return null
+		const [x, y] = ctx.translateFrom(selectionBounds.x, selectionBounds.y)
+		return {
+			x: x + canvasOrigin.x,
+			y: y + canvasOrigin.y,
+			width: selectionBounds.width * ctx.scale,
+			height: selectionBounds.height * ctx.scale
+		}
+		// viewportBounds is a dependency on purpose: it changes with the canvas transform
+	}, [selectionBounds, isInteracting, canvasOrigin, viewportBounds])
+
+	// Not memoised, nor are the two below: `doc.o` and `doc.c` keep their identity when the object,
+	// its template or a lock changes
+	const [selectedId] = prezillo.selectedIds
+	const selectedObject =
+		prezillo.selectedIds.size === 1 ? getObject(prezillo.doc, selectedId) : undefined
+	// Rotation and pivot (for single selection only), with the ones inherited from the template
+	const selectedObjectTransform = selectedObject
+		? {
+				id: selectedObject.id,
+				rotation: tempObjectState?.rotation ?? selectedObject.rotation,
+				pivotX: tempObjectState?.pivotX ?? selectedObject.pivotX,
+				pivotY: tempObjectState?.pivotY ?? selectedObject.pivotY
+			}
+		: null
 	const selectionLocked =
 		selectedObjectTransform !== null && isLocked(prezillo.doc, selectedObjectTransform.id)
+	// For the panels and the bar, which hide their entries to a mode without `onEnterMode`
+	const canvasModeProps: CanvasModeProps = {
+		onEnterMode: selectedObject && canEnterMode(selectedObject.id) ? onEnterMode : undefined,
+		canvasMode
+	}
+
+	// The object whose endpoint or corner radius handles show. The endpoints stand in for the
+	// selection box, so they stay during a move; the corner radius is secondary.
+	const handlesEnabled =
+		!isReadOnly && !selectionLocked && !canvasMode && !!selectionBounds && !!storedSelection
+	const lineWithHandles =
+		handlesEnabled && selectedObject?.type === 'line' ? selectedObject : null
+	const rectWithHandle =
+		handlesEnabled &&
+		selectedObject?.type === 'rect' &&
+		(!isInteracting || !!handlePreview) &&
+		Math.min(selectionBounds.width, selectionBounds.height) * canvasScale >=
+			MIN_SECONDARY_HANDLE_SIZE
+			? selectedObject
+			: null
+	// An endpoint changes all of these; the rotation only if there is one, as it gets 0
+	const lineLockedGroup =
+		lineWithHandles &&
+		(['position', 'size', 'rotation'] as const).find(
+			(group) =>
+				(group !== 'rotation' || lineWithHandles.rotation !== 0) &&
+				isPropertyGroupLocked(prezillo.doc, lineWithHandles.id, group)
+		)
+
+	function handleLineDragEnd(line: LineObject, geometry: LineGeometry | null) {
+		setHandlePreview(null)
+		// The click that ends the gesture must not clear the selection
+		justFinishedInteractionRef.current = true
+		// A peer can lock it during the drag
+		if (!geometry || !storedSelection || isLocked(prezillo.doc, line.id)) return
+		const updates: Partial<LineObject> = {
+			...geometry,
+			...toStoredPosition(geometry, storedSelection),
+			// Only if needed: on an instance even 0 is stored, as an override
+			...(line.rotation !== 0 && { rotation: 0 })
+		}
+		prezillo.edit(() => updateObject(prezillo.yDoc, prezillo.doc, line.id, updates))
+	}
+
+	function handleRadiusDragEnd(id: ObjectId, cornerRadius: number | null) {
+		setHandlePreview(null)
+		justFinishedInteractionRef.current = true
+		if (cornerRadius === null || isLocked(prezillo.doc, id)) return
+		prezillo.edit(() => {
+			unlockIfLocked(prezillo.yDoc, prezillo.doc, id, 'cornerRadius')
+			updateObject(prezillo.yDoc, prezillo.doc, id, { cornerRadius })
+		})
+	}
+
+	const modeGradient =
+		canvasMode?.kind === 'gradient' ? ownGradient(prezillo.doc, canvasMode.id) : undefined
+
+	function handleGradientDragEnd(mode: CanvasMode, geometry: GradientGeometry | null) {
+		setHandlePreview(null)
+		justFinishedInteractionRef.current = true
+		// The mode can end during the drag, e.g. with Esc
+		if (!geometry || canvasModeRef.current?.mergeKey !== mode.mergeKey) return
+		// Read again: the picker may have written since the press
+		const gradient = ownGradient(prezillo.doc, mode.id)
+		if (!gradient || isLocked(prezillo.doc, mode.id)) return
+		prezillo.edit(
+			() => writeGradient(prezillo.yDoc, prezillo.doc, mode.id, { ...gradient, ...geometry }),
+			mode.mergeKey
+		)
+	}
+
+	const modeImage =
+		canvasMode?.kind === 'crop' && selectedObject?.type === 'image' ? selectedObject : null
+	const cropLockedGroup =
+		modeImage &&
+		(['position', 'size'] as const).find((group) =>
+			isPropertyGroupLocked(prezillo.doc, modeImage.id, group)
+		)
+
+	function handleCropDragEnd(mode: CanvasMode, change: CropChange | null) {
+		setHandlePreview(null)
+		justFinishedInteractionRef.current = true
+		if (change) commitCrop(mode, change)
+	}
+
+	function commitCrop(mode: CanvasMode, change: CropChange) {
+		// The mode can end during a drag, e.g. with Esc
+		if (canvasModeRef.current?.mergeKey !== mode.mergeKey) return
+		if (!storedSelection || isLocked(prezillo.doc, mode.id)) return
+		const { crop, bounds } = change
+		const updates: Partial<ImageObject> = {
+			crop,
+			// Only if an edge moved: on an instance they are stored as overrides
+			...(bounds && {
+				...toStoredPosition(bounds, storedSelection),
+				width: bounds.width,
+				height: bounds.height
+			})
+		}
+		prezillo.edit(
+			() => updateObject(prezillo.yDoc, prezillo.doc, mode.id, updates),
+			mode.mergeKey
+		)
+	}
 
 	// The wire `viewIndex` counts every slide; map the presenter's slide by id instead
 	const followedIndex = followedPresenter
@@ -1572,67 +2014,13 @@ export function PrezilloApp() {
 						prezillo.clearSelection()
 						prezillo.setActiveTool(tool)
 					}}
-					hasSelection={prezillo.selectedIds.size > 0}
 					canUndo={prezillo.canUndo}
 					canRedo={prezillo.canRedo}
 					cmds={{
-						onDelete: handleDelete,
-						onDuplicate: handleDuplicate,
 						onUndo: prezillo.undo,
 						onRedo: prezillo.redo
 					}}
-					zCmds={{
-						onBringToFront: () => {
-							prezillo.edit(() => {
-								for (const id of prezillo.selectedIds) {
-									bringToFront(prezillo.yDoc, prezillo.doc, id)
-								}
-							})
-						},
-						onBringForward: () => {
-							prezillo.edit(() => {
-								for (const id of prezillo.selectedIds) {
-									bringForward(prezillo.yDoc, prezillo.doc, id)
-								}
-							})
-						},
-						onSendBackward: () => {
-							prezillo.edit(() => {
-								for (const id of Array.from(prezillo.selectedIds).reverse()) {
-									sendBackward(prezillo.yDoc, prezillo.doc, id)
-								}
-							})
-						},
-						onSendToBack: () => {
-							prezillo.edit(() => {
-								for (const id of Array.from(prezillo.selectedIds).reverse()) {
-									sendToBack(prezillo.yDoc, prezillo.doc, id)
-								}
-							})
-						}
-					}}
 					snap={snapSettings}
-					textStyle={
-						editableTextObject
-							? {
-									hasSelection: true,
-									align: selectedTextStyle?.textAlign,
-									verticalAlign: selectedTextStyle?.verticalAlign,
-									fontSize: selectedTextStyle?.fontSize,
-									bold: selectedTextStyle?.fontWeight === 'bold',
-									italic: selectedTextStyle?.fontItalic,
-									underline: selectedTextStyle?.textDecoration === 'underline'
-								}
-							: null
-					}
-					textCmds={{
-						onAlignChange: handleTextAlignChange,
-						onVerticalAlignChange: handleVerticalAlignChange,
-						onFontSizeChange: handleFontSizeChange,
-						onBoldToggle: handleBoldToggle,
-						onItalicToggle: handleItalicToggle,
-						onUnderlineToggle: handleUnderlineToggle
-					}}
 					isPanelVisible={isPanelVisible}
 					onTogglePanel={() => setIsPanelVisible((v) => !v)}
 					selectedSymbolId={selectedSymbolId}
@@ -1666,6 +2054,11 @@ export function PrezilloApp() {
 				<div
 					ref={canvasContainerRef}
 					className="c-panel flex-fill prezillo-canvas"
+					onPointerDownCapture={() => {
+						// A handle drag leaves it set when its click never gets to the canvas. The
+						// next click on empty canvas has to end the mode.
+						if (canvasMode) justFinishedInteractionRef.current = false
+					}}
 					onClick={handleCanvasClick}
 					onContextMenu={handleObjectContextMenu}
 					style={{ minWidth: 0 }}
@@ -1705,75 +2098,225 @@ export function PrezilloApp() {
 								/>
 								{marquee && <FixedMarquee band={marquee} />}
 								{/* Selection box - fixed layer for constant screen size */}
-								{selectionBounds && (
+								{selectionBounds && !lineWithHandles && !modeImage && (
 									<FixedSelectionBox
 										canvasBounds={selectionBounds}
 										rotation={selectedObjectTransform?.rotation ?? 0}
 										pivotX={selectedObjectTransform?.pivotX ?? 0.5}
 										pivotY={selectedObjectTransform?.pivotY ?? 0.5}
 										onResizeStart={handleResizeStart}
-										showHandles={!selectionLocked}
+										showHandles={
+											!selectionLocked &&
+											!canvasMode &&
+											selectedObject?.type !== 'line'
+										}
 										handleSize={coarsePointer ? 12 : 8}
 										handleHitSize={coarsePointer ? 44 : undefined}
 									/>
 								)}
-								{/* Rotation and pivot handles - fixed layer for constant screen size */}
+								{/* Rotation handle and pivot marker - fixed layer for constant screen size */}
 								{!isReadOnly &&
 									!selectionLocked &&
+									!canvasMode &&
 									selectionBounds &&
 									selectedObjectTransform && (
 										<>
-											<FixedRotationHandle
+											{selectedObject?.type !== 'line' && (
+												<FixedRotationHandle
+													canvasBounds={selectionBounds}
+													rotation={selectedObjectTransform.rotation}
+													pivotX={selectedObjectTransform.pivotX}
+													pivotY={selectedObjectTransform.pivotY}
+													onRotateStart={hookRotateStart}
+													onDoubleClick={() =>
+														onEnterMode(
+															'pivot',
+															selectedObjectTransform.id
+														)
+													}
+													onSnapClick={(angle) => {
+														prezillo.edit(() =>
+															updateObjectRotation(
+																prezillo.yDoc,
+																prezillo.doc,
+																selectedObjectTransform.id,
+																angle
+															)
+														)
+													}}
+													isRotating={rotationState.isRotating}
+													isSnapActive={rotationState.isInSnapZone}
+												/>
+											)}
+											{!handlePreview && (
+												<FixedPivotMarker
+													canvasBounds={selectionBounds}
+													pivotX={selectedObjectTransform.pivotX}
+													pivotY={selectedObjectTransform.pivotY}
+												/>
+											)}
+										</>
+									)}
+								{/* A click on a handle clears no selection, but uses up the flag of its drag */}
+								<g
+									onClick={(e) => {
+										e.stopPropagation()
+										justFinishedInteractionRef.current = false
+									}}
+								>
+									{lineWithHandles && selectionBounds && (
+										<LineEndpointHandles
+											key={lineWithHandles.id}
+											line={lineWithHandles}
+											canvasBounds={selectionBounds}
+											coarsePointer={coarsePointer}
+											onBlockedDrag={
+												lineLockedGroup
+													? () => {
+															justFinishedInteractionRef.current = true
+															handleTemplateLockBlocked(
+																lineWithHandles.id,
+																lineLockedGroup
+															)
+														}
+													: undefined
+											}
+											onDrag={(geometry) =>
+												setHandlePreview({
+													objectId: lineWithHandles.id,
+													changes: { ...geometry, rotation: 0 }
+												})
+											}
+											onDragEnd={(geometry) =>
+												handleLineDragEnd(lineWithHandles, geometry)
+											}
+										/>
+									)}
+									{rectWithHandle &&
+										selectionBounds &&
+										selectedObjectTransform && (
+											<CornerRadiusHandle
+												key={rectWithHandle.id}
 												canvasBounds={selectionBounds}
 												rotation={selectedObjectTransform.rotation}
 												pivotX={selectedObjectTransform.pivotX}
 												pivotY={selectedObjectTransform.pivotY}
-												onRotateStart={hookRotateStart}
-												onSnapClick={(angle) => {
-													prezillo.edit(() =>
-														updateObjectRotation(
-															prezillo.yDoc,
-															prezillo.doc,
-															selectedObjectTransform.id,
-															angle
-														)
-													)
-												}}
-												isRotating={rotationState.isRotating}
-												isSnapActive={rotationState.isInSnapZone}
-											/>
-											<FixedPivotHandle
-												canvasBounds={selectionBounds}
-												canvasOriginalBounds={
-													storedSelection?.bounds ?? undefined
+												radius={
+													(Array.isArray(rectWithHandle.cornerRadius)
+														? rectWithHandle.cornerRadius[0]
+														: rectWithHandle.cornerRadius) ?? 0
 												}
-												initialPivot={
-													storedSelection
-														? {
-																x: storedSelection.pivotX,
-																y: storedSelection.pivotY
+												coarsePointer={coarsePointer}
+												onDrag={(cornerRadius) =>
+													setHandlePreview({
+														objectId: rectWithHandle.id,
+														changes: { cornerRadius }
+													})
+												}
+												onDragEnd={(cornerRadius) =>
+													handleRadiusDragEnd(
+														rectWithHandle.id,
+														cornerRadius
+													)
+												}
+											/>
+										)}
+									{canvasMode &&
+										modeGradient &&
+										selectionBounds &&
+										selectedObjectTransform && (
+											<GradientHandle
+												key={canvasMode.id}
+												canvasBounds={selectionBounds}
+												rotation={selectedObjectTransform.rotation}
+												pivotX={selectedObjectTransform.pivotX}
+												pivotY={selectedObjectTransform.pivotY}
+												gradient={modeGradient}
+												coarsePointer={coarsePointer}
+												onDrag={(gradient) =>
+													setHandlePreview({
+														objectId: canvasMode.id,
+														gradient
+													})
+												}
+												onDragEnd={(gradient) =>
+													handleGradientDragEnd(canvasMode, gradient)
+												}
+											/>
+										)}
+									{canvasMode &&
+										modeImage &&
+										selectionBounds &&
+										selectedObjectTransform && (
+											<CropHandles
+												key={canvasMode.id}
+												canvasBounds={selectionBounds}
+												rotation={selectedObjectTransform.rotation}
+												pivotX={selectedObjectTransform.pivotX}
+												pivotY={selectedObjectTransform.pivotY}
+												image={modeImage}
+												ownerTag={prezillo.cloudillo.ownerTag}
+												token={prezillo.cloudillo.token}
+												coarsePointer={coarsePointer}
+												onBlockedResize={
+													cropLockedGroup
+														? () => {
+																justFinishedInteractionRef.current = true
+																handleTemplateLockBlocked(
+																	modeImage.id,
+																	cropLockedGroup
+																)
 															}
 														: undefined
 												}
-												rotation={selectedObjectTransform.rotation}
-												pivotX={
-													tempObjectState?.pivotX ??
-													selectedObjectTransform.pivotX
+												onDrag={(crop) =>
+													setHandlePreview({
+														objectId: canvasMode.id,
+														crop
+													})
 												}
-												pivotY={
-													tempObjectState?.pivotY ??
-													selectedObjectTransform.pivotY
+												onDragEnd={(change) =>
+													handleCropDragEnd(canvasMode, change)
 												}
-												onPivotDragStart={(e) => {
-													// Set flag immediately to prevent canvas click from clearing selection
-													justFinishedInteractionRef.current = true
-													hookPivotDragStart(e)
-												}}
-												isDragging={pivotState.isDragging}
-												snapEnabled={snapSettings.settings.snapToObjects}
-												snappedPoint={pivotState.snappedPoint}
+												onKeyChange={(change) =>
+													commitCrop(canvasMode, change)
+												}
 											/>
-										</>
+										)}
+								</g>
+								{/* The pivot can only be dragged in its mode */}
+								{canvasMode?.kind === 'pivot' &&
+									selectionBounds &&
+									selectedObjectTransform && (
+										<FixedPivotHandle
+											canvasBounds={selectionBounds}
+											canvasOriginalBounds={
+												storedSelection?.bounds ?? undefined
+											}
+											initialPivot={
+												storedSelection
+													? {
+															x: storedSelection.pivotX,
+															y: storedSelection.pivotY
+														}
+													: undefined
+											}
+											rotation={selectedObjectTransform.rotation}
+											pivotX={selectedObjectTransform.pivotX}
+											pivotY={selectedObjectTransform.pivotY}
+											onPivotDragStart={(e) => {
+												// Not a marquee too: that would change the selection
+												// and so end the mode
+												e.stopPropagation()
+												e.preventDefault()
+												// Set flag immediately to prevent canvas click from clearing selection
+												justFinishedInteractionRef.current = true
+												hookPivotDragStart(e)
+											}}
+											isDragging={pivotState.isDragging}
+											snapEnabled={snapSettings.settings.snapToObjects}
+											snappedPoint={pivotState.snappedPoint}
+										/>
 									)}
 								{/* Text edit handle - fixed layer for constant screen size during drag */}
 								{editingTextId &&
@@ -2006,13 +2549,38 @@ export function PrezilloApp() {
 								)
 							}
 
-							// Apply property preview if this object is being scrubbed
-							const displayObject =
-								propertyPreview?.objectId === object.id
+							// The gradient handle previews in the style. Not after the end of its mode,
+							// which a drag can outlast.
+							const displayStyle =
+								modeGradient &&
+								handlePreview?.gradient &&
+								handlePreview.objectId === object.id
 									? {
-											...object,
-											opacity: propertyPreview.opacity ?? object.opacity
+											...style,
+											fillGradient: {
+												...modeGradient,
+												...handlePreview.gradient
+											}
 										}
+									: style
+
+							// Like the gradient, not after the end of the mode
+							const cropPreview =
+								modeImage && handlePreview?.objectId === object.id
+									? handlePreview.crop
+									: undefined
+
+							// Apply the preview of its corner radius, endpoint or crop handle
+							const displayObject =
+								handlePreview?.objectId === object.id
+									? ({
+											...object,
+											...handlePreview.changes,
+											...(cropPreview && {
+												...cropPreview.bounds,
+												crop: cropPreview.crop
+											})
+										} as typeof object)
 									: object
 
 							// Apply text style preview (lineHeight) if this object is being scrubbed
@@ -2034,7 +2602,7 @@ export function PrezilloApp() {
 									key={object.id}
 									object={displayObject}
 									doc={prezillo.doc}
-									style={style}
+									style={displayStyle}
 									textStyle={displayTextStyle}
 									isSelected={prezillo.isSelected(object.id)}
 									isHovered={!hasSelection && isThisHovered}
@@ -2099,9 +2667,33 @@ export function PrezilloApp() {
 							forceZoomTemplateRef.current = true
 							prezillo.selectTemplate(id)
 						}}
+						onNotice={handlePanelNotice}
+						onReplaceImage={imageHandler.replaceImage}
+						onCropImage={enterCropMode}
+						{...canvasModeProps}
 					/>
 				)}
 			</div>
+
+			{/* Outside the canvas div: clicks bubble there from the bar's portaled popovers too, and a
+			    click on the canvas clears the selection */}
+			{showPropertyBar && (
+				<PrezilloPropertyBar
+					doc={prezillo.doc}
+					yDoc={prezillo.yDoc}
+					selectedIds={prezillo.selectedIds}
+					screenBounds={screenSelectionBounds}
+					rotation={selectedObjectTransform?.rotation}
+					topReserved={canvasOrigin.y + VIEWPORT_PADDING}
+					commands={barCommands}
+					onCropImage={enterCropMode}
+					mode={modeControls}
+					quillRef={quillRef}
+					editingTextId={editingTextId}
+					onNotice={handlePanelNotice}
+					{...canvasModeProps}
+				/>
+			)}
 
 			{/* Mobile: Bottom sheet panel */}
 			{isMobile && !isReadOnly && (
@@ -2110,6 +2702,12 @@ export function PrezilloApp() {
 					snapPoint={mobileSnapPoint}
 					onSnapChange={handleMobileSnapChange}
 					onPreview={setPropertyPreview}
+					quillRef={quillRef}
+					editingTextId={editingTextId}
+					onNotice={handlePanelNotice}
+					onReplaceImage={imageHandler.replaceImage}
+					onCropImage={enterCropMode}
+					{...canvasModeProps}
 				/>
 			)}
 

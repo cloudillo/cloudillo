@@ -9,7 +9,13 @@ import * as React from 'react'
 import type * as Y from 'yjs'
 
 import type { ObjectId, PropertyGroup, YPrezilloDocument } from '../crdt'
-import { isInstance, isPropertyGroupLocked, resetPropertyGroup, unlockPropertyGroup } from '../crdt'
+import {
+	isInstance,
+	isPropertyGroupLocked,
+	resetPropertyGroup,
+	unlockIfLocked,
+	unlockPropertyGroup
+} from '../crdt'
 import { useEdit } from './useEdit'
 
 export interface UseLockablePropertyResult {
@@ -23,6 +29,11 @@ export interface UseLockablePropertyResult {
 	handleUnlock: () => void
 	/** Callback to reset the property group (clear override, return to inherited) */
 	handleReset: () => void
+	/**
+	 * Edit-to-override, for appearance groups: unlocks the group if it is locked, then runs `fn`, in
+	 * one undo step. Geometry groups keep the explicit unlock.
+	 */
+	editUnlocking: (fn: () => void, mergeKey?: string) => void
 }
 
 /**
@@ -45,7 +56,8 @@ export interface UseLockablePropertyResult {
  *
  * return (
  *   <>
- *     <PropertyLockButton
+ *     <InheritMarker
+ *       kind="geometry"
  *       isInstance={isInstance}
  *       isLocked={isLocked}
  *       onUnlock={handleUnlock}
@@ -83,12 +95,23 @@ export function useLockableProperty(
 		edit(() => resetPropertyGroup(yDoc, doc, objectId, propertyGroup))
 	}, [edit, yDoc, doc, objectId, propertyGroup])
 
+	const editUnlocking = React.useCallback(
+		(fn: () => void, mergeKey?: string) => {
+			edit(() => {
+				unlockIfLocked(yDoc, doc, objectId, propertyGroup)
+				fn()
+			}, mergeKey)
+		},
+		[edit, yDoc, doc, objectId, propertyGroup]
+	)
+
 	return {
 		isInstance: objectIsInstance,
 		isLocked,
 		isDisabled,
 		handleUnlock,
-		handleReset
+		handleReset,
+		editUnlocking
 	}
 }
 

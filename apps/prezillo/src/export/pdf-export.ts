@@ -36,6 +36,13 @@ import {
 import { jsPDF } from 'jspdf'
 import { svg2pdf } from 'svg2pdf.js'
 
+import {
+	type ArrowMarker,
+	layoutArrows,
+	lineEnds,
+	SHADOW_OPACITY,
+	shadowRegion
+} from '../components/arrow-markers'
 import { calculateGridPositions } from '../components/TableGridRenderer'
 import type {
 	DocumentObject,
@@ -44,6 +51,7 @@ import type {
 	PrezilloObject,
 	QrCodeObject,
 	RectObject,
+	ResolvedShapeStyle,
 	SymbolObject,
 	TableGridObject,
 	TextObject,
@@ -63,9 +71,11 @@ import { buildFillProps, buildStrokeProps, calculateRotationTransform } from '..
 import {
 	collectImageObjectsFromArray,
 	createImageSVGElement,
+	cropCachedImages,
 	preloadImages
 } from './image-embedder'
 import { createQRCodeSVGElements } from './qr-renderer'
+import { rasterizeShadow } from './shadow-raster'
 import { createSVGTextElement } from './text-converter'
 import type { PDFExportOptions, RenderContext } from './types'
 import { getViewObjects } from './view-objects'
@@ -223,18 +233,26 @@ async function renderObjectToSVG(
 			break
 		}
 
-		case 'line': {
-			const points = object.points || [
-				[0, object.height / 2],
-				[object.width, object.height / 2]
-			]
+		case 'line':
+		case 'connector': {
+			const [from, to] = lineEnds(object)
+			const { startArrow, endArrow } = object
+			const layout = layoutArrows(from, to, startArrow, endArrow, style.strokeWidth)
 			const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-			line.setAttribute('x1', String(object.x + points[0][0]))
-			line.setAttribute('y1', String(object.y + points[0][1]))
-			line.setAttribute('x2', String(object.x + points[1][0]))
-			line.setAttribute('y2', String(object.y + points[1][1]))
+			line.setAttribute('x1', String(layout.from[0]))
+			line.setAttribute('y1', String(layout.from[1]))
+			line.setAttribute('x2', String(layout.to[0]))
+			line.setAttribute('y2', String(layout.to[1]))
 			applyStyleProps(line, {}, strokeProps)
-			content = line
+
+			// Plain paths, not markers: `sanitizeSvg` drops markers from an embedded slide
+			const angle = (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI
+			content = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+			content.appendChild(line)
+			if (layout.start) {
+				content.appendChild(createArrowPath(layout.start, from, angle + 180, style))
+			}
+			if (layout.end) content.appendChild(createArrowPath(layout.end, to, angle, style))
 			break
 		}
 
@@ -546,30 +564,123 @@ async function renderObjectToSVG(
 		}
 	}
 
-	if (content) {
+	if (!content) return null
+	if (!style.shadow) {
 		g.appendChild(content)
 		return g
 	}
 
-	return null
+	// The shadow and the object sit side by side in `g`, each with its full opacity: svg2pdf does
+	// not multiply nested opacities, the inner one replaces the outer
+	g.removeAttribute('opacity')
+	const shadow = await createShadow(object, content, style, style.shadow, defs)
+	const body = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+	if (objectOpacity !== undefined) body.setAttribute('opacity', String(objectOpacity))
+	body.appendChild(content)
+	g.append(shadow, body)
+	return g
 }
 
 /**
- * Apply fill and stroke props to an SVG element
+ * The shadow of the drawn `content`, to be put behind it. svg2pdf.js has no filters, so a blurred
+ * shadow is an image, and so is one of content without a single paint to recolour. The others, and
+ * those that cannot be drawn as an image, are an offset copy without blur.
+ */
+async function createShadow(
+	object: PrezilloObject,
+	content: SVGElement | DocumentFragment,
+	style: ResolvedShapeStyle,
+	shadow: NonNullable<ResolvedShapeStyle['shadow']>,
+	defs: SVGDefsElement
+): Promise<SVGElement> {
+	const opacity = SHADOW_OPACITY * object.opacity
+	const copy = createShadowCopy(object, content, shadow.color)
+	if (shadow.blur > 0 || object.type === 'image' || object.type === 'qrcode') {
+		const image = await rasterizeShadow({
+			// An embedded document casts the shadow of its box, as on the canvas
+			content: object.type === 'document' ? copy : content,
+			defs,
+			region: shadowRegion(object, style),
+			measure: object.type === 'text',
+			shadow,
+			opacity
+		})
+		if (image) return image
+	}
+	copy.setAttribute('transform', `translate(${shadow.offsetX}, ${shadow.offsetY})`)
+	copy.setAttribute('opacity', String(opacity))
+	return copy
+}
+
+/** The object in a single colour */
+function createShadowCopy(
+	object: PrezilloObject,
+	content: SVGElement | DocumentFragment,
+	color: string
+): SVGGElement {
+	const copy = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+	// These have no single paint to recolour: the shadow of their box
+	if (object.type === 'image' || object.type === 'document' || object.type === 'qrcode') {
+		const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+		rect.setAttribute('x', String(object.x))
+		rect.setAttribute('y', String(object.y))
+		rect.setAttribute('width', String(object.width))
+		rect.setAttribute('height', String(object.height))
+		rect.setAttribute('fill', color)
+		copy.appendChild(rect)
+		return copy
+	}
+	copy.appendChild(content.cloneNode(true))
+	for (const el of copy.querySelectorAll('[fill], [stroke]')) {
+		for (const attr of ['fill', 'stroke']) {
+			const paint = el.getAttribute(attr)
+			if (paint && paint !== 'none' && paint !== 'transparent') el.setAttribute(attr, color)
+		}
+	}
+	return copy
+}
+
+/** One arrowhead with its tip at an end of the line. `angle` is in degrees, towards the tip */
+function createArrowPath(
+	{ d, filled }: ArrowMarker,
+	[x, y]: [number, number],
+	angle: number,
+	style: ResolvedShapeStyle
+): SVGPathElement {
+	const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+	path.setAttribute('d', d)
+	path.setAttribute(
+		'transform',
+		`translate(${x}, ${y}) rotate(${angle}) scale(${style.strokeWidth})`
+	)
+	path.setAttribute('fill', filled ? style.stroke : 'none')
+	path.setAttribute('stroke', style.stroke)
+	path.setAttribute('stroke-width', '1')
+	path.setAttribute('stroke-linecap', 'round')
+	path.setAttribute('stroke-linejoin', 'round')
+	if (style.strokeOpacity !== 1) {
+		// Not `opacity`: in svg2pdf that replaces the opacity of the groups around it
+		path.setAttribute('stroke-opacity', String(style.strokeOpacity))
+		path.setAttribute('fill-opacity', String(style.strokeOpacity))
+	}
+	return path
+}
+
+/**
+ * Apply fill and stroke props to an SVG element. The props have React's camelCase names, the
+ * attributes need the SVG ones (`strokeWidth` -> `stroke-width`).
  */
 function applyStyleProps(
 	el: SVGElement,
 	fillProps: Record<string, unknown>,
 	strokeProps: Record<string, unknown>
 ): void {
-	for (const [key, value] of Object.entries(fillProps)) {
+	for (const [key, value] of Object.entries({ ...fillProps, ...strokeProps })) {
 		if (value !== undefined) {
-			el.setAttribute(key, String(value))
-		}
-	}
-	for (const [key, value] of Object.entries(strokeProps)) {
-		if (value !== undefined) {
-			el.setAttribute(key, String(value))
+			el.setAttribute(
+				key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`),
+				String(value)
+			)
 		}
 	}
 }
@@ -643,11 +754,9 @@ export async function renderViewSvg(
 	opts: { ownerTag?: string; token?: string; embeds?: EmbedRenderContext; deadline?: number }
 ): Promise<string> {
 	let objects = visibleViewObjects(doc, view)
-	const imageCache = await preloadImages(
-		collectImageObjectsFromArray(objects),
-		opts.ownerTag,
-		opts.token
-	)
+	const imageObjects = collectImageObjectsFromArray(objects)
+	const imageCache = await preloadImages(imageObjects, opts.ownerTag, opts.token)
+	await cropCachedImages(imageObjects, imageCache)
 	const embeds = opts.embeds ? await prerenderEmbeds(objects, opts.embeds) : undefined
 	const render = () =>
 		renderSlideToSVG(view, objects, { doc, ownerTag: opts.ownerTag, imageCache, embeds })
@@ -706,6 +815,7 @@ export async function exportToPDF(
 		// Image loading is 0-30% of progress
 		onProgress?.(Math.round((loaded / total) * 30))
 	})
+	await cropCachedImages(imageObjects, imageCache)
 
 	signal?.throwIfAborted()
 
@@ -732,6 +842,13 @@ export async function exportToPDF(
 		unit: 'mm',
 		format: [pdfWidth, pdfHeight]
 	})
+
+	// svg2pdf asks for no compression, and jsPDF then stores the raw pixels of every transparent PNG
+	const addImage = pdf.addImage.bind(pdf) as (...args: unknown[]) => jsPDF
+	pdf.addImage = (...args: unknown[]) => {
+		args[7] ??= 'FAST' // (data, format, x, y, width, height, alias, compression)
+		return addImage(...args)
+	}
 
 	// Set display mode to single page (not book/spread layout)
 	pdf.setDisplayMode('fullwidth', 'single', null)

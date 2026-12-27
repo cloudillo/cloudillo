@@ -17,15 +17,32 @@ import * as Y from 'yjs'
 import type { ContainerId, ObjectId, ViewId } from './ids'
 import { toObjectId, toStyleId } from './ids'
 import type {
+	ConnectorObject,
+	ImageObject,
+	LineObject,
 	PrezilloObject,
 	QrCodeObject,
 	QrErrorCorrection,
 	RectObject,
+	TableGridObject,
 	TextObject
 } from './runtime-types'
-import type { QrErrorCorrectionLevel, StoredObject, YPrezilloDocument } from './stored-types'
+import type {
+	QrErrorCorrectionLevel,
+	StoredImage,
+	StoredObject,
+	YPrezilloDocument
+} from './stored-types'
 import { effectiveHeight } from './text-fit'
-import { expandObject, expandShapeStyle, expandTextFit, expandTextStyle } from './type-converters'
+import {
+	expandAlt,
+	expandArrowStyle,
+	expandCrop,
+	expandObject,
+	expandShapeStyle,
+	expandTextFit,
+	expandTextStyle
+} from './type-converters'
 
 /** Map stored QR error correction levels to runtime names */
 const QR_ECL_MAP: Record<QrErrorCorrectionLevel, QrErrorCorrection> = {
@@ -179,6 +196,18 @@ function mergeTypeSpecificFields(
 			}
 			break
 
+		case 'I': // Image; a null crop is an explicit "uncropped"
+			if ('fid' in instance && instance.fid !== undefined) {
+				;(result as ImageObject).fileId = instance.fid
+			}
+			if ('cp' in instance && instance.cp !== undefined) {
+				;(result as ImageObject).crop = expandCrop(instance.cp)
+			}
+			if ('alt' in instance && instance.alt !== undefined) {
+				;(result as ImageObject).alt = expandAlt(instance.alt)
+			}
+			break
+
 		case 'Q': // QR Code
 			if ('url' in instance && instance.url !== undefined) {
 				;(result as QrCodeObject).url = instance.url
@@ -191,6 +220,36 @@ function mergeTypeSpecificFields(
 			}
 			if ('bg' in instance && instance.bg !== undefined) {
 				;(result as QrCodeObject).background = instance.bg
+			}
+			break
+
+		case 'L': // Line; a null arrow is an explicit none
+			if ('pts' in instance && instance.pts !== undefined) {
+				;(result as LineObject).points = instance.pts
+			}
+			if ('sa' in instance && instance.sa !== undefined) {
+				;(result as LineObject).startArrow = expandArrowStyle(instance.sa)
+			}
+			if ('ea' in instance && instance.ea !== undefined) {
+				;(result as LineObject).endArrow = expandArrowStyle(instance.ea)
+			}
+			break
+
+		case 'C': // Connector; its sa/ea are anchors
+			if ('sar' in instance && instance.sar !== undefined) {
+				;(result as ConnectorObject).startArrow = expandArrowStyle(instance.sar)
+			}
+			if ('ear' in instance && instance.ear !== undefined) {
+				;(result as ConnectorObject).endArrow = expandArrowStyle(instance.ear)
+			}
+			break
+
+		case 'Tg': // Table grid
+			if ('c' in instance && instance.c !== undefined) {
+				;(result as TableGridObject).cols = instance.c
+			}
+			if ('rw' in instance && instance.rw !== undefined) {
+				;(result as TableGridObject).rows = instance.rw
 			}
 			break
 
@@ -364,7 +423,11 @@ export function detachInstance(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: Ob
  */
 export function detachedObject(obj: StoredObject, proto: StoredObject | undefined): StoredObject {
 	const merged = { ...proto, ...obj } as StoredObject
-	if (proto?.s) merged.s = { ...proto.s, ...obj.s }
+	if (proto?.s) {
+		merged.s = { ...proto.s, ...obj.s }
+		// The instance's own plain fill hid the prototype's gradient
+		if (obj.s?.f !== undefined && obj.s.fg === undefined) delete merged.s.fg
+	}
 	if (proto?.ts) merged.ts = { ...proto.ts, ...obj.ts }
 	delete merged.proto
 	if (obj.p === undefined) delete merged.p
@@ -382,30 +445,65 @@ export type PropertyGroup =
 	| 'position'
 	| 'size'
 	| 'rotation'
+	| 'pivot'
 	| 'opacity'
-	| 'shapeStyle' // Combined fill + stroke
+	| 'shapeStyle' // Combined fill + stroke + shadow
 	| 'textStyle'
 	| 'textFit'
 	| 'cornerRadius'
+	| 'arrows' // Lines and connectors only
 	| 'qrUrl'
 	| 'qrColors'
 	| 'qrErrorCorrection'
+	| 'tableGrid' // Columns and rows
+	| 'picture' // File and crop: a crop is in fractions of its own file
+	| 'alt'
 
 /**
- * Mapping from property groups to stored field names
+ * Mapping from property groups to stored field names; read it through `groupFields`
  */
 const propertyGroupFields: Record<PropertyGroup, string[]> = {
 	position: ['xy'],
 	size: ['wh'],
 	rotation: ['r'],
+	pivot: ['pv'],
 	opacity: ['o'],
-	shapeStyle: ['si', 's'], // Shape style contains fill + stroke
+	shapeStyle: ['si', 's'], // Shape style contains fill + stroke + shadow
 	textStyle: ['ti', 'ts'],
 	textFit: ['tf'],
 	cornerRadius: ['cr'],
+	arrows: [], // By type, see `groupFields`
 	qrUrl: ['url'],
 	qrColors: ['fg', 'bg'],
-	qrErrorCorrection: ['ecl']
+	qrErrorCorrection: ['ecl'],
+	tableGrid: ['c', 'rw'],
+	picture: ['fid', 'cp'],
+	alt: ['alt']
+}
+
+export const PROPERTY_GROUPS = Object.keys(propertyGroupFields) as PropertyGroup[]
+
+/** The stored fields of a group on this object. A line is drawn from `pts`, so they go with its size */
+function groupFields(stored: StoredObject, group: PropertyGroup): string[] {
+	if (stored.t === 'L' && group === 'size') return ['wh', 'pts']
+	if (stored.t === 'L' && group === 'arrows') return ['sa', 'ea']
+	// A connector's `sa`/`ea` are anchors
+	if (stored.t === 'C' && group === 'arrows') return ['sar', 'ear']
+	return propertyGroupFields[group]
+}
+
+/**
+ * Fields a prototype omits at their default. Unlocking must write that default, or the group
+ * would stay locked. For an arrow it is `null`, the explicit none.
+ */
+const omittedFieldDefaults: Record<string, unknown> = {
+	r: 0,
+	o: 1,
+	pv: [0.5, 0.5],
+	sa: null,
+	ea: null,
+	sar: null,
+	ear: null
 }
 
 /**
@@ -420,7 +518,7 @@ function isPropertyGroupOverridden(
 	const stored = doc.o.get(objectId)
 	if (!stored?.proto) return false // Not an instance
 
-	const fields = propertyGroupFields[group]
+	const fields = groupFields(stored, group)
 	return fields.some(
 		(field) => (stored as unknown as Record<string, unknown>)[field] !== undefined
 	)
@@ -462,11 +560,13 @@ export function unlockPropertyGroup(
 		if (!obj) return
 
 		const updated = { ...obj }
-		const fields = propertyGroupFields[group]
+		const fields = groupFields(obj, group)
 
 		// Copy each field from prototype to instance (creating override)
 		for (const field of fields) {
-			const protoValue = (protoStored as unknown as Record<string, unknown>)[field]
+			const protoValue =
+				(protoStored as unknown as Record<string, unknown>)[field] ??
+				omittedFieldDefaults[field]
 			if (protoValue !== undefined) {
 				// Deep copy arrays to avoid shared references
 				;(updated as unknown as Record<string, unknown>)[field] = Array.isArray(protoValue)
@@ -482,8 +582,91 @@ export function unlockPropertyGroup(
 }
 
 /**
+ * Unlock a property group unless it is already overridden: unlocking again would replace the
+ * instance's own value with the template's. No-op on a plain object.
+ */
+export function unlockIfLocked(
+	yDoc: Y.Doc,
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	group: PropertyGroup
+): void {
+	if (isPropertyGroupLocked(doc, objectId, group)) unlockPropertyGroup(yDoc, doc, objectId, group)
+}
+
+type Point = [number, number]
+
+/** Where a point of the object, in fractions of its box, is once the object is rotated */
+function rotatedPoint(
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	stored: StoredObject,
+	[x, y]: Point,
+	[atX, atY]: Point
+): Point {
+	const proto = stored.proto ? doc.o.get(stored.proto) : undefined
+	const wh = getResolvedWh(doc, stored) ?? [0, 0]
+	const width = wh[0]
+	const height = effectiveHeight(doc, objectId, stored) ?? wh[1]
+	const [px, py] = stored.pv ?? proto?.pv ?? [0.5, 0.5]
+	const radians = ((stored.r ?? proto?.r ?? 0) * Math.PI) / 180
+	const cos = Math.cos(radians)
+	const sin = Math.sin(radians)
+	const dx = (atX - px) * width
+	const dy = (atY - py) * height
+	return [x + px * width + dx * cos - dy * sin, y + py * height + dx * sin + dy * cos]
+}
+
+/** The position at which the center of the object is shown at `center` */
+function positionAround(
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	stored: StoredObject,
+	center: Point
+): Point {
+	const [x, y] = rotatedPoint(doc, objectId, stored, [0, 0], [0.5, 0.5])
+	return [center[0] - x, center[1] - y]
+}
+
+/**
+ * Where the center of an object with an own position has to be after a reset of `group`;
+ * undefined if the position can stay
+ */
+function shownCenterAfterReset(
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	before: StoredObject,
+	after: StoredObject,
+	group: PropertyGroup
+): Point | undefined {
+	if (!before.xy) return undefined
+	if (group === 'pivot') {
+		const proto = before.proto ? doc.o.get(before.proto) : undefined
+		if (!before.pv || !(before.r ?? proto?.r)) return undefined
+		return rotatedPoint(doc, objectId, before, before.xy, [0.5, 0.5])
+	}
+	// Only moving an edge of the crop stores a size with it; moving the picture leaves the box alone
+	if (before.t !== 'I' || after.t !== 'I' || !before.wh || after.wh) return undefined
+	const crop = expandCrop(before.cp)
+	if (!crop) return undefined
+	// The part of the picture that will be in the middle of the box: the template's crop is for the
+	// template's file, and an uncropped picture is centered
+	const proto = before.proto ? doc.o.get(before.proto) : undefined
+	const next = before.fid === undefined && proto?.t === 'I' ? expandCrop(proto.cp) : undefined
+	const [x, y, w, h] = next ?? [0, 0, 1, 1]
+	return rotatedPoint(doc, objectId, before, before.xy, [
+		(x + w / 2 - crop[0]) / crop[2],
+		(y + h / 2 - crop[1]) / crop[3]
+	])
+}
+
+/**
  * Reset (lock) a property group by removing the local override
- * The property will then inherit from the prototype
+ * The property will then inherit from the prototype.
+ * The crop and the box of an image belong together, or the picture would be stretched: resetting
+ * one resets the other too.
+ * An own position is adjusted, so that what is shown does not jump: moving the pivot of a rotated
+ * object and cropping an edge have both written one.
  */
 export function resetPropertyGroup(
 	yDoc: Y.Doc,
@@ -499,11 +682,26 @@ export function resetPropertyGroup(
 		if (!obj) return
 
 		const updated = { ...obj }
-		const fields = propertyGroupFields[group]
+		const fields = groupFields(obj, group)
 
 		// Remove each field (so it inherits from prototype)
 		for (const field of fields) {
 			delete (updated as unknown as Record<string, unknown>)[field]
+		}
+
+		if (obj.t === 'I') {
+			const image = updated as Partial<StoredImage>
+			if (group === 'size' && obj.cp) {
+				// The template's crop is for the template's file
+				if (obj.fid !== undefined) image.cp = null
+				else delete image.cp
+			}
+			if (group === 'picture' && obj.cp !== undefined) delete image.wh
+		}
+
+		if (obj.xy) {
+			const center = shownCenterAfterReset(doc, objectId, obj, updated as StoredObject, group)
+			if (center) updated.xy = positionAround(doc, objectId, updated as StoredObject, center)
 		}
 
 		doc.o.set(objectId, updated as StoredObject)

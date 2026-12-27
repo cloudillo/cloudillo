@@ -119,6 +119,31 @@ export function FixedPivotHandle(
 	)
 }
 
+/** Passive mark of an off-centre pivot; the pivot can only be dragged in its mode */
+export function FixedPivotMarker({
+	canvasBounds,
+	pivotX,
+	pivotY
+}: {
+	canvasBounds: Bounds
+	pivotX: number
+	pivotY: number
+}) {
+	const { translateFrom } = useSvgCanvas()
+	if (pivotX === 0.5 && pivotY === 0.5) return null
+
+	const [cx, cy] = translateFrom(
+		canvasBounds.x + canvasBounds.width * pivotX,
+		canvasBounds.y + canvasBounds.height * pivotY
+	)
+	return (
+		<g pointerEvents="none" opacity={0.5}>
+			<circle cx={cx} cy={cy} r={5} fill="none" stroke="#ff6600" strokeWidth={1.5} />
+			<circle cx={cx} cy={cy} r={1.5} fill="#ff6600" />
+		</g>
+	)
+}
+
 /**
  * Fixed layer text edit handle bar for dragging text objects during editing
  * Renders at constant screen size regardless of zoom level

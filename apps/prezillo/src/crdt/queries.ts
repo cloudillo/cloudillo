@@ -5,6 +5,7 @@
  * Spatial queries and hierarchy traversal
  */
 
+import { getLoopRoots } from './container-ops'
 import type { ObjectId, ViewId } from './ids'
 import { toObjectId } from './ids'
 import { isLocked } from './object-ops'
@@ -29,9 +30,9 @@ function getAllPrototypeIds(doc: YPrezilloDocument): Set<string> {
 }
 
 /**
- * Visit the layer tree in z-order, lowest first. Concurrent moves can list an id twice, in one list
- * or in two; only the first one counts. The children of a container are skipped when `visit` returns
- * false for it.
+ * Visit the layer tree in z-order, lowest first, skipping a container's children if `visit` returns
+ * false. An id that concurrent moves listed twice counts once; containers left inside each other
+ * come last.
  */
 function walkRefs(
 	doc: YPrezilloDocument,
@@ -50,13 +51,29 @@ function walkRefs(
 		}
 	}
 
-	traverse(doc.r.toArray())
+	traverse([...doc.r.toArray(), ...getLoopRoots(doc)])
 }
 
 /** Whether a container is there and shown */
 function isContainerShown(doc: YPrezilloDocument, id: string): boolean {
 	const container = doc.c.get(id)
 	return !!container && container.v !== false
+}
+
+/** Whether an object is shown: not made invisible itself, nor by any container around it */
+export function isObjectShown(doc: YPrezilloDocument, id: ObjectId): boolean {
+	const object = doc.o.get(id)
+	if (!object || object.v === false) return false
+	// Concurrent moves can leave containers inside each other
+	const seen = new Set<string>()
+	let parentId: string | undefined = object.p
+	while (parentId && !seen.has(parentId)) {
+		seen.add(parentId)
+		const container = doc.c.get(parentId)
+		if (container?.v === false) return false
+		parentId = container?.p
+	}
+	return true
 }
 
 /** The refs under each container (root: `''`), top of the z-order first, as the layer panel lists them */

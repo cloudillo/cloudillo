@@ -1,97 +1,51 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { NumberInput, PropertyField, PropertySection } from '@cloudillo/react'
+import { NumberInput, PropertySection } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import type * as Y from 'yjs'
 
-import type { ObjectId, PrezilloObject, RectObject, YPrezilloDocument } from '../../crdt'
-import {
-	isInstance,
-	isPropertyGroupLocked,
-	resetPropertyGroup,
-	unlockPropertyGroup,
-	updateObject
-} from '../../crdt'
-import { useEdit } from '../../hooks/useEdit'
-import { PropertyLockButton } from './PropertyLockButton'
+import type { PrezilloObject } from '../../crdt'
+import { updateObject } from '../../crdt'
+import { commonValue, MIXED, type SelectionProps, useSelectionEdit } from './common-value'
+import { InheritMarker } from './InheritMarker'
 
-export interface ShapeSectionProps {
-	doc: YPrezilloDocument
-	yDoc: Y.Doc
-	object: PrezilloObject
-}
+type RectObject = Extract<PrezilloObject, { type: 'rect' }>
 
-export function ShapeSection({ doc, yDoc, object }: ShapeSectionProps) {
+export type ShapeSectionProps = SelectionProps
+
+/** Corner radius; renders only if every object is a rectangle */
+export function ShapeSection({ doc, yDoc, objects, onNotice }: ShapeSectionProps) {
 	const { t } = useTranslation()
-	const edit = useEdit()
-	const objectId = object.id as ObjectId
+	const rects = objects.filter((object): object is RectObject => object.type === 'rect')
+	const { overrideEach, groupMarker } = useSelectionEdit({ doc, yDoc, objects: rects, onNotice })
 
-	// Check if this object is an instance of a template prototype
-	const objectIsInstance = isInstance(doc, objectId)
+	if (rects.length === 0 || rects.length < objects.length) return null
 
-	// Check lock state for corner radius
-	const cornerRadiusLocked = isPropertyGroupLocked(doc, objectId, 'cornerRadius')
-
-	// Unlock/reset handlers
-	const handleUnlockCornerRadius = React.useCallback(() => {
-		edit(() => unlockPropertyGroup(yDoc, doc, objectId, 'cornerRadius'))
-	}, [edit, yDoc, doc, objectId])
-
-	const handleResetCornerRadius = React.useCallback(() => {
-		edit(() => resetPropertyGroup(yDoc, doc, objectId, 'cornerRadius'))
-	}, [edit, yDoc, doc, objectId])
-
-	// Determine if editing is disabled
-	const isDisabled = objectIsInstance && cornerRadiusLocked
-
-	const rectObject = object as RectObject
-	const cornerRadius =
-		typeof rectObject.cornerRadius === 'number'
-			? rectObject.cornerRadius
-			: Array.isArray(rectObject.cornerRadius)
-				? rectObject.cornerRadius[0]
-				: 0
-
-	const handleCornerRadiusChange = React.useCallback(
-		(value: number) => {
-			if (isDisabled) return
-			edit(
-				() =>
-					updateObject(yDoc, doc, objectId, {
-						cornerRadius: Math.max(0, value)
-					}),
-				`${objectId}:cornerRadius`
-			)
-		},
-		[edit, yDoc, doc, objectId, isDisabled]
-	)
-
-	// Only show for rect objects
-	if (object.type !== 'rect') return null
+	const radius = commonValue(rects, ({ cornerRadius }) => cornerRadius ?? 0)
 
 	return (
-		<PropertySection title={t('Shape')} defaultExpanded>
-			<div className={isDisabled ? 'c-property-field--locked' : ''}>
-				<PropertyField label={t('Radius')} labelWidth={45}>
-					<div className="c-hbox ai-center g-1 f-1">
-						<NumberInput
-							value={cornerRadius}
-							onChange={handleCornerRadiusChange}
-							min={0}
-							step={1}
-							className="c-input--full"
-							disabled={isDisabled}
-						/>
-						<PropertyLockButton
-							isInstance={objectIsInstance}
-							isLocked={cornerRadiusLocked}
-							onUnlock={handleUnlockCornerRadius}
-							onReset={handleResetCornerRadius}
-						/>
-					</div>
-				</PropertyField>
+		<PropertySection title={t('Shape')} persistKey="shape">
+			<div className="c-property-row">
+				<NumberInput
+					prefix={t('Radius')}
+					aria-label={t('Radius')}
+					value={
+						radius === MIXED ? undefined : Array.isArray(radius) ? radius[0] : radius
+					}
+					placeholder={radius === MIXED ? t('Mixed') : undefined}
+					onChange={(value) =>
+						overrideEach(
+							'cornerRadius',
+							({ id }) =>
+								updateObject(yDoc, doc, id, { cornerRadius: Math.max(0, value) }),
+							'cornerRadius'
+						)
+					}
+					min={0}
+					step={1}
+				/>
+				<InheritMarker kind="appearance" {...groupMarker('cornerRadius')} />
 			</div>
 		</PropertySection>
 	)

@@ -26,7 +26,7 @@ import type {
 	PrezilloObject,
 	YPrezilloDocument
 } from '../crdt/index.js'
-import { addObject, updateObject } from '../crdt/index.js'
+import { addObject, getObject, isLocked, updateObject } from '../crdt/index.js'
 
 export type MediaInsertKind = 'image' | 'document'
 
@@ -41,6 +41,8 @@ export interface UseMediaInsertHandlerOptions {
 	/** Runs inside the insert's `edit`, so its writes join that undo step */
 	onObjectCreated?: (id: ObjectId) => void
 	onInsertComplete?: () => void // Called after insertion to switch tool
+	/** Called when `replaceImage` has written the new file, which can be long after the call */
+	onImageReplaced?: (id: ObjectId) => void
 }
 
 // Default sizes (aspect ratio determined by the actual image for images)
@@ -51,8 +53,17 @@ const DEFAULT_DOC_HEIGHT = 300
 // Module-level: the temp ID -> object ID mapping must survive re-renders.
 const pendingTempIds = new Map<
 	string,
-	{ yDoc: Y.Doc; doc: YPrezilloDocument; objectId: ObjectId }
+	{ yDoc: Y.Doc; doc: YPrezilloDocument; objectId: ObjectId; replace?: boolean }
 >()
+// Final ids that arrived before anything waited for them: the push can overtake the picker's result
+const earlyFinalIds = new Map<string, string>()
+
+/** The final id of a temp one, if it has arrived already; any other id as it is */
+function takeFinalId(id: string): string {
+	const finalId = earlyFinalIds.get(id) ?? id
+	earlyFinalIds.delete(id)
+	return finalId
+}
 
 /**
  * Register a temp file ID for resolution.
@@ -64,7 +75,9 @@ export function registerPendingImageTempId(
 	doc: YPrezilloDocument,
 	objectId: ObjectId
 ): void {
-	pendingTempIds.set(tempId, { yDoc, doc, objectId })
+	const fileId = takeFinalId(tempId)
+	if (fileId === tempId) pendingTempIds.set(tempId, { yDoc, doc, objectId })
+	else updateObject(yDoc, doc, objectId, { fileId })
 }
 
 function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHandlerOptions) {
@@ -76,12 +89,29 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 		enabled,
 		documentFileId,
 		onObjectCreated,
-		onInsertComplete
+		onInsertComplete,
+		onImageReplaced
 	} = options
 	const { t } = useTranslation()
 
 	// Track if we're currently inserting (to prevent double-opens)
 	const [isInserting, setIsInserting] = React.useState(false)
+
+	const onImageReplacedRef = React.useRef(onImageReplaced)
+	onImageReplacedRef.current = onImageReplaced
+
+	const writeReplacement = React.useCallback(
+		(yDoc: Y.Doc, doc: YPrezilloDocument, id: ObjectId, fileId: string) => {
+			// It can be removed or locked while the picker is open or the file uploads
+			if (getObject(doc, id)?.type !== 'image' || isLocked(doc, id)) return
+			edit(() => {
+				// The crop is in fractions of the old image, and would stretch the new one
+				updateObject(yDoc, doc, id, { fileId, crop: undefined })
+			})
+			onImageReplacedRef.current?.(id)
+		},
+		[edit]
+	)
 
 	// Set up listener for file ID resolution messages. Only images get temp IDs,
 	// and the bus keeps ONE handler per message type — registering from the
@@ -97,10 +127,18 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 			if (pending) {
 				console.log('[ImageHandler] Resolving temp ID:', tempId, '->', finalId)
 				// Refused when write access was lost during the upload
-				followUp(pending.doc.o, pending.objectId, () =>
-					updateObject(pending.yDoc, pending.doc, pending.objectId, { fileId: finalId })
-				)
+				if (pending.replace) {
+					writeReplacement(pending.yDoc, pending.doc, pending.objectId, finalId)
+				} else {
+					followUp(pending.doc.o, pending.objectId, () =>
+						updateObject(pending.yDoc, pending.doc, pending.objectId, {
+							fileId: finalId
+						})
+					)
+				}
 				pendingTempIds.delete(tempId)
+			} else {
+				earlyFinalIds.set(tempId, finalId)
 			}
 		}
 
@@ -109,7 +147,7 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 		return () => {
 			bus.off('media:file.resolved', handleFileResolved)
 		}
-	}, [kind, followUp])
+	}, [kind, followUp, writeReplacement])
 
 	const insert = React.useCallback(
 		async (centerX: number = 0, centerY: number = 0, link?: DocLinkResult) => {
@@ -149,7 +187,7 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 						y: centerY - height / 2,
 						width,
 						height,
-						fileId: picked.fileId,
+						fileId: takeFinalId(picked.fileId),
 						rotation: 0,
 						pivotX: 0.5,
 						pivotY: 0.5,
@@ -186,12 +224,8 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 					return id
 				})
 
-				if (
-					objectId &&
-					kind === 'image' &&
-					(result as MediaPickResult).fileId.startsWith('@')
-				) {
-					pendingTempIds.set(result.fileId, { yDoc, doc, objectId })
+				if (objectId && kind === 'image' && obj.fileId.startsWith('@')) {
+					pendingTempIds.set(obj.fileId, { yDoc, doc, objectId })
 				}
 
 				// A paste didn't start from the tool, so it has no tool to switch back
@@ -223,21 +257,57 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 		]
 	)
 
+	/** Swaps the file of an existing image, as one undo step */
+	const replaceImage = React.useCallback(
+		async (id: ObjectId) => {
+			if (isInserting) return
+			setIsInserting(true)
+			try {
+				const picked = await getAppBus().pickMedia({
+					mediaType: 'image/*',
+					documentFileId,
+					title: t('Replace image')
+				})
+				if (!picked) return
+				const fileId = takeFinalId(picked.fileId)
+				if (fileId.startsWith('@')) {
+					// Written once the id is final: `followUp` would join the step that inserted the
+					// image, and one undo would then remove the image itself
+					pendingTempIds.set(fileId, { yDoc, doc, objectId: id, replace: true })
+				} else {
+					writeReplacement(yDoc, doc, id, fileId)
+				}
+			} catch (error) {
+				console.error('Failed to replace image:', error)
+			} finally {
+				setIsInserting(false)
+			}
+		},
+		[isInserting, documentFileId, t, yDoc, doc, writeReplacement]
+	)
+
 	return React.useMemo(
 		() => ({
 			isInserting,
-			insert
+			insert,
+			replaceImage
 		}),
-		[isInserting, insert]
+		[isInserting, insert, replaceImage]
 	)
 }
 
 export interface UseImageHandlerOptions extends UseMediaInsertHandlerOptions {}
 
-/** Image tool handler: opens the MediaPicker and places the image at the given center. */
+/**
+ * Image tool handler: opens the MediaPicker and places the image at the given center, or swaps the
+ * file of an existing image.
+ */
 export function useImageHandler(options: UseImageHandlerOptions) {
-	const { insert, isInserting } = useMediaInsertHandler('image', options)
-	return React.useMemo(() => ({ isInserting, insertImage: insert }), [isInserting, insert])
+	const { insert, isInserting, replaceImage } = useMediaInsertHandler('image', options)
+	return React.useMemo(
+		() => ({ isInserting, insertImage: insert, replaceImage }),
+		[isInserting, insert, replaceImage]
+	)
 }
 
 export interface UseDocumentHandlerOptions extends UseMediaInsertHandlerOptions {}

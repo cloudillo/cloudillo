@@ -10,8 +10,9 @@
  * 3. Converting them to base64 data URLs for embedding
  */
 
-import { EXPORT_IMAGE_VARIANT, fetchAsDataUrl, getFileUrl } from '@cloudillo/core'
+import { blobToDataUrl, EXPORT_IMAGE_VARIANT, fetchAsDataUrl, getFileUrl } from '@cloudillo/core'
 
+import { fullImageBounds } from '../components/ImageRenderer'
 import type { ImageObject, PrezilloObject, YPrezilloDocument } from '../crdt'
 
 /**
@@ -103,17 +104,67 @@ export async function preloadImages(
 	return cache
 }
 
+const cropKey = ({ fileId, crop }: ImageObject) => `${fileId}#${crop?.join()}`
+
 /**
- * Create SVG image element with embedded data URL
+ * Add the visible part of every cropped image to the cache, so that the cropped-away part does not
+ * get into the exported file. If it can't be cut out, the export clips the whole image instead.
+ */
+export async function cropCachedImages(
+	images: ImageObject[],
+	cache: Map<string, string>
+): Promise<void> {
+	if (typeof OffscreenCanvas === 'undefined') return
+	// One by one: decoded images are large
+	for (const object of images) {
+		const source = object.crop && cache.get(object.fileId)
+		if (!source || !object.crop || cache.has(cropKey(object))) continue
+		try {
+			const image = new Image()
+			image.src = source
+			await image.decode()
+			const [x, y, w, h] = object.crop
+			const sw = w * image.naturalWidth
+			const sh = h * image.naturalHeight
+			const width = Math.max(1, Math.round(sw))
+			const height = Math.max(1, Math.round(sh))
+			const canvas = new OffscreenCanvas(width, height)
+			const ctx = canvas.getContext('2d')
+			if (!ctx) return
+			ctx.drawImage(
+				image,
+				x * image.naturalWidth,
+				y * image.naturalHeight,
+				sw,
+				sh,
+				0,
+				0,
+				width,
+				height
+			)
+			// Any other type can have transparency
+			const type = source.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/png'
+			const blob = await canvas.convertToBlob({ type, quality: 0.92 })
+			cache.set(cropKey(object), await blobToDataUrl(blob))
+		} catch (err) {
+			console.warn(`Cannot cut out the visible part of image ${object.fileId}:`, err)
+		}
+	}
+}
+
+/**
+ * Create SVG image element with embedded data URL. A cropped one shows its part from
+ * `cropCachedImages`, or else the whole image inside an `<svg>` that clips it.
  */
 export function createImageSVGElement(
 	object: ImageObject,
 	imageCache: Map<string, string>,
 	bounds?: { x: number; y: number; width: number; height: number }
-): SVGImageElement | null {
+): SVGElement | null {
 	if (!object.fileId) return null
 
-	const dataUrl = imageCache.get(object.fileId)
+	const visiblePart = object.crop && imageCache.get(cropKey(object))
+	const dataUrl = visiblePart ?? imageCache.get(object.fileId)
 	if (!dataUrl) return null
 
 	const x = bounds?.x ?? object.x
@@ -121,15 +172,26 @@ export function createImageSVGElement(
 	const width = bounds?.width ?? object.width
 	const height = bounds?.height ?? object.height
 
-	const imageEl = document.createElementNS('http://www.w3.org/2000/svg', 'image')
-	imageEl.setAttribute('x', String(x))
-	imageEl.setAttribute('y', String(y))
-	imageEl.setAttribute('width', String(width))
-	imageEl.setAttribute('height', String(height))
-	imageEl.setAttribute('href', dataUrl)
-	imageEl.setAttribute('preserveAspectRatio', 'xMidYMid slice')
+	const image = fullImageBounds({ x, y, width, height }, visiblePart ? undefined : object.crop)
 
-	return imageEl
+	const imageEl = document.createElementNS('http://www.w3.org/2000/svg', 'image')
+	imageEl.setAttribute('x', String(image.x))
+	imageEl.setAttribute('y', String(image.y))
+	imageEl.setAttribute('width', String(image.width))
+	imageEl.setAttribute('height', String(image.height))
+	imageEl.setAttribute('href', dataUrl)
+	imageEl.setAttribute('preserveAspectRatio', object.crop ? 'none' : 'xMidYMid slice')
+	if (!object.crop || visiblePart) return imageEl
+
+	const cropEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+	cropEl.setAttribute('x', String(x))
+	cropEl.setAttribute('y', String(y))
+	cropEl.setAttribute('width', String(width))
+	cropEl.setAttribute('height', String(height))
+	cropEl.setAttribute('viewBox', `${x} ${y} ${width} ${height}`)
+	cropEl.setAttribute('preserveAspectRatio', 'none')
+	cropEl.appendChild(imageEl)
+	return cropEl
 }
 
 /**
@@ -154,14 +216,25 @@ export function generateImageSVG(
 	const width = bounds?.width ?? object.width
 	const height = bounds?.height ?? object.height
 
-	return `<image
+	const image = fullImageBounds({ x, y, width, height }, object.crop)
+
+	const imageSvg = `<image
+		x="${image.x}"
+		y="${image.y}"
+		width="${image.width}"
+		height="${image.height}"
+		href="${dataUrl}"
+		preserveAspectRatio="${object.crop ? 'none' : 'xMidYMid slice'}"
+	/>`
+	if (!object.crop) return imageSvg
+	return `<svg
 		x="${x}"
 		y="${y}"
 		width="${width}"
 		height="${height}"
-		href="${dataUrl}"
-		preserveAspectRatio="xMidYMid slice"
-	/>`
+		viewBox="${x} ${y} ${width} ${height}"
+		preserveAspectRatio="none"
+	>${imageSvg}</svg>`
 }
 
 /**

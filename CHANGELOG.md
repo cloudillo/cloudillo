@@ -24,11 +24,47 @@ Every release has a **Security** section: security fixes and hardening in the we
   and `MAX_PRESENCE_BOXES`.
 - `@cloudillo/canvas-text`: `measureRichTextHeight()`, `useTextMeasureRev()` and
   `clearTextMeasurements()`; `RichTextEditor` has a `placeholder` prop, styled by the app.
+- `@cloudillo/react`: `NumberInput` has a `prefix` prop, and `PropertySection` a `persistKey` prop that
+  remembers whether the section is open until the page reloads.
 - Prezillo: a text box can grow to fit its text.
+- Prezillo: several selected objects can be edited together in the properties panel. Values that differ
+  show as "Mixed", and a message tells how many locked objects were skipped.
+- Prezillo: align and distribute buttons for several selected objects.
+- Prezillo: a floating bar next to the selection with its most used properties, and a menu for z-order,
+  duplicate, lock and delete. F6 moves the focus into it and back.
+- Prezillo: Ctrl+B, Ctrl+I and Ctrl+U format the selected text objects.
+- Prezillo: a handle on rectangles for the corner radius, and handles on both ends of a line; Shift snaps
+  the angle of the line to 15°.
+- Prezillo: dragging an object whose position, size or rotation is locked by its template shows a message
+  with an Unlock button.
+- Prezillo: a shape can have its own linear or radial gradient, with a handle on the canvas for its
+  direction or centre.
+- Prezillo: images can be cropped without changing the file: double-click the image, or use Crop in the
+  properties panel or the floating bar's menu.
+- Prezillo: images can have an alt text, and Replace swaps the picture of an image but keeps its place
+  and size.
+- Prezillo: PPTX import and export keep the crop and the alt text of images. A PPTX file contains the whole
+  image, so its crop can be changed there; a PDF contains only the visible part.
+- `@cloudillo/canvas-tools`: `FloatingPropertyBar` and `computeBarPosition()`; `topReserved` keeps the bar
+  below a toolbar at the top of the window.
+- `@cloudillo/canvas-tools`: `RotationHandle` has an `onDoubleClick` prop.
+- Prezillo: controls for line arrows, line cap, dash style, shadow, letter spacing and the pivot point.
+  Arrows and shadows show on the canvas, in presentation mode, and in PDF and PPTX exports.
 - Pagillo: the layout engine can be restarted without a reload, and a font that failed to load is
   retried, automatically or with a button.
 
 ### Changed
+- Prezillo: the properties panel of a selected object starts with its name, visibility and
+  lock, followed by Layout, Appearance and one section for its type.
+- Prezillo: editing the appearance or text style of an object from a template overrides the
+  template without unlocking first. The panel shows the number of overrides and can reset them all.
+- Prezillo: on mobile, the properties sheet has the same sections as the desktop panel instead of its
+  own tabs, and shows only the object's name, visibility and lock when collapsed.
+- Prezillo: text formatting, z-order, duplicate and delete moved from the top toolbar to the floating
+  bar.
+- Prezillo: the pivot point can be dragged only after a double-click on the rotation handle, or with
+  *Edit pivot* in the floating bar's menu or *Edit on canvas* in the properties panel. Before, it was
+  easy to grab by accident when moving an object.
 - Prezillo: the property fields of an object are disabled while it or its layer is locked.
 - Prezillo: a text from a template follows the template's text until something is typed into it. Its
   editor opens empty, with the template's text as a hint. To make the box blank, delete its own text or
@@ -41,6 +77,24 @@ Every release has a **Security** section: security fixes and hardening in the we
 - Undo restores the whole text after the server has echoed an edit; it could restore only a part.
 - Calcillo, Ideallo, Pagillo, Prezillo: edits, imports, undo and redo stop when write
   access is lost.
+- `@cloudillo/react`: `FontPicker` works inside a `Popover` or a modal `BottomSheet`; its list opened
+  behind them.
+- Prezillo: on mobile, the properties sheet no longer covers the last items of a menu.
+- Prezillo: dragging a layer next to an object inside it no longer makes the layer disappear, and
+  layers that two people moved into each other stay visible.
+- Prezillo: changing the columns or rows of a table grid from a template has an effect.
+- Prezillo: resizing a line changes its drawn length.
+- Prezillo: Bring forward and Send backward work on several selected objects, which keep their order
+  among themselves.
+- Prezillo: rotation and opacity can be unlocked when the template has the default value.
+- Prezillo: an object that belongs to no slide disappears from the canvas when it or its layer is made
+  invisible.
+- `@cloudillo/canvas-tools`: `GradientPicker` reports an added, removed or moved stop at once. It waited
+  a second, and lost the change if it was closed before that.
+- Prezillo: PDF export keeps stroke width, dash style and line cap.
+- Prezillo: transparent images are compressed in the PDF.
+- `@cloudillo/fonts`: `loadFontFaces()` notices unloaded fonts in Brave too, so the first export after
+  opening a document no longer places text for the wrong font.
 
 ### Removed
 - `@cloudillo/canvas-text`: `RichTextEditor` no longer has `onHeightChange` and no longer grows by

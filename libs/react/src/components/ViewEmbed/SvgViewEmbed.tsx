@@ -15,11 +15,28 @@ export interface SvgViewEmbedProps extends Omit<DocViewEmbedProps, 'box'> {
 	y: number
 	width: number
 	height: number
+	/** Goes to the `foreignObject`, for hosts that animate it */
+	'data-anim-shape'?: string
 }
 
-export function SvgViewEmbed({ x, y, width, height, settings, ...props }: SvgViewEmbedProps) {
+export function SvgViewEmbed({
+	x,
+	y,
+	width,
+	height,
+	settings,
+	'data-anim-shape': animShape,
+	...props
+}: SvgViewEmbedProps) {
 	return (
-		<foreignObject x={x} y={y} width={width} height={height} className="cl-view-embed-fo">
+		<foreignObject
+			x={x}
+			y={y}
+			width={width}
+			height={height}
+			className="cl-view-embed-fo"
+			data-anim-shape={animShape}
+		>
 			<DocViewEmbed
 				{...props}
 				settings={{ ...settings, sizing: 'box' }}

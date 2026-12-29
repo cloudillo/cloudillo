@@ -13,6 +13,8 @@ export type { RichTextDisplayProps } from './components/RichTextDisplay'
 export { RichTextDisplay } from './components/RichTextDisplay'
 export type { CaretPoint, RichTextEditorProps } from './components/RichTextEditor'
 export { RichTextEditor } from './components/RichTextEditor'
+// Delta parsing
+export { deltaToLines } from './delta-parser'
 // Measurement
 export { measureTextWidth } from './measure'
 export type { MeasureTextOptions } from './measure-height'

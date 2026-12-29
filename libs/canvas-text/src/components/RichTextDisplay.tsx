@@ -33,6 +33,10 @@ export interface RichTextDisplayProps {
 	linksClickable?: boolean
 	/** Show as placeholder text (italic, gray) */
 	isPlaceholder?: boolean
+	/** Show only the first lines; the later ones keep their space */
+	visibleLines?: number
+	/** Goes to the `foreignObject`, for hosts that animate it */
+	'data-anim-shape'?: string
 }
 
 const VERTICAL_ALIGN_CSS: Record<string, string> = {
@@ -51,7 +55,9 @@ export function RichTextDisplay({
 	containerStyle,
 	bulletIconUrl,
 	linksClickable = false,
-	isPlaceholder = false
+	isPlaceholder = false,
+	visibleLines,
+	'data-anim-shape': animShape
 }: RichTextDisplayProps) {
 	const [lines, setLines] = React.useState<TextLine[]>(() => {
 		const delta = yText.toDelta() as DeltaOp[]
@@ -81,6 +87,8 @@ export function RichTextDisplay({
 			resolved.color = '#999999'
 		}
 		const css = resolvedToCSS(resolved)
+		// Inherited where it is the same, so that animating the colour of the block is seen
+		if (resolved.color === baseStyle.fill && !containerStyle?.color) css.color = 'inherit'
 
 		if (run.style.link && linksClickable) {
 			return (
@@ -91,7 +99,6 @@ export function RichTextDisplay({
 					rel="noopener noreferrer"
 					style={{
 						...css,
-						color: resolved.color,
 						textDecoration: 'underline'
 					}}
 				>
@@ -123,11 +130,17 @@ export function RichTextDisplay({
 		)
 	}
 
-	const renderLine = (line: TextLine, index: number) => (
-		<div key={index} {...lineAttrs(line, baseStyle)}>
-			{line.runs.map((run, i) => renderRun(run, i))}
-		</div>
-	)
+	const renderLine = (line: TextLine, index: number) => {
+		const attrs = lineAttrs(line, baseStyle)
+		if (visibleLines !== undefined && index >= visibleLines) {
+			attrs.style = { ...attrs.style, visibility: 'hidden' }
+		}
+		return (
+			<div key={index} {...attrs}>
+				{line.runs.map((run, i) => renderRun(run, i))}
+			</div>
+		)
+	}
 
 	const containerCSS: React.CSSProperties = {
 		width: '100%',
@@ -158,7 +171,14 @@ export function RichTextDisplay({
 	}
 
 	return (
-		<foreignObject x={x} y={y} width={width} height={height} style={{ overflow: 'visible' }}>
+		<foreignObject
+			x={x}
+			y={y}
+			width={width}
+			height={height}
+			style={{ overflow: 'visible' }}
+			data-anim-shape={animShape}
+		>
 			<div style={containerCSS} className={containerStyle?.className}>
 				<div style={innerCSS} className={bulletIconUrl ? 'custom-bullet' : undefined}>
 					{lines.map((line, i) => renderLine(line, i))}

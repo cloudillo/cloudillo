@@ -50,6 +50,14 @@ Every release has a **Security** section: security fixes and hardening in the we
 - `@cloudillo/canvas-tools`: `RotationHandle` has an `onDoubleClick` prop.
 - Prezillo: controls for line arrows, line cap, dash style, shadow, letter spacing and the pivot point.
   Arrows and shadows show on the canvas, in presentation mode, and in PDF and PPTX exports.
+- Prezillo: a slide can have steps. A step moves, resizes, turns, recolours, shows or hides objects, and
+  plays effects: Fade, Fly in, Grow, Wipe, Draw, Text by paragraph, Pulse, Shake, Spin and Highlight.
+- Prezillo: a step starts on click or automatically, with an optional wait. *Timing* shows its animations
+  as bars, and *Play* previews the steps on the canvas.
+- Prezillo: a step can move a camera over the slide, with zoom and rotation. Objects with *Pin to screen*
+  stay in place.
+- Prezillo: steps play in presentation mode, in the presenter view, for followers and on the cast screen.
+- `@cloudillo/canvas-text`: `RichTextDisplay` has a `visibleLines` prop, and `deltaToLines()` is exported.
 - Pagillo: the layout engine can be restarted without a reload, and a font that failed to load is
   retried, automatically or with a button.
 
@@ -70,6 +78,7 @@ Every release has a **Security** section: security fixes and hardening in the we
   editor opens empty, with the template's text as a hint. To make the box blank, delete its own text or
   unlock *Content* in the properties panel; the reset button there brings the template's text back.
 - Calcillo: text written near the last row adds spare rows below.
+- `@cloudillo/react`: `useFileImage()` keeps the loaded picture until a new size has loaded.
 - Ideallo: several selected objects can no longer be resized or rotated together; they get an
   outline without handles.
 

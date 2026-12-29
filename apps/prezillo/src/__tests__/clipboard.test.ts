@@ -21,7 +21,16 @@ import {
 	type PrezilloClipboard,
 	pasteClipboard
 } from '../clipboard'
-import { getOrCreateDocument, type StoredObject, toObjectId, toViewId, type ViewId } from '../crdt'
+import {
+	addEffect,
+	createStep,
+	createStepDoc,
+	getOrCreateDocument,
+	type StoredObject,
+	toObjectId,
+	toViewId,
+	type ViewId
+} from '../crdt'
 
 function makeDoc(viewId: ViewId) {
 	const yDoc = new Y.Doc()
@@ -178,6 +187,25 @@ describe('prezillo clipboard', () => {
 		const stored = doc.o.get(id)
 		expect(stored?.xy).toEqual([10, 20])
 		expect(stored?.proto).toBeUndefined()
+	})
+
+	it('copies at a step what is hidden on the slide, not what the step hides', () => {
+		const v1 = toViewId('V1')
+		const { yDoc, doc } = makeDoc(v1)
+		const box = { t: 'R', vi: v1, xy: [10, 20], wh: [100, 50] }
+		doc.o.set('A', box as unknown as StoredObject)
+		doc.o.set('B', { ...box, hid: true } as unknown as StoredObject)
+		const s1 = createStep(yDoc, doc, v1)
+		const s2 = createStep(yDoc, doc, v1)
+		addEffect(yDoc, doc, s2, 'A', { e: 'fade', m: 'in' })
+
+		const step = createStepDoc(doc, v1, s1)
+		const ids = ['A', 'B'].map(toObjectId)
+		expect(ids.map((id) => step.o.get(id)?.hid)).toEqual([true, true])
+		const payload = collectClipboard(step, ids, doc) as PrezilloClipboard
+		const [a, b] = pasteClipboard(yDoc, doc, payload, 0, 0, v1)
+		expect(doc.o.get(a)).not.toHaveProperty('hid')
+		expect(doc.o.get(b)?.hid).toBe(true)
 	})
 })
 

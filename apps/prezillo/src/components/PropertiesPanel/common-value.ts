@@ -41,6 +41,9 @@ export function unmixed<T>(value: T | typeof MIXED): T | undefined {
 	return value === MIXED ? undefined : (value as T)
 }
 
+/** For `NumberInput`; a decimal comma is fine too */
+export const parseNumber = (text: string) => Number.parseFloat(text.replace(',', '.'))
+
 /** Props of every property section */
 export interface SelectionProps<O extends PrezilloObject = PrezilloObject> {
 	doc: YPrezilloDocument

@@ -27,6 +27,7 @@ import type {
 	TableGridObject,
 	TextObject
 } from './runtime-types'
+import { dropInheritedHide, settleInherited } from './step-ops'
 import type {
 	QrErrorCorrectionLevel,
 	StoredImage,
@@ -138,9 +139,12 @@ function mergeObjectWithPrototype(
 	if (instance.v !== undefined) base.visible = instance.v !== false
 	if (instance.k !== undefined) base.locked = instance.k === true
 	if (instance.hid !== undefined) base.hidden = instance.hid === true
+	if (instance.pin !== undefined) base.pinned = instance.pin === true
 
 	// Metadata
 	if (instance.n !== undefined) base.name = instance.n
+	// The copy history is the instance's own, never the prototype's
+	base.copiedFrom = instance.cf
 
 	// Page/parent association (these should always be from instance)
 	if (instance.vi !== undefined) base.pageId = toObjectId(instance.vi) as unknown as ViewId
@@ -375,7 +379,7 @@ export function copyRichText(text: Y.Text): Y.Text {
  * where two inserts into one text would double it. The limit of that: the first text a peer types
  * into the box concurrently with the detach can be lost.
  */
-export function copyInheritedText(doc: YPrezilloDocument, objectId: ObjectId): void {
+function copyInheritedText(doc: YPrezilloDocument, objectId: ObjectId): void {
 	if (doc.o.get(objectId)?.t !== 'T') return
 	const own = doc.rt.get(objectId)
 	const shown = resolveRichText(doc, objectId)
@@ -404,17 +408,18 @@ export function getInstancesOfPrototype(doc: YPrezilloDocument, prototypeId: Obj
  * then removes the proto reference, making it a standalone object.
  */
 export function detachInstance(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
-	const stored = doc.o.get(objectId)
-	if (!stored?.proto) return // Not an instance
+	if (!isInstance(doc, objectId)) return
+	yDoc.transact(() => detachFromPrototype(doc, objectId), yDoc.clientID)
+}
 
-	const protoStored = doc.o.get(stored.proto)
-
-	yDoc.transact(() => {
-		const obj = doc.o.get(objectId)
-		if (!obj) return
-		copyInheritedText(doc, objectId)
-		doc.o.set(objectId, detachedObject(obj, protoStored))
-	}, yDoc.clientID)
+/** Make an instance a plain object that keeps its look, also in the steps. Opens no transaction. */
+export function detachFromPrototype(doc: YPrezilloDocument, objectId: ObjectId): void {
+	const obj = doc.o.get(objectId)
+	if (!obj?.proto) return
+	const proto = doc.o.get(obj.proto)
+	copyInheritedText(doc, objectId)
+	settleInherited(doc, objectId, proto)
+	doc.o.set(objectId, dropInheritedHide(doc, objectId, obj, detachedObject(obj, proto)))
 }
 
 /**
@@ -431,6 +436,7 @@ export function detachedObject(obj: StoredObject, proto: StoredObject | undefine
 	if (proto?.ts) merged.ts = { ...proto.ts, ...obj.ts }
 	delete merged.proto
 	if (obj.p === undefined) delete merged.p
+	if (obj.cf === undefined) delete merged.cf
 	return merged
 }
 
@@ -458,6 +464,7 @@ export type PropertyGroup =
 	| 'tableGrid' // Columns and rows
 	| 'picture' // File and crop: a crop is in fractions of its own file
 	| 'alt'
+	| 'pin'
 
 /**
  * Mapping from property groups to stored field names; read it through `groupFields`
@@ -478,7 +485,8 @@ const propertyGroupFields: Record<PropertyGroup, string[]> = {
 	qrErrorCorrection: ['ecl'],
 	tableGrid: ['c', 'rw'],
 	picture: ['fid', 'cp'],
-	alt: ['alt']
+	alt: ['alt'],
+	pin: ['pin']
 }
 
 export const PROPERTY_GROUPS = Object.keys(propertyGroupFields) as PropertyGroup[]
@@ -500,6 +508,7 @@ const omittedFieldDefaults: Record<string, unknown> = {
 	r: 0,
 	o: 1,
 	pv: [0.5, 0.5],
+	pin: false,
 	sa: null,
 	ea: null,
 	sar: null,
@@ -658,6 +667,20 @@ function shownCenterAfterReset(
 		(x + w / 2 - crop[0]) / crop[2],
 		(y + h / 2 - crop[1]) / crop[3]
 	])
+}
+
+/**
+ * Whether resetting the group changes the pivot or the crop, which no step can record: at a step
+ * it would change the whole slide
+ */
+export function resetChangesSlide(
+	doc: YPrezilloDocument,
+	objectId: ObjectId,
+	group: PropertyGroup
+): boolean {
+	if (group === 'pivot' || group === 'picture') return true
+	const stored = doc.o.get(objectId)
+	return group === 'size' && stored?.t === 'I' && !!stored.cp
 }
 
 /**

@@ -19,8 +19,11 @@ export type BlankMode = 'black' | 'white'
 export type PresentationMsg =
 	| { type: 'init'; token: string; ownerIdTag: string; fileId: string }
 	| { type: 'token'; token: string }
-	/** `step` is the animation step; prezillo has no animations yet, so always 0 */
-	| { type: 'slide'; index: number; step: number }
+	/**
+	 * `step` is the position in the slide, `stepId` the step it belongs to and `para` its index among
+	 * the positions of that step (omitted = 0). The same message again finishes the running step.
+	 */
+	| { type: 'slide'; index: number; step: number; stepId?: string; para?: number }
 	/** Laser pointer, normalised 0..1 over the slide; null = hidden */
 	| { type: 'pointer'; at: { x: number; y: number } | null }
 	| { type: 'blank'; mode: BlankMode | null }

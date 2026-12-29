@@ -121,7 +121,7 @@ function SlidePickerPopup({
 						key={view.id}
 						view={view}
 						index={index}
-						doc={prezillo.doc}
+						doc={prezillo.baseDoc}
 						templates={templates}
 						active={view.id === activeViewId}
 						near={near.has(view.id)}

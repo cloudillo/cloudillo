@@ -131,6 +131,9 @@ export async function importPptx(
 		doc.o.forEach((_o, key) => {
 			doc.o.delete(key)
 		})
+		// Clear steps and their entries
+		doc.sp.clear()
+		doc.se.clear()
 		// Clear rich texts
 		doc.rt.forEach((_t, key) => {
 			doc.rt.delete(key)

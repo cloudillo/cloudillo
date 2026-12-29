@@ -4,6 +4,7 @@
 import * as React from 'react'
 
 import { isLocked } from '../../crdt'
+import { AnimationSection, type StepProps } from './AnimationSection'
 import { AppearanceSection } from './AppearanceSection'
 import type { SelectionProps } from './common-value'
 import { ImageSection, type ImageSectionProps } from './ImageSection'
@@ -20,6 +21,7 @@ import { TextStyleSection, type TextStyleSectionProps } from './TextStyleSection
 export interface PropertySectionListProps
 	extends SelectionProps,
 		CanvasModeProps,
+		StepProps,
 		Pick<TextStyleSectionProps, 'onPreview' | 'quillRef' | 'editingTextId'>,
 		Pick<ImageSectionProps, 'onReplaceImage' | 'onCropImage'> {
 	/** Unlock button shown while all the objects are locked; without it, a hint */
@@ -34,6 +36,11 @@ export function PropertySectionList({
 	onReplaceImage,
 	onCropImage,
 	unlock,
+	baseDoc,
+	activeViewId,
+	activeStepId,
+	onSelectStep,
+	onPlayStep,
 	...props
 }: PropertySectionListProps) {
 	const { doc, yDoc, objects } = props
@@ -70,6 +77,7 @@ export function PropertySectionList({
 						onReplaceImage={onReplaceImage}
 						onCropImage={props.onEnterMode && onCropImage}
 						canvasMode={props.canvasMode}
+						stepActive={props.stepActive}
 					/>
 				)
 			case 'qrcode':
@@ -87,13 +95,24 @@ export function PropertySectionList({
 	return (
 		<>
 			{/* Outside LockedFields, which would make the unlock button inert */}
-			<ObjectHeader doc={doc} yDoc={yDoc} objects={objects} />
+			<ObjectHeader doc={doc} yDoc={yDoc} objects={objects} stepActive={props.stepActive} />
 			<LockedFields
 				locked={objects.every(({ id }) => isLocked(doc, id))}
 				onUnlock={unlock?.onUnlock}
 				unlockLabel={unlock?.label}
 			>
 				<LayoutSection {...props} />
+				<AnimationSection
+					doc={doc}
+					yDoc={yDoc}
+					objects={objects}
+					onNotice={props.onNotice}
+					baseDoc={baseDoc}
+					activeViewId={activeViewId}
+					activeStepId={activeStepId}
+					onSelectStep={onSelectStep}
+					onPlayStep={onPlayStep}
+				/>
 				<AppearanceSection {...props} />
 				{typeSection()}
 			</LockedFields>

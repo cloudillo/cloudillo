@@ -17,6 +17,14 @@ const MIN_OFFSET = 16
 /** On touch screens the hit area of the resize handle in the corner is bigger */
 const MIN_OFFSET_COARSE = 24
 
+/** Direction of each arrow key */
+export const ARROW_KEYS: Record<string, [number, number]> = {
+	ArrowLeft: [-1, 0],
+	ArrowRight: [1, 0],
+	ArrowUp: [0, -1],
+	ArrowDown: [0, 1]
+}
+
 /**
  * Pointer drag of a handle in the fixed layer. `onMove` gets the distance from the press in canvas
  * units; neither callback runs for a mere click. A cancelled gesture ends with `completed: false`.
@@ -59,6 +67,36 @@ export function useHandleDrag() {
 			window.addEventListener('pointercancel', handleEnd)
 		})
 	}
+}
+
+/**
+ * Drag of a handle that shows a value while it is dragged: `[dragged, start]`, where `change` gives
+ * the value for a distance. `onDragEnd` gets the last one, or `null` if there is nothing to write.
+ */
+export function useValueDrag<T>(onDragEnd: (value: T | null) => void) {
+	const startDrag = useHandleDrag()
+	const [dragged, setDragged] = React.useState<T | null>(null)
+
+	function start(e: React.PointerEvent<SVGElement>, change: (dx: number, dy: number) => T) {
+		// Not a marquee too
+		e.stopPropagation()
+		e.preventDefault()
+		if (e.button !== 0) return
+		let next: T | null = null
+		startDrag(
+			e,
+			(dx, dy) => {
+				const value = change(dx, dy)
+				next = value
+				setDragged(() => value)
+			},
+			(completed) => {
+				setDragged(null)
+				onDragEnd(completed ? next : null)
+			}
+		)
+	}
+	return [dragged, start] as const
 }
 
 export interface CornerRadiusHandleProps {

@@ -15,7 +15,13 @@ import { type CanvasClipboardSource, hasValidFileRef } from '@cloudillo/canvas-t
 import type * as Y from 'yjs'
 
 import type { ObjectId, PrezilloObject, ViewId, YPrezilloDocument } from './crdt/index.js'
-import { addObject, getResolvedWh, resolveObject, resolveRichText } from './crdt/index.js'
+import {
+	addObject,
+	copyHistory,
+	getResolvedWh,
+	resolveObject,
+	resolveRichText
+} from './crdt/index.js'
 import { OBJECT_TYPE_REVERSE } from './crdt/type-converters.js'
 
 /** The app id the clipboard codec tags prezillo payloads with */
@@ -24,8 +30,10 @@ export const CLIPBOARD_APP = 'prezillo'
 type Delta = ReturnType<Y.Text['toDelta']>
 
 export interface ClipboardObject {
-	object: Omit<PrezilloObject, 'id' | 'prototypeId' | 'parentId'>
+	object: Omit<PrezilloObject, 'id' | 'prototypeId' | 'parentId' | 'copiedFrom'>
 	rt?: Delta
+	/** The copy history (`cf`) the pasted object gets: [copied from, first original] */
+	src?: [string] | [string, string]
 }
 
 export interface PrezilloClipboard {
@@ -39,10 +47,20 @@ export interface PrezilloClipboard {
 export const clipboardFileRef = (item: ClipboardObject | undefined): unknown =>
 	(item?.object as { fileId?: unknown } | undefined)?.fileId
 
-/** The given objects in z-order of the selection, or null when none exist */
+const isCopyHistory = (v: unknown): boolean =>
+	Array.isArray(v) &&
+	(v.length === 1 || v.length === 2) &&
+	v.every((id) => typeof id === 'string' && id !== '')
+
+/**
+ * The given objects in z-order of the selection, or null when none exist. `doc` may be that of a
+ * step; `base` is the real document, which tells whether an object is hidden: the copy leaves the
+ * step that would show it behind.
+ */
 export function collectClipboard(
 	doc: YPrezilloDocument,
-	ids: Iterable<ObjectId>
+	ids: Iterable<ObjectId>,
+	base: YPrezilloDocument = doc
 ): PrezilloClipboard | null {
 	const objects: ClipboardObject[] = []
 	let minX = Infinity
@@ -55,10 +73,12 @@ export function collectClipboard(
 		// Resolves template instances (stored without xy/wh) against their prototype
 		const resolved = stored && resolveObject(doc, id)
 		if (!stored || !resolved) continue
-		const { id: _id, prototypeId: _p, parentId: _c, ...object } = resolved
+		const { id: _id, prototypeId: _p, parentId: _c, copiedFrom: _f, ...object } = resolved
+		const { visible, hidden } = resolveObject(base, id) ?? resolved
+		Object.assign(object, { visible, hidden })
 		// The bounds below are as shown, but a paste must not store a height grown to fit the text
 		object.height = getResolvedWh(doc, stored)?.[1] ?? object.height
-		const item: ClipboardObject = { object }
+		const item: ClipboardObject = { object, src: copyHistory(id, stored) }
 		const text = stored.t === 'T' ? resolveRichText(doc, id) : undefined
 		if (text) item.rt = text.toDelta()
 		objects.push(item)
@@ -100,13 +120,19 @@ export function pasteClipboard(
 	const ids: ObjectId[] = []
 
 	yDoc.transact(() => {
-		for (const { object, rt } of items) {
+		for (const { object, rt, src } of items) {
 			const obj = { ...object, x: object.x + dx, y: object.y + dy, pageId: viewId }
 			// The Omit is type-level only: a crafted payload could still carry these links
-			const links = obj as { id?: unknown; prototypeId?: unknown; parentId?: unknown }
+			const links = obj as {
+				id?: unknown
+				prototypeId?: unknown
+				parentId?: unknown
+				copiedFrom?: unknown
+			}
 			delete links.id
 			delete links.prototypeId
 			delete links.parentId
+			links.copiedFrom = isCopyHistory(src) ? src : undefined
 			if (obj.shapeStyleId && !doc.st.has(obj.shapeStyleId)) delete obj.shapeStyleId
 			if (obj.textStyleId && !doc.st.has(obj.textStyleId)) delete obj.textStyleId
 

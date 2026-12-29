@@ -95,6 +95,7 @@ import {
 	type PropertyPreview
 } from './components/PropertiesPanel'
 import { ownGradient, writeGradient } from './components/PropertiesPanel/AppearanceSection'
+import { SHEET_HEIGHTS } from './components/PropertiesPanel/MobilePropertyPanel'
 import type {
 	CanvasMode,
 	CanvasModeProps
@@ -105,6 +106,9 @@ import type { BarCommands } from './components/PropertyBar/popovers'
 import { RemotePresenceOverlay } from './components/RemotePresenceOverlay'
 import { SlidesRail } from './components/SlidesRail'
 import { splitViewOccupants } from './components/SlideThumbnail'
+import { StepBar } from './components/StepBar'
+import { StepCanvasLayer } from './components/StepCanvasLayer'
+import { StepPreview } from './components/StepPreview'
 import { TemplateFrame } from './components/TemplateFrame'
 import { TemplateGuideRenderer } from './components/TemplateGuideRenderer'
 import { TemplateZoneEmptyState } from './components/TemplateZoneEmptyState'
@@ -142,6 +146,7 @@ import {
 	usePrezilloDocument,
 	useSnappingConfig,
 	useSnapSettings,
+	useStepEditing,
 	useTableGridSnaps,
 	useTemplateGuides,
 	useTemplates,
@@ -221,7 +226,6 @@ import {
 	pasteClipboard
 } from './clipboard'
 import {
-	addObject as addCrdtObject,
 	addObjectToTemplate,
 	createTemplate,
 	getAbsoluteBounds,
@@ -240,7 +244,7 @@ import {
 	updateObjectRotation
 } from './crdt'
 import { downloadPDF, downloadPPTX } from './export'
-import { registerPendingImageTempId } from './hooks'
+import { addObjectOnSlide, registerPendingImageTempId } from './hooks'
 import { IcAudience, IcDebug, IcPlay, IcPptx, IcRepair } from './icons.js'
 import { openPresenterWindow } from './presenter'
 import { captureMode, restoreCaptured } from './utils/canvas-mode'
@@ -439,14 +443,14 @@ export function PrezilloApp() {
 	// We store the ref to yDoc/doc so the async handler always uses current values.
 	const importContextRef = React.useRef({
 		yDoc: prezillo.yDoc,
-		doc: prezillo.doc,
+		doc: prezillo.baseDoc,
 		ownerTag: prezillo.cloudillo.ownerTag,
 		token: prezillo.cloudillo.token,
 		fileId: prezillo.cloudillo.fileId
 	})
 	importContextRef.current = {
 		yDoc: prezillo.yDoc,
-		doc: prezillo.doc,
+		doc: prezillo.baseDoc,
 		ownerTag: prezillo.cloudillo.ownerTag,
 		token: prezillo.cloudillo.token,
 		fileId: prezillo.cloudillo.fileId
@@ -546,10 +550,10 @@ export function PrezilloApp() {
 	// Named rather than inline in `cmds`, because the DocBar offers the same
 	// three exports — and unlike the toolbar it is there in read-only too.
 	const handleExportJSON = React.useCallback(() => {
-		if (prezillo.yDoc && prezillo.doc) {
+		if (prezillo.yDoc && prezillo.baseDoc) {
 			downloadYDocExport(
 				prezillo.yDoc,
-				(prezillo.doc.m.get('name') as string | undefined) ?? 'untitled',
+				(prezillo.baseDoc.m.get('name') as string | undefined) ?? 'untitled',
 				{
 					contentType: 'application/vnd.cloudillo.prezillo+json',
 					appVersion: __APP_VERSION__,
@@ -558,10 +562,10 @@ export function PrezilloApp() {
 				}
 			)
 		}
-	}, [prezillo.yDoc, prezillo.doc])
+	}, [prezillo.yDoc, prezillo.baseDoc])
 
 	const handleExportPDF = React.useCallback(async () => {
-		const doc = prezillo.doc
+		const doc = prezillo.baseDoc
 		if (!doc || !presentedViews.length) return
 		const fileId = prezillo.cloudillo.fileId
 		try {
@@ -588,7 +592,7 @@ export function PrezilloApp() {
 			console.error('PDF export failed:', error)
 		}
 	}, [
-		prezillo.doc,
+		prezillo.baseDoc,
 		presentedViews,
 		prezillo.cloudillo.ownerTag,
 		prezillo.cloudillo.token,
@@ -597,11 +601,11 @@ export function PrezilloApp() {
 	])
 
 	const handleExportPPTX = React.useCallback(async () => {
-		if (isExportingPPTX || !prezillo.doc || !views.length) return
+		if (isExportingPPTX || !prezillo.baseDoc || !views.length) return
 		setIsExportingPPTX(true)
 		try {
 			await downloadPPTX(
-				prezillo.doc,
+				prezillo.baseDoc,
 				views,
 				prezillo.cloudillo.ownerTag,
 				prezillo.cloudillo.token
@@ -613,7 +617,7 @@ export function PrezilloApp() {
 		}
 	}, [
 		isExportingPPTX,
-		prezillo.doc,
+		prezillo.baseDoc,
 		views,
 		prezillo.cloudillo.ownerTag,
 		prezillo.cloudillo.token
@@ -633,6 +637,15 @@ export function PrezilloApp() {
 
 	// Track if we just finished an interaction (resize/rotate/pivot) to prevent canvas click from clearing selection
 	const justFinishedInteractionRef = React.useRef(false)
+	// The click of a gesture may never get to the canvas, so a new press clears the flag. On `window`,
+	// before `handleClickOutside` below, which sets it on the same press.
+	React.useEffect(() => {
+		const clearFlag = () => {
+			justFinishedInteractionRef.current = false
+		}
+		window.addEventListener('pointerdown', clearFlag, true)
+		return () => window.removeEventListener('pointerdown', clearFlag, true)
+	}, [])
 
 	// Marquee (canvas coords, `shiftKey` from the press = additive). The ref is written
 	// eagerly so pointerup sees the last move even before React re-renders.
@@ -778,19 +791,38 @@ export function PrezilloApp() {
 	const showPropertyBar = !isReadOnly && !isPresentationMode && !isFullscreenFollowing
 
 	// A canvas mode edits one aspect of the selected object, as one undo step. It ends as Done when
-	// its object is no longer the only one selected, is removed or gets locked.
+	// its object is no longer the only one selected, is removed or gets locked, or when the step
+	// changes: a peer can delete the selected one, and Cancel would restore into the slide.
 	const [startedMode, setCanvasMode] = React.useState<CanvasMode | null>(null)
-	const canvasMode = startedMode && canEnterMode(startedMode.id) ? startedMode : null
+	const canvasMode =
+		startedMode &&
+		startedMode.stepId === prezillo.activeStepId &&
+		canEnterMode(startedMode.id, startedMode.kind)
+			? startedMode
+			: null
 	if (startedMode && !canvasMode) setCanvasMode(null)
 
-	function canEnterMode(id: ObjectId) {
+	function canEnterMode(id: ObjectId, kind: BarMode) {
 		return (
 			showPropertyBar &&
+			!isSlideOnly(kind) &&
 			prezillo.selectedIds.size === 1 &&
 			prezillo.selectedIds.has(id) &&
 			prezillo.doc.o.has(id) &&
 			!isLocked(prezillo.doc, id)
 		)
+	}
+
+	/** Crop and pivot belong to the whole slide; a gradient is a colour, which a step records */
+	function isSlideOnly(kind: BarMode) {
+		return prezillo.activeStepId !== null && kind !== 'gradient'
+	}
+
+	/** For entries without a disabled state: double clicks on an image or the rotation handle */
+	function refuseSlideOnly(kind: BarMode) {
+		if (!showPropertyBar || !isSlideOnly(kind)) return false
+		handlePanelNotice(t('Edit on Slide'))
+		return true
 	}
 
 	function focusCanvas() {
@@ -806,7 +838,7 @@ export function PrezilloApp() {
 
 	/** `init` is the first write of the mode. All its writes have to pass `canvasMode.mergeKey`. */
 	function onEnterMode(kind: BarMode, id: ObjectId, init?: () => void) {
-		if (!canEnterMode(id)) return
+		if (refuseSlideOnly(kind) || !canEnterMode(id, kind)) return
 		// Already in it: capturing again would lose what Cancel restores
 		if (canvasMode?.kind === kind) return
 		const stored = prezillo.doc.o.get(id)
@@ -820,6 +852,7 @@ export function PrezilloApp() {
 		setCanvasMode({
 			kind,
 			id,
+			stepId: prezillo.activeStepId,
 			mergeKey,
 			captured: captureMode(kind, stored)
 		})
@@ -830,6 +863,7 @@ export function PrezilloApp() {
 
 	/** An uncropped image starts with what its box shows, for which its proportions are needed */
 	async function enterCropMode(id: ObjectId) {
+		if (refuseSlideOnly('crop')) return
 		const image = getObject(prezillo.doc, id)
 		if (image?.type !== 'image') return
 		if (image.crop) {
@@ -1056,6 +1090,8 @@ export function PrezilloApp() {
 	const imageHandler = useImageHandler({
 		yDoc: prezillo.yDoc,
 		doc: prezillo.doc,
+		baseDoc: prezillo.baseDoc,
+		templateSelected: !!prezillo.selectedTemplateId,
 		edit: prezillo.edit,
 		followUp: prezillo.docEditor.followUp,
 		enabled: prezillo.activeTool === 'image',
@@ -1073,7 +1109,12 @@ export function PrezilloApp() {
 						updateObjectPosition(prezillo.yDoc, prezillo.doc, id, relX, relY)
 					}
 				}
-				addObjectToTemplate(prezillo.yDoc, prezillo.doc, prezillo.selectedTemplateId, id)
+				addObjectToTemplate(
+					prezillo.yDoc,
+					prezillo.baseDoc,
+					prezillo.selectedTemplateId,
+					id
+				)
 			}
 			// selectObject automatically handles template/page selection
 			prezillo.selectObject(id)
@@ -1090,6 +1131,8 @@ export function PrezilloApp() {
 	const documentHandler = useDocumentHandler({
 		yDoc: prezillo.yDoc,
 		doc: prezillo.doc,
+		baseDoc: prezillo.baseDoc,
+		templateSelected: !!prezillo.selectedTemplateId,
 		edit: prezillo.edit,
 		followUp: prezillo.docEditor.followUp,
 		enabled: prezillo.activeTool === 'document',
@@ -1105,7 +1148,12 @@ export function PrezilloApp() {
 						updateObjectPosition(prezillo.yDoc, prezillo.doc, id, relX, relY)
 					}
 				}
-				addObjectToTemplate(prezillo.yDoc, prezillo.doc, prezillo.selectedTemplateId, id)
+				addObjectToTemplate(
+					prezillo.yDoc,
+					prezillo.baseDoc,
+					prezillo.selectedTemplateId,
+					id
+				)
 			}
 			prezillo.selectObject(id)
 		},
@@ -1116,6 +1164,40 @@ export function PrezilloApp() {
 
 	// Get active view
 	const activeView = prezillo.activeViewId ? getView(prezillo.doc, prezillo.activeViewId) : null
+
+	const stepEditing = useStepEditing({ prezillo, canvasObjects, isReadOnly, isPresentationMode })
+	const { stepLabel, stepCamera, preview, playStep, endPreview } = stepEditing
+
+	// The strip stays usable above the properties sheet; a full one leaves no room for it
+	const sheetHeight = SHEET_HEIGHTS[mobileSnapPoint]
+	// Phones: the step whose camera the sheet shows, although nothing is selected
+	const [cameraSheetStep, setCameraSheetStep] = React.useState<string | null>(null)
+	const cameraSheetOpen =
+		isMobile &&
+		!!stepCamera &&
+		cameraSheetStep === prezillo.activeStepId &&
+		prezillo.selectedIds.size === 0
+
+	/** On phones in the sheet, else in the slide's panel, which has them while a step is selected */
+	function openCameraOptions() {
+		if (!isMobile) {
+			if (prezillo.activeViewId) prezillo.selectView(prezillo.activeViewId)
+			setIsPanelVisible(true)
+			return
+		}
+		prezillo.clearSelection()
+		setCameraSheetStep(prezillo.activeStepId)
+		setMobileSnapPoint('half')
+	}
+
+	function handleSelectStep(id: string | null) {
+		endPreview()
+		// Cancel restores into the document of the step the mode was started at
+		setCanvasMode(null)
+		// No step can be selected along with a template
+		prezillo.clearTemplateSelection()
+		prezillo.setActiveStepId(id)
+	}
 
 	// Media lands at the template frame centre on a template page, else the active view centre
 	const templateLayout = prezillo.selectedTemplateId
@@ -1158,7 +1240,9 @@ export function PrezilloApp() {
 
 		const pasteImage = async (file: File, cx: number, cy: number) => {
 			// Read at paste time: the token renews while the effect stays mounted
-			const { yDoc, doc, edit, cloudillo, selectObject } = pasteRef.current.prezillo
+			// The step selected now, even if another one is when the upload ends; if it is
+			// deleted meanwhile, `doc` writes to the slide
+			const { yDoc, doc, baseDoc, edit, cloudillo, selectObject } = pasteRef.current.prezillo
 			try {
 				const res = await uploadPastedImage(
 					{ ownerTag: cloudillo.ownerTag, token: cloudillo.token, fileId },
@@ -1181,10 +1265,10 @@ export function PrezilloApp() {
 					locked: false,
 					hidden: false
 				} as PrezilloObject
-				const id = edit(() => addCrdtObject(yDoc, doc, image))
+				const id = edit(() => addObjectOnSlide(yDoc, doc, image))
 				if (!id) return
 				if (res.fileId.startsWith('@')) {
-					registerPendingImageTempId(res.fileId, yDoc, doc, id)
+					registerPendingImageTempId(res.fileId, yDoc, baseDoc, id)
 				}
 				selectObject(id)
 			} catch (err) {
@@ -1271,6 +1355,8 @@ export function PrezilloApp() {
 
 	// Auto-expand/collapse mobile panel based on selection
 	React.useEffect(() => {
+		// Ended by a selection, another step or the removal: it must not come back by itself
+		if (!cameraSheetOpen) setCameraSheetStep(null)
 		if (!isMobile) return
 
 		if (prezillo.selectedIds.size > 0) {
@@ -1278,12 +1364,12 @@ export function PrezilloApp() {
 			if (!userCollapsedRef.current && mobileSnapPoint === 'closed') {
 				setMobileSnapPoint('peek')
 			}
-		} else {
+		} else if (!cameraSheetOpen) {
 			// Deselected - collapse and reset user preference
 			setMobileSnapPoint('closed')
 			userCollapsedRef.current = false
 		}
-	}, [isMobile, prezillo.selectedIds.size, mobileSnapPoint])
+	}, [isMobile, prezillo.selectedIds.size, mobileSnapPoint, cameraSheetOpen])
 
 	// Handle mobile snap point change (from user gesture)
 	const handleMobileSnapChange = React.useCallback((snapPoint: BottomSheetSnapPoint) => {
@@ -1291,6 +1377,7 @@ export function PrezilloApp() {
 		// Track if user manually collapsed
 		if (snapPoint === 'closed') {
 			userCollapsedRef.current = true
+			setCameraSheetStep(null)
 		}
 	}, [])
 
@@ -1586,6 +1673,13 @@ export function PrezilloApp() {
 		)
 	}, [prezillo.selectedIds, prezillo.doc, t])
 
+	// After the effect above, which runs along with it: the new step matters more than the selection
+	const hadStepRef = React.useRef(false)
+	React.useEffect(() => {
+		if (stepLabel || hadStepRef.current) setAnnouncement(stepLabel ?? t('Slide'))
+		hadStepRef.current = !!stepLabel
+	}, [prezillo.activeStepId, stepLabel, t])
+
 	// Keyboard / screen-reader identity of the canvas svg. SvgCanvas takes no aria props, so they
 	// go on its element - once per element, not on every pan frame. role=application lets a
 	// screen reader pass Tab and the arrows through to useCanvasEventHandlers.
@@ -1610,7 +1704,7 @@ export function PrezilloApp() {
 	const deleteRef = React.useRef(handleDelete)
 	deleteRef.current = handleDelete
 	React.useEffect(() => {
-		const { doc, selectedIds } = prezillo
+		const { doc, baseDoc, selectedIds } = prezillo
 		if (!doc || !selectedIds.size || isPresentationMode) return
 		const ids = Array.from(selectedIds)
 		const onCopy = (e: ClipboardEvent) => {
@@ -1620,7 +1714,7 @@ export function PrezilloApp() {
 			// A real text selection elsewhere on the page copies as text, as usual
 			const sel = document.getSelection()
 			if (sel && !sel.isCollapsed) return
-			const payload = collectClipboard(doc, ids)
+			const payload = collectClipboard(doc, ids, baseDoc)
 			if (!payload) return
 			const { fileId, ownerTag } = pasteRef.current.prezillo.cloudillo
 			if (fileId) payload.source = { fileId, ownerTag }
@@ -1634,7 +1728,14 @@ export function PrezilloApp() {
 			document.removeEventListener('copy', onCopy)
 			document.removeEventListener('cut', onCopy)
 		}
-	}, [prezillo.doc, prezillo.selectedIds, isReadOnly, modeKey, isPresentationMode])
+	}, [
+		prezillo.doc,
+		prezillo.baseDoc,
+		prezillo.selectedIds,
+		isReadOnly,
+		modeKey,
+		isPresentationMode
+	])
 
 	// Bigger handles with a 44px hit area on touch screens
 	const [coarsePointer] = React.useState(
@@ -1701,15 +1802,20 @@ export function PrezilloApp() {
 		textFitRev
 	])
 
-	// Where the canvas is in the window. Read after each commit, as the slides rail and the toolbar
-	// move it; sets the state only when it did move.
-	const [canvasOrigin, setCanvasOrigin] = React.useState({ x: 0, y: 0 })
+	// Canvas rect in the window, read after each commit: the slides rail and the toolbar move it
+	const [canvasRect, setCanvasRect] = React.useState({ x: 0, y: 0, width: 0, height: 0 })
 	React.useLayoutEffect(() => {
 		const rect = canvasContainerRef.current
 			?.querySelector(':scope > svg')
 			?.getBoundingClientRect()
-		if (rect && (rect.left !== canvasOrigin.x || rect.top !== canvasOrigin.y)) {
-			setCanvasOrigin({ x: rect.left, y: rect.top })
+		if (
+			rect &&
+			(rect.left !== canvasRect.x ||
+				rect.top !== canvasRect.y ||
+				rect.width !== canvasRect.width ||
+				rect.height !== canvasRect.height)
+		) {
+			setCanvasRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
 		}
 	})
 
@@ -1727,13 +1833,13 @@ export function PrezilloApp() {
 		if (!ctx || !selectionBounds || isInteracting) return null
 		const [x, y] = ctx.translateFrom(selectionBounds.x, selectionBounds.y)
 		return {
-			x: x + canvasOrigin.x,
-			y: y + canvasOrigin.y,
+			x: x + canvasRect.x,
+			y: y + canvasRect.y,
 			width: selectionBounds.width * ctx.scale,
 			height: selectionBounds.height * ctx.scale
 		}
 		// viewportBounds is a dependency on purpose: it changes with the canvas transform
-	}, [selectionBounds, isInteracting, canvasOrigin, viewportBounds])
+	}, [selectionBounds, isInteracting, canvasRect, viewportBounds])
 
 	// Not memoised, nor are the two below: `doc.o` and `doc.c` keep their identity when the object,
 	// its template or a lock changes
@@ -1753,8 +1859,11 @@ export function PrezilloApp() {
 		selectedObjectTransform !== null && isLocked(prezillo.doc, selectedObjectTransform.id)
 	// For the panels and the bar, which hide their entries to a mode without `onEnterMode`
 	const canvasModeProps: CanvasModeProps = {
-		onEnterMode: selectedObject && canEnterMode(selectedObject.id) ? onEnterMode : undefined,
-		canvasMode
+		// The mode that a step allows too; `stepActive` blocks the others
+		onEnterMode:
+			selectedObject && canEnterMode(selectedObject.id, 'gradient') ? onEnterMode : undefined,
+		canvasMode,
+		stepActive: prezillo.activeStepId !== null
 	}
 
 	// The object whose endpoint or corner radius handles show. The endpoints stand in for the
@@ -1803,6 +1912,12 @@ export function PrezilloApp() {
 			unlockIfLocked(prezillo.yDoc, prezillo.doc, id, 'cornerRadius')
 			updateObject(prezillo.yDoc, prezillo.doc, id, { cornerRadius })
 		})
+	}
+
+	/** A click on a handle clears no selection, but uses up the flag of its drag */
+	function handleHandleClick(e: React.MouseEvent) {
+		e.stopPropagation()
+		justFinishedInteractionRef.current = false
 	}
 
 	const modeGradient =
@@ -1870,13 +1985,15 @@ export function PrezilloApp() {
 	// Render mode: usePrezilloDocument answers the host's render requests; nothing to show
 	if (getAppBus().embedMode === 'render') return null
 
+	// The show plays the steps itself, from the real document
+	const presented = { ...prezillo, doc: prezillo.baseDoc }
 	// Embedded view: show the referenced slide as presented, not the editor canvas.
 	// Interact + write keeps the editor for in-place editing ("Allow editing").
 	// Nothing to show when every slide is skipped (Present is disabled then;
 	// only a launch-mode auto-start gets here)
 	const presentation = isPresentationMode && presentedViews.length > 0 && (
 		<PresentationMode
-			prezillo={prezillo}
+			prezillo={presented}
 			views={presentedViews}
 			initialViewId={prezillo.activeViewId}
 			onExit={stopPresenting}
@@ -1887,11 +2004,30 @@ export function PrezilloApp() {
 			ownerTag={prezillo.cloudillo.ownerTag}
 			token={prezillo.cloudillo.token}
 			sourceFileId={prezillo.cloudillo.fileId}
-			onViewChange={(_viewIndex, viewId) => {
+			onViewChange={(_viewIndex, viewId, at, done) => {
 				prezillo.setActiveViewId(viewId)
+				prezillo.setPresentingStep(at, done)
 			}}
 		/>
 	)
+
+	// From useViews: getView lacks the template-inherited background
+	const previewSlide =
+		!isPresentationMode && !isFullscreenFollowing && preview
+			? views.find((v) => v.id === prezillo.activeViewId)
+			: undefined
+	// In pixels of the canvas; a pan or zoom re-renders through `viewportBounds`
+	const canvasContext = canvasContextRef.current
+	const previewOrigin =
+		previewSlide && canvasContext?.translateFrom(previewSlide.x, previewSlide.y)
+	const previewRect = previewSlide &&
+		canvasContext &&
+		previewOrigin && {
+			x: previewOrigin[0],
+			y: previewOrigin[1],
+			width: previewSlide.width * canvasContext.scale,
+			height: previewSlide.height * canvasContext.scale
+		}
 
 	const bus = getAppBus()
 	if (bus.embedded && !bus.pickView && !(embedLayout?.interactive && !isReadOnly)) {
@@ -1903,7 +2039,7 @@ export function PrezilloApp() {
 				{slide && (
 					<PresentationSlide
 						view={slide}
-						doc={prezillo.doc}
+						doc={prezillo.baseDoc}
 						isVisible
 						ownerTag={prezillo.cloudillo.ownerTag}
 						token={prezillo.cloudillo.token}
@@ -2032,7 +2168,7 @@ export function PrezilloApp() {
 				{!isMobile && railOpen && (
 					<SlidesRail
 						id={railId}
-						doc={prezillo.doc}
+						doc={prezillo.baseDoc}
 						views={views}
 						activeViewId={prezillo.selectedTemplateId ? null : prezillo.activeViewId}
 						templates={templatesWithUsage}
@@ -2055,9 +2191,13 @@ export function PrezilloApp() {
 					ref={canvasContainerRef}
 					className="c-panel flex-fill prezillo-canvas"
 					onPointerDownCapture={() => {
-						// A handle drag leaves it set when its click never gets to the canvas. The
-						// next click on empty canvas has to end the mode.
-						if (canvasMode) justFinishedInteractionRef.current = false
+						// A press moves no focus: Delete would still delete the step or slide
+						const focused = document.activeElement
+						if (
+							focused instanceof HTMLElement &&
+							focused.closest('.c-step-strip, .c-step-timeline, .c-slides-rail')
+						)
+							focused.blur()
 					}}
 					onClick={handleCanvasClick}
 					onContextMenu={handleObjectContextMenu}
@@ -2097,6 +2237,33 @@ export function PrezilloApp() {
 									}
 								/>
 								{marquee && <FixedMarquee band={marquee} />}
+								{/* Below the handles of the selection, which win where they overlap */}
+								<StepCanvasLayer
+									prezillo={prezillo}
+									view={activeView}
+									stepEditing={stepEditing}
+									temp={tempObjectState}
+									selected={selectedObjectTransform}
+									selectionBounds={selectionBounds}
+									selectedIds={prezillo.selectedIds}
+									badgesInteractive={!canvasMode && !prezillo.activeTool}
+									cameraEditable={
+										!isReadOnly && !canvasMode && !prezillo.activeTool
+									}
+									motionEnabled={
+										// Bent with a mouse only, like the bars of the timing
+										!isMobile &&
+										handlesEnabled &&
+										!handlePreview &&
+										!prezillo.activeTool
+									}
+									coarsePointer={coarsePointer}
+									onHandleDragEnd={() => {
+										justFinishedInteractionRef.current = true
+									}}
+									onHandleClick={handleHandleClick}
+									onSelectObject={handleObjectClick}
+								/>
 								{/* Selection box - fixed layer for constant screen size */}
 								{selectionBounds && !lineWithHandles && !modeImage && (
 									<FixedSelectionBox
@@ -2157,13 +2324,7 @@ export function PrezilloApp() {
 											)}
 										</>
 									)}
-								{/* A click on a handle clears no selection, but uses up the flag of its drag */}
-								<g
-									onClick={(e) => {
-										e.stopPropagation()
-										justFinishedInteractionRef.current = false
-									}}
-								>
+								<g onClick={handleHandleClick}>
 									{lineWithHandles && selectionBounds && (
 										<LineEndpointHandles
 											key={lineWithHandles.id}
@@ -2370,7 +2531,7 @@ export function PrezilloApp() {
 										// Create a default template
 										if (!isReadOnly) {
 											const templateId = prezillo.edit(() =>
-												createTemplate(prezillo.yDoc, prezillo.doc, {
+												createTemplate(prezillo.yDoc, prezillo.baseDoc, {
 													name: `${t('Template')} 1`,
 													width: 1920,
 													height: 1080,
@@ -2430,6 +2591,7 @@ export function PrezilloApp() {
 									prezillo.isViewFocused && view.id === prezillo.activeViewId
 								}
 								isHighlightedByTemplate={highlightedViewIds.has(view.id)}
+								atStep={!!stepLabel && view.id === prezillo.activeViewId}
 								onClick={() => prezillo.selectView(view.id)}
 							/>
 						))}
@@ -2652,6 +2814,12 @@ export function PrezilloApp() {
 							/>
 						)}
 					</SvgCanvas>
+					{stepLabel && (
+						// In view at any zoom; the live region above announces it
+						<div className="c-step-chip" aria-hidden="true">
+							{stepLabel}
+						</div>
+					)}
 				</div>
 
 				{/* Desktop: Sidebar panel */}
@@ -2670,10 +2838,28 @@ export function PrezilloApp() {
 						onNotice={handlePanelNotice}
 						onReplaceImage={imageHandler.replaceImage}
 						onCropImage={enterCropMode}
+						onSelectStep={handleSelectStep}
+						onPlayStep={playStep}
 						{...canvasModeProps}
 					/>
 				)}
 			</div>
+
+			{previewSlide && previewRect && preview && (
+				<StepPreview
+					key={preview.run}
+					doc={prezillo.baseDoc}
+					view={previewSlide}
+					stepId={preview.stepId}
+					toEnd={preview.toEnd}
+					canvas={canvasRect}
+					rect={previewRect}
+					onEnd={endPreview}
+					ownerTag={prezillo.cloudillo.ownerTag}
+					token={prezillo.cloudillo.token}
+					sourceFileId={prezillo.cloudillo.fileId}
+				/>
+			)}
 
 			{/* Outside the canvas div: clicks bubble there from the bar's portaled popovers too, and a
 			    click on the canvas clears the selection */}
@@ -2682,9 +2868,10 @@ export function PrezilloApp() {
 					doc={prezillo.doc}
 					yDoc={prezillo.yDoc}
 					selectedIds={prezillo.selectedIds}
-					screenBounds={screenSelectionBounds}
+					// Not over the slide while it plays
+					screenBounds={previewSlide ? null : screenSelectionBounds}
 					rotation={selectedObjectTransform?.rotation}
-					topReserved={canvasOrigin.y + VIEWPORT_PADDING}
+					topReserved={canvasRect.y + VIEWPORT_PADDING}
 					commands={barCommands}
 					onCropImage={enterCropMode}
 					mode={modeControls}
@@ -2700,6 +2887,7 @@ export function PrezilloApp() {
 				<MobilePropertyPanel
 					prezillo={prezillo}
 					snapPoint={mobileSnapPoint}
+					showCamera={cameraSheetOpen}
 					onSnapChange={handleMobileSnapChange}
 					onPreview={setPropertyPreview}
 					quillRef={quillRef}
@@ -2707,9 +2895,23 @@ export function PrezilloApp() {
 					onNotice={handlePanelNotice}
 					onReplaceImage={imageHandler.replaceImage}
 					onCropImage={enterCropMode}
+					onSelectStep={handleSelectStep}
+					onPlayStep={playStep}
 					{...canvasModeProps}
 				/>
 			)}
+
+			<StepBar
+				prezillo={prezillo}
+				view={activeView}
+				objects={activeViewObjects}
+				stepEditing={stepEditing}
+				isReadOnly={isReadOnly}
+				isMobile={isMobile}
+				sheetHeight={sheetHeight}
+				onOpenCameraOptions={openCameraOptions}
+				onSelectStep={handleSelectStep}
+			/>
 
 			<div className="c-nav-container c-hbox">
 				<ViewPicker
@@ -2757,7 +2959,7 @@ export function PrezilloApp() {
 			{/* Fullscreen following mode */}
 			{isFullscreenFollowing && followedPresenter && presentedViews.length > 0 && (
 				<PresentationMode
-					prezillo={prezillo}
+					prezillo={presented}
 					views={presentedViews}
 					initialViewId={followedPresenter.viewId}
 					onExit={handleExitFullscreenFollowing}
@@ -2766,6 +2968,10 @@ export function PrezilloApp() {
 					sourceFileId={prezillo.cloudillo.fileId}
 					isFollowing={true}
 					followingViewIndex={followedIndex >= 0 ? followedIndex : undefined}
+					followingStep={followedPresenter.step}
+					followingStepId={followedPresenter.stepId}
+					followingParagraph={followedPresenter.para}
+					followingDone={followedPresenter.done}
 					followingPresenterClientId={followedPresenter.clientId}
 				/>
 			)}

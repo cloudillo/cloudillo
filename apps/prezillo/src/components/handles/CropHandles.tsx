@@ -25,7 +25,7 @@ import {
 import type { Bounds, ImageObject } from '../../crdt'
 import { onceDragged } from '../../hooks/useObjectDrag'
 import { type Crop, fullImageBounds } from '../ImageRenderer'
-import { useHandleDrag } from './CornerRadiusHandle'
+import { ARROW_KEYS, useHandleDrag } from './CornerRadiusHandle'
 
 /** What a drag changes. `bounds` are in canvas coordinates; only an edge or corner changes them. */
 export interface CropChange {
@@ -136,13 +136,6 @@ export function panCrop(
 /** The corners last, so that they are above the edges */
 const EDGES: ResizeHandle[] = ['n', 'e', 's', 'w']
 const CORNERS: ResizeHandle[] = ['nw', 'ne', 'se', 'sw']
-
-const ARROW_KEYS: Record<string, [number, number]> = {
-	ArrowLeft: [-1, 0],
-	ArrowRight: [1, 0],
-	ArrowUp: [0, -1],
-	ArrowDown: [0, 1]
-}
 
 export interface CropHandlesProps {
 	canvasBounds: Bounds

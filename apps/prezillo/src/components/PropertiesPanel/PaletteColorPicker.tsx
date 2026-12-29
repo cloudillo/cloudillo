@@ -142,8 +142,8 @@ export function PaletteColorPicker({
 		(newOpacity: number) => {
 			onOpacityChange?.(newOpacity)
 
-			// If using palette ref, update the ref with new opacity
-			if (isPaletteValue && paletteRef) {
+			// If using palette ref, update the ref with new opacity; an unknown slot stays as it is
+			if (isPaletteValue && paletteRef?.slotId) {
 				const ref = createPaletteRef(
 					paletteRef.slotId,
 					newOpacity !== 1 ? newOpacity : undefined,

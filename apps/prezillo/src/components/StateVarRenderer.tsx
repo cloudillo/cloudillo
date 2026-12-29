@@ -29,13 +29,16 @@ export interface StateVarRendererProps {
 		userCount: number
 		// Future: currentTime?: Date, slideNumber?: number, totalSlides?: number
 	}
+	/** Object id, for `animation/play.ts` */
+	'data-anim-shape'?: string
 }
 
 export function StateVarRenderer({
 	object,
 	textStyle,
 	bounds,
-	stateValues
+	stateValues,
+	'data-anim-shape': animShape
 }: StateVarRendererProps) {
 	// Use bounds if provided, otherwise use object properties
 	const x = bounds?.x ?? object.x
@@ -54,7 +57,14 @@ export function StateVarRenderer({
 	}, [object.varType, stateValues])
 
 	return (
-		<foreignObject x={x} y={y} width={width} height={height} style={{ overflow: 'visible' }}>
+		<foreignObject
+			x={x}
+			y={y}
+			width={width}
+			height={height}
+			style={{ overflow: 'visible' }}
+			data-anim-shape={animShape}
+		>
 			<div
 				style={{
 					width: '100%',

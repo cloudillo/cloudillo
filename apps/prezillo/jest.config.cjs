@@ -9,5 +9,7 @@ module.exports = createJestConfig({
 		'^svg2pdf\\.js$': 'svg2pdf.js/dist/svg2pdf.es.min.js',
 		'^(\\.{1,2}/.*)\\.js$': '$1'
 	},
-	extensionsToTreatAsEsm: ['.ts', '.tsx']
+	extensionsToTreatAsEsm: ['.ts', '.tsx'],
+	// The base config matches `.test.ts` only
+	testMatch: ['**/__tests__/**/*.test.ts', '**/__tests__/**/*.test.tsx']
 })

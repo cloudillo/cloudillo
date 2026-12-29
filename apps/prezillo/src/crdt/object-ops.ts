@@ -14,8 +14,8 @@ import { getContainerChildren } from './document'
 import type { ContainerId, ObjectId, ViewId } from './ids'
 import { generateObjectId } from './ids'
 import {
-	copyInheritedText,
 	detachedObject,
+	detachFromPrototype,
 	getInstancesOfPrototype,
 	getResolvedWh,
 	getResolvedXy,
@@ -24,6 +24,12 @@ import {
 } from './prototype-ops'
 import type * as Runtime from './runtime-types'
 import type { PrezilloObject } from './runtime-types'
+import {
+	copyObjectEntries,
+	deleteObjectEntries,
+	dropInheritedHide,
+	settleInherited
+} from './step-ops'
 import type {
 	ArrowDef,
 	ChildRef,
@@ -316,6 +322,7 @@ const SIMPLE_STORED_FIELDS: Record<
 	visible: { stored: 'v', isDefault: (v) => v === true, canonical: false, inherited: true },
 	locked: { stored: 'k', isDefault: (v) => v === false, canonical: true, inherited: true },
 	hidden: { stored: 'hid', isDefault: (v) => v === false, canonical: true, inherited: true },
+	pinned: { stored: 'pin', isDefault: (v) => !v, canonical: true, inherited: true },
 	name: { stored: 'n', isDefault: (v) => !v },
 	pageId: { stored: 'vi', isDefault: (v) => !v },
 	parentId: { stored: 'p', isDefault: (v) => !v },
@@ -780,6 +787,8 @@ export function updateObjectPivot(
  *
  * @param newPageId - Target page (null = make floating with global coords)
  * @param options.preserveGlobalPosition - If true (default), converts coords to keep visual position
+ *
+ * The object's step entries belong to the steps of the page it leaves, so they are deleted.
  */
 export function updateObjectPageAssociation(
 	yDoc: Y.Doc,
@@ -836,6 +845,7 @@ export function updateObjectPageAssociation(
 			delete updated.vi
 		}
 
+		deleteObjectEntries(doc, [objectId])
 		doc.o.set(objectId, updated)
 	}, yDoc.clientID)
 }
@@ -952,7 +962,7 @@ export function updateObjectTextStyle(
 }
 
 /**
- * Delete an object
+ * Delete an object with its step entries
  */
 export function deleteObject(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: ObjectId): void {
 	const object = doc.o.get(objectId)
@@ -961,6 +971,8 @@ export function deleteObject(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: Obje
 	// Template instances cannot be deleted - hide them instead
 	if (object.proto && object.vi) {
 		yDoc.transact(() => {
+			// An `in` effect or a recorded visibility would show it again
+			deleteObjectEntries(doc, [objectId])
 			const updated = { ...object, hid: true as const }
 			doc.o.set(objectId, updated)
 		}, yDoc.clientID)
@@ -984,6 +996,7 @@ export function deleteObject(yDoc: Y.Doc, doc: YPrezilloDocument, objectId: Obje
 		}
 
 		// Delete object
+		deleteObjectEntries(doc, [objectId])
 		doc.o.delete(objectId)
 	}, yDoc.clientID)
 }
@@ -1003,6 +1016,10 @@ export function deletePrototypeWithInstances(
 	const templateId = getTemplateIdForPrototype(doc, prototypeId)
 
 	yDoc.transact(() => {
+		deleteObjectEntries(
+			doc,
+			strategy === 'delete-instances' ? [...instances, prototypeId] : [prototypeId]
+		)
 		if (strategy === 'delete-instances') {
 			// Delete all instances first
 			for (const instanceId of instances) {
@@ -1024,15 +1041,8 @@ export function deletePrototypeWithInstances(
 			}
 		} else {
 			// Detach: copy prototype values to instances
-			const prototype = doc.o.get(prototypeId)
-			if (prototype) {
-				for (const instanceId of instances) {
-					const instance = doc.o.get(instanceId)
-					if (!instance) continue
-					copyInheritedText(doc, instanceId)
-
-					doc.o.set(instanceId, detachedObject(instance, prototype))
-				}
+			if (doc.o.has(prototypeId)) {
+				for (const instanceId of instances) detachFromPrototype(doc, instanceId)
 			}
 		}
 
@@ -1213,10 +1223,18 @@ export function toggleObjectHidden(yDoc: Y.Doc, doc: YPrezilloDocument, objectId
 	if (object) updateObject(yDoc, doc, objectId, { hidden: !object.hidden })
 }
 
+/** `cf` of a copy of `src`: [copied from, first original], or one id when they are the same */
+export function copyHistory(srcId: string, src: StoredObject): [string] | [string, string] {
+	// Not trusted: peers may write anything
+	const original: unknown = Array.isArray(src.cf) ? src.cf.at(-1) : undefined
+	return typeof original === 'string' && original !== srcId ? [srcId, original] : [srcId]
+}
+
 /**
  * Duplicate an object
  * @param targetViewId - If provided and object has no pageId, place duplicate on this view
  *                       This is important for duplicating prototype objects (templates)
+ * @param options.copyEntries - Copy what the object does in the steps of its slide (default true)
  */
 export function duplicateObject(
 	yDoc: Y.Doc,
@@ -1224,7 +1242,8 @@ export function duplicateObject(
 	objectId: ObjectId,
 	offsetX: number = 20,
 	offsetY: number = 20,
-	targetViewId?: ViewId
+	targetViewId?: ViewId,
+	options: { copyEntries?: boolean } = {}
 ): ObjectId | undefined {
 	const object = doc.o.get(objectId)
 	if (!object) return undefined
@@ -1234,11 +1253,11 @@ export function duplicateObject(
 	if (isKnownObjectType(object.t) && !(xy && getResolvedWh(doc, object))) return undefined
 
 	// A clone of the stored record, so palette references survive; an instance becomes standalone
-	const copy = object.proto
-		? detachedObject(object, doc.o.get(object.proto))
-		: ({ ...object } as StoredObject)
+	const proto = object.proto ? doc.o.get(object.proto) : undefined
+	let copy = object.proto ? detachedObject(object, proto) : ({ ...object } as StoredObject)
 	if (xy) copy.xy = [xy[0] + offsetX, xy[1] + offsetY]
 	if (copy.n) copy.n = `${copy.n} (copy)`
+	copy.cf = copyHistory(objectId, object)
 
 	// Prototypes have no page of their own: their duplicate goes on the current one
 	const viewId = object.vi ?? targetViewId
@@ -1253,6 +1272,19 @@ export function duplicateObject(
 			delete copy.tx
 			doc.rt.set(newId, text)
 			if (source?.length) text.applyDelta(source.toDelta())
+		}
+		// Without a slide of its own the source is in no step
+		if (object.vi && options.copyEntries !== false) {
+			// `settleInherited` reads the object from `doc.o`, still as an instance
+			if (proto) doc.o.set(newId, object)
+			copyObjectEntries(doc, new Map([[objectId, newId]]), { offset: [offsetX, offsetY] })
+			if (proto) {
+				// A position reset to the template's has to move by the offset too
+				const { xy } = proto
+				const shifted = xy ? { ...proto, xy: [xy[0] + offsetX, xy[1] + offsetY] } : proto
+				settleInherited(doc, newId, shifted as StoredObject)
+				copy = dropInheritedHide(doc, objectId, object, copy)
+			}
 		}
 		doc.o.set(newId, copy)
 
@@ -1423,6 +1455,7 @@ export function fixDocumentIssues(
 			switch (issue.type) {
 				case 'orphaned-instance': {
 					// Delete the orphaned instance
+					deleteObjectEntries(doc, [issue.objectId])
 					doc.o.delete(issue.objectId)
 					// Remove from root children
 					const rootArray = doc.r.toArray()
@@ -1449,6 +1482,7 @@ export function fixDocumentIssues(
 					// Clear the invalid view reference
 					const obj = doc.o.get(issue.objectId)
 					if (obj) {
+						deleteObjectEntries(doc, [issue.objectId])
 						const updated = { ...obj }
 						delete updated.vi
 						doc.o.set(issue.objectId, updated as StoredObject)

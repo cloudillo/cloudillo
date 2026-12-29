@@ -16,6 +16,8 @@ import { ViewPropertiesPanel } from './ViewPropertiesPanel'
 
 export interface PropertyEditorProps extends CanvasModeProps {
 	doc: YPrezilloDocument
+	/** The real document, also while `doc` is that of a step */
+	baseDoc: YPrezilloDocument
 	yDoc: Y.Doc
 	selectedIds: Set<ObjectId>
 	activeViewId?: ViewId
@@ -37,10 +39,16 @@ export interface PropertyEditorProps extends CanvasModeProps {
 	/** Opens the file picker to swap the file of an image */
 	onReplaceImage?: (id: ObjectId) => void
 	onCropImage?: (id: ObjectId) => void
+	/** null = *Slide* */
+	activeStepId: string | null
+	onSelectStep: (id: string | null) => void
+	/** Plays the step once on the canvas */
+	onPlayStep: (id: string) => void
 }
 
 export function PropertyEditor({
 	doc,
+	baseDoc,
 	yDoc,
 	selectedIds,
 	activeViewId,
@@ -54,8 +62,12 @@ export function PropertyEditor({
 	onNotice,
 	onEnterMode,
 	canvasMode,
+	stepActive,
 	onReplaceImage,
-	onCropImage
+	onCropImage,
+	activeStepId,
+	onSelectStep,
+	onPlayStep
 }: PropertyEditorProps) {
 	const { t } = useTranslation()
 	// Subscribe to object changes - useY returns a version number that changes on updates
@@ -90,10 +102,12 @@ export function PropertyEditor({
 			<div className="c-vbox">
 				<div className="c-property-editor-header">Page {viewIndex}</div>
 				<ViewPropertiesPanel
-					doc={doc}
+					doc={baseDoc}
 					yDoc={yDoc}
 					activeViewId={activeViewId}
 					synced={synced}
+					activeStepId={activeStepId}
+					onPlayStep={onPlayStep}
 				/>
 			</div>
 		)
@@ -121,7 +135,13 @@ export function PropertyEditor({
 			onEnterMode={onEnterMode}
 			canvasMode={canvasMode}
 			onReplaceImage={onReplaceImage}
+			stepActive={stepActive}
 			onCropImage={onCropImage}
+			baseDoc={baseDoc}
+			activeViewId={activeViewId}
+			activeStepId={activeStepId}
+			onSelectStep={onSelectStep}
+			onPlayStep={onPlayStep}
 		/>
 	)
 }

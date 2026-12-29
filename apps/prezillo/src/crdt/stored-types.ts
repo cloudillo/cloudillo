@@ -18,6 +18,8 @@
  * - v  = visible (only stored if false)
  * - k  = locked (only stored if true)
  * - hid = hidden (only stored if true)
+ * - pin = pinned to the screen, a slide's camera does not move it (only stored if true)
+ * - cf = copy history [copied from, first original]
  * - n  = name
  * - s  = style (shape style, applied on top of si chain)
  * - ts = text style (applied on top of ti chain)
@@ -152,6 +154,9 @@ export interface StoredObjectBase {
 	v?: false // visible (omit if true)
 	k?: true // locked (omit if false)
 	hid?: true // hidden (omit if false) - visible in edit mode at 50% opacity, invisible in presentation
+	pin?: true // pinned to the screen (omit if false)
+	// [copied from, first original], one id when equal; not read yet, for future slide transitions
+	cf?: [string] | [string, string]
 	n?: string // name
 	// Style system - resolution: defaults → si/ti chain → s/ts
 	si?: string // shapeStyleId (reference to global style)
@@ -442,6 +447,45 @@ export interface StoredStyle {
 	lb?: string // listBullet
 }
 
+// Steps of a slide
+export interface StoredStep {
+	v: string // view id
+	k: number // order within the slide, ties sort by id
+	auto?: true // starts by itself after the previous step (omit = on click)
+	w?: number // wait before an automatic start, ms
+}
+
+export type CurveCode = 'b' | 'l' // bouncy, linear; omitted = smooth
+
+export interface StoredTiming {
+	at?: number // start within the step, ms (omit if 0)
+	d?: number // duration, ms (omit if 600)
+	cv?: CurveCode
+}
+
+// Changed properties of an object, from this step on
+export interface StoredChange extends StoredTiming {
+	// Stored field names; `s` and `ts` hold only the changed sub-fields. `null` = key absent
+	set: Record<string, unknown>
+	// Control point of a quadratic movement curve, relative to the middle of the straight line
+	p?: [number, number]
+}
+
+export interface StoredEffect extends StoredTiming {
+	e: string // effect code, see animation/keyframes.ts; an unknown one plays as a fade
+	m?: 'in' | 'out'
+	dir?: 'l' | 'r' | 'u' | 'd'
+	n?: number // repeat count (omit if 1), 0 = until the next step
+}
+
+export interface StoredCamera extends StoredTiming {
+	c: [number, number] // center, relative to the slide's origin
+	z: number // zoom, 1 = whole slide
+	r?: number // rotation
+}
+
+export type StoredStepEntry = StoredChange | StoredEffect | StoredCamera
+
 // Document structure with Yjs types
 export interface YPrezilloDocument {
 	o: Y.Map<StoredObject> // objects (high volume)
@@ -459,6 +503,10 @@ export interface YPrezilloDocument {
 	// Template system
 	tpl: Y.Map<StoredTemplate> // templates (background + guides)
 	tpo: Y.Map<Y.Array<string>> // template prototype objects: templateId → [objectId, ...]
+	// Steps
+	sp: Y.Map<StoredStep> // steps by step id
+	// `<stepId>/<objectId>` change, `<stepId>/<objectId>/<suffix>` effect, `<stepId>/@camera` camera
+	se: Y.Map<StoredStepEntry>
 }
 
 // vim: ts=4

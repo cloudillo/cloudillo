@@ -46,9 +46,21 @@ export interface ImageRendererProps {
 		width: number
 		height: number
 	}
+	/** The largest size the steps give it: picks one rendition for all of them */
+	maxSize?: [number, number]
+	/** Object id, for `animation/play.ts`; goes to the image and its crop */
+	'data-anim-shape'?: string
 }
 
-export function ImageRenderer({ object, ownerTag, token, scale = 1, bounds }: ImageRendererProps) {
+export function ImageRenderer({
+	object,
+	ownerTag,
+	token,
+	scale = 1,
+	bounds,
+	maxSize,
+	'data-anim-shape': animShape
+}: ImageRendererProps) {
 	const { t } = useTranslation()
 	// Use bounds if provided, otherwise use object properties
 	const x = bounds?.x ?? object.x
@@ -57,13 +69,17 @@ export function ImageRenderer({ object, ownerTag, token, scale = 1, bounds }: Im
 	const height = bounds?.height ?? object.height
 	const { fileId, crop } = object
 	const image = fullImageBounds({ x, y, width, height }, crop)
+	const largest = fullImageBounds(
+		{ x, y, width: maxSize?.[0] ?? width, height: maxSize?.[1] ?? height },
+		crop
+	)
 	const clipId = `image-crop-${React.useId().replace(/[^\w-]/g, '')}`
 
 	const { url: imageUrl, state } = useFileImage(
 		ownerTag,
 		fileId,
-		image.width * scale,
-		image.height * scale,
+		largest.width * scale,
+		largest.height * scale,
 		token
 	)
 
@@ -134,7 +150,7 @@ export function ImageRenderer({ object, ownerTag, token, scale = 1, bounds }: Im
 			{/* Not a nested <svg>: dragging measures the `ownerSVGElement` of what was pressed */}
 			{crop && (
 				<clipPath id={clipId}>
-					<rect x={x} y={y} width={width} height={height} />
+					<rect x={x} y={y} width={width} height={height} data-anim-shape={animShape} />
 				</clipPath>
 			)}
 
@@ -142,6 +158,7 @@ export function ImageRenderer({ object, ownerTag, token, scale = 1, bounds }: Im
 			{imageUrl && (
 				<image
 					href={imageUrl}
+					data-anim-shape={animShape}
 					x={image.x}
 					y={image.y}
 					width={image.width}

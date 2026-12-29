@@ -22,6 +22,8 @@ export interface ImageSectionProps {
 	/** Enters crop mode; missing while the image can't enter it */
 	onCropImage?: (id: ObjectId) => void
 	canvasMode?: CanvasMode | null
+	/** A step is selected: the crop can only be edited on *Slide* */
+	stepActive?: boolean
 }
 
 /** Mount it with the object id as its `key`: it holds an alt text that is not written yet */
@@ -31,7 +33,8 @@ export function ImageSection({
 	object,
 	onReplaceImage,
 	onCropImage,
-	canvasMode
+	canvasMode,
+	stepActive
 }: ImageSectionProps) {
 	const { t } = useTranslation()
 	const edit = useEdit()
@@ -39,6 +42,7 @@ export function ImageSection({
 	// Writes made during a canvas mode belong to its one undo step
 	const mergeKey = canvasMode?.id === id ? canvasMode.mergeKey : undefined
 	const pictureLock = useLockableProperty(yDoc, doc, id, 'picture')
+	const cropBlocked = stepActive ? t('Edit on Slide') : undefined
 	const altLock = useLockableProperty(yDoc, doc, id, 'alt')
 
 	// Written on blur, so that typing is one undo step
@@ -85,7 +89,8 @@ export function ImageSection({
 				{onCropImage && (
 					<Button
 						size="sm"
-						disabled={canvasMode?.kind === 'crop'}
+						disabled={canvasMode?.kind === 'crop' || undefined}
+						disabledReason={cropBlocked}
 						onClick={() => onCropImage(id)}
 					>
 						{t('Crop')}
@@ -94,6 +99,7 @@ export function ImageSection({
 				{object.crop && (
 					<Button
 						size="sm"
+						disabledReason={cropBlocked}
 						onClick={() =>
 							edit(() => updateObject(yDoc, doc, id, { crop: undefined }), mergeKey)
 						}
@@ -103,7 +109,8 @@ export function ImageSection({
 				)}
 				<InheritMarker
 					kind="appearance"
-					isInstance={pictureLock.isInstance}
+					// The reset would change the crop
+					isInstance={pictureLock.isInstance && (pictureLock.isLocked || !stepActive)}
 					isLocked={pictureLock.isLocked}
 					onReset={() =>
 						edit(() => resetPropertyGroup(yDoc, doc, id, 'picture'), mergeKey)

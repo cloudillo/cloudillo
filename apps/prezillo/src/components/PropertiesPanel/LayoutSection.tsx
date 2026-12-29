@@ -8,7 +8,8 @@ import {
 	IcUnlink,
 	NumberInput,
 	Popover,
-	PropertySection
+	PropertySection,
+	Toggle
 } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,10 +19,12 @@ import type { Bounds, ObjectId, PrezilloObject, YPrezilloDocument } from '../../
 import {
 	getAbsoluteBounds,
 	moveGroup,
+	resetChangesSlide,
 	resizeObject,
 	rotateEach,
 	scaleGroup,
 	selectionBox,
+	updateObject,
 	updateObjectPivot,
 	updateObjectPosition,
 	updateObjectRotation
@@ -29,7 +32,14 @@ import {
 import { useLockableProperty } from '../../hooks'
 import { useEdit } from '../../hooks/useEdit'
 import { AlignDistributeRow } from './AlignDistributeRow'
-import { commonValue, MIXED, type SelectionProps, unmixed, useSelectionEdit } from './common-value'
+import {
+	commonValue,
+	MIXED,
+	parseNumber,
+	type SelectionProps,
+	unmixed,
+	useSelectionEdit
+} from './common-value'
 import { InheritMarker } from './InheritMarker'
 import type { CanvasModeProps } from './PrezilloPropertiesPanel'
 
@@ -37,7 +47,7 @@ export interface LayoutSectionProps extends SelectionProps, CanvasModeProps {}
 
 /** Position, size and rotation: of one object, or of the box around several */
 export function LayoutSection(props: LayoutSectionProps) {
-	const { doc, yDoc, objects, onEnterMode, canvasMode } = props
+	const { doc, yDoc, objects, onEnterMode, canvasMode, stepActive } = props
 	const { t } = useTranslation()
 	// Keyed: the aspect lock and half-typed values belong to the selection
 	const key = objects.map(({ id }) => id).join()
@@ -52,15 +62,40 @@ export function LayoutSection(props: LayoutSectionProps) {
 					object={objects[0]}
 					onEnterMode={onEnterMode}
 					canvasMode={canvasMode}
+					stepActive={stepActive}
 				/>
 			) : (
 				<GroupLayout key={key} {...props} />
 			)}
+			<PinRow {...props} />
 		</PropertySection>
 	)
 }
 
-const parseNumber = (text: string) => Number.parseFloat(text)
+/** A pinned object ignores the camera of the steps */
+function PinRow(props: SelectionProps) {
+	const { doc, yDoc, objects } = props
+	const { t } = useTranslation()
+	const { overrideEach, groupMarker } = useSelectionEdit(props)
+	const pinned = commonValue(objects, (object) => !!object.pinned)
+
+	return (
+		<div className="c-property-row">
+			<Toggle
+				className="flex-fill"
+				label={
+					pinned === MIXED ? `${t('Pin to screen')} · ${t('Mixed')}` : t('Pin to screen')
+				}
+				checked={pinned === true}
+				onChange={(evt) => {
+					const next = evt.target.checked
+					overrideEach('pin', ({ id }) => updateObject(yDoc, doc, id, { pinned: next }))
+				}}
+			/>
+			<InheritMarker kind="appearance" {...groupMarker('pin')} />
+		</div>
+	)
+}
 
 /** Skips the objects whose geometry is locked, so the box may not reach the typed value */
 function GroupLayout(props: LayoutSectionProps) {
@@ -183,7 +218,14 @@ interface ObjectLayoutProps extends CanvasModeProps {
 	object: PrezilloObject
 }
 
-function ObjectLayout({ doc, yDoc, object, onEnterMode, canvasMode }: ObjectLayoutProps) {
+function ObjectLayout({
+	doc,
+	yDoc,
+	object,
+	onEnterMode,
+	canvasMode,
+	stepActive
+}: ObjectLayoutProps) {
 	const { t } = useTranslation()
 	const edit = useEdit()
 	const objectId = object.id as ObjectId
@@ -283,7 +325,11 @@ function ObjectLayout({ doc, yDoc, object, onEnterMode, canvasMode }: ObjectLayo
 				/>
 				<InheritMarker
 					kind="geometry"
-					isInstance={size.isInstance}
+					// The reset would change the crop
+					isInstance={
+						size.isInstance &&
+						(size.isLocked || !(stepActive && resetChangesSlide(doc, objectId, 'size')))
+					}
 					isLocked={size.isLocked}
 					onUnlock={size.handleUnlock}
 					onReset={size.handleReset}
@@ -313,23 +359,30 @@ function ObjectLayout({ doc, yDoc, object, onEnterMode, canvasMode }: ObjectLayo
 					y={object.pivotY}
 					// Changing the pivot of a rotated object also moves it
 					disabledReason={
-						object.rotation !== 0 && position.isDisabled
-							? t('Unlock the position to change the pivot of a rotated object.')
-							: undefined
+						stepActive
+							? t('Edit on Slide')
+							: object.rotation !== 0 && position.isDisabled
+								? t('Unlock the position to change the pivot of a rotated object.')
+								: undefined
 					}
 					onChange={(x, y, mergeKey) => {
+						// The popover can be open when the step is selected
+						if (stepActive) return
 						const write = () => updateObjectPivot(yDoc, doc, objectId, x, y)
 						// Part of the undo step of the mode
 						if (pivotMode) edit(write, pivotMode.mergeKey)
 						else pivot.editUnlocking(write, mergeKey && `${objectId}:${mergeKey}`)
 					}}
 					onEditOnCanvas={
-						onEnterMode && !pivotMode ? () => onEnterMode('pivot', objectId) : undefined
+						onEnterMode && !pivotMode && !stepActive
+							? () => onEnterMode('pivot', objectId)
+							: undefined
 					}
 				/>
 				<InheritMarker
 					kind="appearance"
-					isInstance={pivot.isInstance}
+					// The reset would change the pivot
+					isInstance={pivot.isInstance && (pivot.isLocked || !stepActive)}
 					isLocked={pivot.isLocked}
 					onReset={pivot.handleReset}
 				/>

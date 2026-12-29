@@ -13,11 +13,16 @@ import type { ViewNode } from '../crdt'
 // Template highlight color (matches TemplateFrame)
 const TEMPLATE_HIGHLIGHT_COLOR = '#9b59b6'
 
+/** Marks on the canvas while a step is selected; defined in style.css */
+export const STEP_COLOR = 'var(--prezillo-step)'
+
 export interface ViewFrameProps {
 	view: ViewNode
 	isActive: boolean
 	isSelected?: boolean
 	isHighlightedByTemplate?: boolean
+	/** The slide is shown at a step: coloured edge */
+	atStep?: boolean
 	onClick: () => void
 }
 
@@ -26,6 +31,7 @@ export function ViewFrame({
 	isActive,
 	isSelected,
 	isHighlightedByTemplate,
+	atStep,
 	onClick
 }: ViewFrameProps) {
 	// Generate unique gradient ID for this view
@@ -134,6 +140,19 @@ export function ViewFrame({
 				strokeWidth={isSelected ? 3 : isHighlightedByTemplate ? 2 : isActive ? 2 : 1}
 				strokeDasharray={isSelected ? 'none' : isActive ? '8,4' : 'none'}
 			/>
+
+			{atStep && (
+				<rect
+					x={view.x}
+					y={view.y}
+					width={view.width}
+					height={view.height}
+					fill="none"
+					stroke={STEP_COLOR}
+					strokeWidth={3}
+					vectorEffect="non-scaling-stroke"
+				/>
+			)}
 
 			{/* View name label */}
 			<text

@@ -18,7 +18,7 @@ import { presenceColor } from '@cloudillo/core'
 import type { LivePresence } from '@cloudillo/crdt'
 import type { Awareness } from 'y-protocols/awareness'
 
-import type { ViewId } from './crdt/index.js'
+import { type PositionAnchor, readPeerPosition, type ViewId } from './crdt/index.js'
 
 /** Awareness state type - y-protocols getStates() returns untyped records */
 type AwarenessState = Record<string, unknown>
@@ -52,6 +52,10 @@ export interface PrezilloPresence {
 	presenting?: {
 		viewId: ViewId
 		viewIndex: number
+		step?: number // position on the slide; older clients omit it
+		stepId?: string // the step of that position, which counts more than the number
+		para?: number // index among the positions of that step; omitted = 0
+		done?: true // the step playing at this position was finished early
 		isOwner: boolean
 		startedAt: number // timestamp for ordering multiple presenters
 	}
@@ -79,6 +83,14 @@ export interface PresenterInfo {
 	}
 	viewId: ViewId
 	viewIndex: number
+	/** Position on the slide; undefined = unknown (older client) */
+	step?: number
+	/** The step of that position; undefined = none, or an older client */
+	stepId?: string
+	/** Index among the positions of that step */
+	para?: number
+	/** The step playing at this position was finished early */
+	done?: true
 	isOwner: boolean
 	startedAt: number
 }
@@ -168,6 +180,7 @@ export function setPresenting(
 	awareness.setLocalStateField('presenting', {
 		viewId,
 		viewIndex,
+		step: 0,
 		isOwner,
 		startedAt: Date.now()
 	})
@@ -187,20 +200,25 @@ export function setViewPresence(awareness: Awareness, viewId: ViewId | null): vo
 	awareness.setLocalStateField('view', viewId ?? undefined)
 }
 
-/**
- * Update the current view while presenting (when navigating slides)
- */
+/** Update the slide and position while presenting; `done` = the step there was finished early */
 export function updatePresentingView(
 	awareness: Awareness,
 	viewId: ViewId,
-	viewIndex: number
+	viewIndex: number,
+	{ position, stepId, paragraph }: PositionAnchor,
+	done: boolean
 ): void {
 	const currentState = awareness.getLocalState()
 	if (currentState?.presenting) {
 		awareness.setLocalStateField('presenting', {
 			...currentState.presenting,
 			viewId,
-			viewIndex
+			viewIndex,
+			step: position,
+			// Always written: the spread above holds those of the previous position
+			stepId,
+			para: paragraph,
+			done: done || undefined
 		})
 	}
 }
@@ -215,11 +233,15 @@ export function getActivePresenters(awareness: Awareness): PresenterInfo[] {
 	;(states as Map<number, AwarenessState | null>).forEach((state, clientId) => {
 		const s = state as PrezilloPresence | null
 		if (s?.presenting && s?.user) {
+			// Peer-controlled: may hold anything
+			const { done } = s.presenting
 			presenters.push({
 				clientId,
 				user: s.user,
 				viewId: s.presenting.viewId,
 				viewIndex: s.presenting.viewIndex,
+				...readPeerPosition(s.presenting),
+				done: done === true ? true : undefined,
 				isOwner: s.presenting.isOwner,
 				startedAt: s.presenting.startedAt
 			})

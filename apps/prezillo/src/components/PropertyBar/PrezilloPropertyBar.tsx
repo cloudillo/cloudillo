@@ -62,7 +62,8 @@ export function PrezilloPropertyBar({
 	editingTextId,
 	onNotice,
 	onEnterMode,
-	canvasMode
+	canvasMode,
+	stepActive
 }: PrezilloPropertyBarProps) {
 	const { t } = useTranslation()
 	useY(doc.o)
@@ -118,6 +119,7 @@ export function PrezilloPropertyBar({
 						objects={objects}
 						commands={commands}
 						onEnterMode={onEnterMode}
+						stepActive={stepActive}
 						onCropImage={onCropImage}
 					/>
 				)

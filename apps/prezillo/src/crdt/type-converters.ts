@@ -388,6 +388,8 @@ function expandUnknown(id: string, raw: Record<string, unknown>): Runtime.Unknow
 		visible: raw.v !== false,
 		locked: raw.k === true,
 		hidden: raw.hid === true,
+		pinned: raw.pin === true,
+		copiedFrom: raw.cf as Runtime.PrezilloObjectBase['copiedFrom'],
 		name: typeof raw.n === 'string' ? raw.n : undefined
 	}
 }
@@ -410,6 +412,7 @@ function compactUnknown(runtime: Runtime.UnknownObject): Stored.StoredObject {
 	setIfChanged(stored, 'k', runtime.locked, read.locked, (v) => v === false)
 	setIfChanged(stored, 'v', runtime.visible, read.visible, (v) => v === true)
 	setIfChanged(stored, 'hid', runtime.hidden, read.hidden, (v) => v === false)
+	setIfChanged(stored, 'pin', runtime.pinned, read.pinned, (v) => !v)
 	setIfChanged(stored, 'n', runtime.name, read.name, (v) => !v)
 	return stored as unknown as Stored.StoredObject
 }
@@ -446,6 +449,8 @@ export function expandObject(id: string, stored: Stored.StoredObject): Runtime.P
 		visible: stored.v !== false,
 		locked: stored.k === true,
 		hidden: stored.hid === true,
+		pinned: stored.pin === true,
+		copiedFrom: stored.cf,
 		name: stored.n,
 		shapeStyleId: stored.si ? toStyleId(stored.si) : undefined,
 		textStyleId: stored.ti ? toStyleId(stored.ti) : undefined,
@@ -627,6 +632,8 @@ export function compactObject(runtime: Runtime.PrezilloObject): Stored.StoredObj
 	if (!runtime.visible) base.v = false
 	if (runtime.locked) base.k = true
 	if (runtime.hidden) base.hid = true
+	if (runtime.pinned) base.pin = true
+	if (runtime.copiedFrom) base.cf = runtime.copiedFrom
 	if (runtime.name) base.n = runtime.name
 	if (runtime.shapeStyleId) base.si = runtime.shapeStyleId
 	if (runtime.textStyleId) base.ti = runtime.textStyleId
@@ -975,7 +982,10 @@ export function isPaletteRef(value: unknown): value is Stored.StoredPaletteRef {
  */
 export function expandPaletteRef(stored: Stored.StoredPaletteRef): Runtime.PaletteRef {
 	return {
-		slotId: PALETTE_SLOT_MAP[stored.pi],
+		// Not every value from a peer is a slot: a newer client may have more of them
+		slotId: Object.hasOwn(PALETTE_SLOT_MAP, stored.pi)
+			? PALETTE_SLOT_MAP[stored.pi]
+			: undefined,
 		opacity: stored.o,
 		tint: stored.t
 	}

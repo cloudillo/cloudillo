@@ -166,7 +166,7 @@ export function resolvePaletteRef(palette: Palette, ref: PaletteRef): ResolvedCo
 	const tint = ref.tint ?? 0
 
 	// Check if it's a gradient slot
-	if (isGradientSlot(slot)) {
+	if (slot && isGradientSlot(slot)) {
 		const gradient = palette[slot]
 		if (gradient) {
 			// Apply tint to gradient stops if needed
@@ -179,7 +179,7 @@ export function resolvePaletteRef(palette: Palette, ref: PaletteRef): ResolvedCo
 				paletteSlot: slot
 			}
 		}
-	} else {
+	} else if (slot) {
 		// Color slot
 		const colorEntry = palette[slot as PaletteColorSlotName]
 		if (colorEntry) {
@@ -198,7 +198,7 @@ export function resolvePaletteRef(palette: Palette, ref: PaletteRef): ResolvedCo
 		}
 	}
 
-	// Fallback if slot not found
+	// Fallback if slot not found or not known
 	return {
 		type: 'solid',
 		color: '#cccccc',

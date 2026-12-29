@@ -22,9 +22,15 @@ import { createRoot } from 'react-dom/client'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 
-import { PresentationSlide } from './components/PresentationMode'
-import type { YPrezilloDocument } from './crdt'
+import {
+	FIRST_SLIDE,
+	PresentationSlide,
+	type ReceivedSlide,
+	receiveSlide
+} from './components/PresentationMode'
+import { resolvePosition, type YPrezilloDocument } from './crdt'
 import { getOrCreateDocument } from './crdt/document'
+import { useSlideSteps } from './hooks/useSlidePlayback'
 import { useViews } from './hooks/useViews'
 import { type BlankMode, decode, type PresentationMsg } from './presentation-channel'
 
@@ -48,21 +54,22 @@ interface Session {
 function ReceiverSlides({
 	session,
 	token,
-	index,
+	slide,
 	pointer,
 	blank,
 	poll
 }: {
 	session: Session
 	token: string
-	index: number
+	slide: ReceivedSlide
 	pointer: { x: number; y: number } | null
 	blank: BlankMode | null
 	poll: Extract<PresentationMsg, { type: 'poll' }> | null
 }) {
 	const views = useViews(session.doc)
 	const presented = React.useMemo(() => views.filter((v) => !v.hidden), [views])
-	const view = presented[Math.min(index, presented.length - 1)]
+	const view = presented[Math.min(slide.index, presented.length - 1)]
+	const steps = useSlideSteps(session.doc, view?.id ?? null)
 	const voteCounts = React.useMemo(
 		() => (poll ? new Map(Object.entries(poll.counts)) : undefined),
 		[poll]
@@ -86,6 +93,13 @@ function ReceiverSlides({
 				sourceFileId={session.fileId}
 				isVisible
 				noEmbeds
+				position={resolvePosition(steps?.positions ?? [], {
+					position: slide.step,
+					stepId: slide.stepId,
+					paragraph: slide.para
+				})}
+				animate
+				finishTick={slide.finishTick}
 				voteCounts={voteCounts}
 				totalVotes={poll?.total}
 				winningFrames={poll?.winners}
@@ -117,7 +131,7 @@ function ReceiverSlides({
 function Receiver() {
 	const [session, setSession] = React.useState<Session | null>(null)
 	const [token, setToken] = React.useState('')
-	const [index, setIndex] = React.useState(0)
+	const [slide, setSlide] = React.useState(FIRST_SLIDE)
 	const [pointer, setPointer] = React.useState<{ x: number; y: number } | null>(null)
 	const [blank, setBlank] = React.useState<BlankMode | null>(null)
 	const [poll, setPoll] = React.useState<Extract<PresentationMsg, { type: 'poll' }> | null>(null)
@@ -147,7 +161,7 @@ function Receiver() {
 						// Another deck: drop the old session and its state
 						cur.provider.destroy()
 						cur.provider.doc.destroy()
-						setIndex(0)
+						setSlide(FIRST_SLIDE)
 						setPointer(null)
 						setBlank(null)
 						setPoll(null)
@@ -176,7 +190,7 @@ function Receiver() {
 					setToken(msg.token)
 					break
 				case 'slide':
-					setIndex(msg.index)
+					setSlide((prev) => receiveSlide(prev, msg))
 					break
 				case 'pointer':
 					setPointer(msg.at)
@@ -233,7 +247,7 @@ function Receiver() {
 				<ReceiverSlides
 					session={session}
 					token={token}
-					index={index}
+					slide={slide}
 					pointer={pointer}
 					blank={blank}
 					poll={poll}

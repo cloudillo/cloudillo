@@ -20,6 +20,7 @@ export {
 	PiProhibit as IcNone,
 	PiShapes as IcShape,
 	PiStar as IcSymbol,
+	PiStarFill as IcAnimated,
 	PiStop as IcStop,
 	PiTable as IcTable,
 	PiWrench as IcRepair

@@ -12,13 +12,15 @@ import { PREZILLO_MIN_SCHEMA, PREZILLO_SCHEMA } from '../schema'
 import type { ContainerId } from './ids'
 import { generateContainerId, generateStyleId, generateViewId, toObjectId } from './ids'
 import { DEFAULT_PALETTE } from './palette-ops'
-import { copyInheritedText, detachedObject } from './prototype-ops'
+import { detachFromPrototype } from './prototype-ops'
 import type {
 	ChildRef,
 	LegacyStoredView,
 	StoredContainer,
 	StoredObject,
 	StoredPalette,
+	StoredStep,
+	StoredStepEntry,
 	StoredStyle,
 	StoredTemplate,
 	StoredText,
@@ -57,7 +59,10 @@ export function getOrCreateDocument(
 		ch: yDoc.getMap<Y.Array<ChildRef>>('ch'),
 		// Template system
 		tpl: yDoc.getMap<StoredTemplate>('tpl'),
-		tpo: yDoc.getMap<Y.Array<string>>('tpo')
+		tpo: yDoc.getMap<Y.Array<string>>('tpo'),
+		// Steps
+		sp: yDoc.getMap<StoredStep>('sp'),
+		se: yDoc.getMap<StoredStepEntry>('se')
 	}
 
 	// Written by a newer schema, or older than the floor: read-only, no init, no migration
@@ -379,12 +384,7 @@ function repairTemplateRefs(yDoc: Y.Doc, doc: YPrezilloDocument): void {
 				doc.v.set(id, rest)
 			}
 		}
-		for (const id of objects) {
-			const obj = doc.o.get(id)
-			if (!obj?.proto) continue
-			copyInheritedText(doc, toObjectId(id))
-			doc.o.set(id, detachedObject(obj, doc.o.get(obj.proto)))
-		}
+		for (const id of objects) detachFromPrototype(doc, toObjectId(id))
 	})
 
 	console.log(

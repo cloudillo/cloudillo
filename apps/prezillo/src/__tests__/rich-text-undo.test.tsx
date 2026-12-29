@@ -281,7 +281,10 @@ it('RichTextDisplay and measureRichTextHeight build the same lines', () => {
 	const host = mount(<RichTextDisplay {...BOX} yText={text} />)
 	expect(measured).toContain('rt-list-bullet')
 	expect(measured).toContain('data-index="2"')
-	expect(host.querySelector('foreignObject > div > div')?.innerHTML).toBe(measured)
+	// The display inherits the colour of the block, so that a step can animate it
+	expect(host.querySelector('foreignObject > div > div')?.innerHTML).toBe(
+		measured.replaceAll('color: rgb(51, 51, 51)', 'color: inherit')
+	)
 })
 
 // vim: ts=4

@@ -6,6 +6,7 @@
  */
 
 import type { Gradient } from '@cloudillo/canvas-tools'
+import { randomId } from '@cloudillo/core'
 import * as Y from 'yjs'
 
 import { getContainerChildren, getDocumentMeta } from './document'
@@ -18,9 +19,10 @@ import {
 	toTemplateId,
 	toViewId
 } from './ids'
-import { removeChildRef } from './object-ops'
+import { copyHistory, removeChildRef } from './object-ops'
 import { copyRichText } from './prototype-ops'
 import type { ResolvedViewBackground, SnapGuide, ViewNode } from './runtime-types'
+import { copyObjectEntries, deleteObjectEntries, deleteStep, getSteps } from './step-ops'
 import type { ChildRef, LegacyStoredView, StoredView, YPrezilloDocument } from './stored-types'
 import { applyTemplateToView } from './template-ops'
 import {
@@ -135,7 +137,7 @@ export function updateView(
  * Delete a view.
  * Objects associated with this view (page-relative, incl. template instances) are deleted with it:
  * pages restack on delete, so anything left floating would land on the next page. Groups left
- * empty go too (layers stay).
+ * empty go too (layers stay), and so do the view's steps.
  */
 export function deleteView(yDoc: Y.Doc, doc: YPrezilloDocument, viewId: ViewId): void {
 	if (doc.vo.length <= 1) {
@@ -152,6 +154,14 @@ export function deleteView(yDoc: Y.Doc, doc: YPrezilloDocument, viewId: ViewId):
 			const children = parent ? doc.ch.get(parent) : doc.r
 			if (children) removeChildRef(children, [0, id])
 			doc.o.delete(id)
+		}
+		deleteObjectEntries(
+			doc,
+			doomed.map(([id]) => id)
+		)
+		// Not `getSteps`: broken steps of the view go too
+		for (const [id, step] of [...doc.sp.entries()]) {
+			if (step?.v === viewId) deleteStep(yDoc, doc, id)
 		}
 		// Remove groups left empty, walking up (layers are never removed)
 		const visited = new Set<string>()
@@ -210,7 +220,7 @@ export function reorderView(
 
 /**
  * Duplicate a view: copies the view record (template, background, border, ...), its
- * page-relative objects (incl. rich text and template instances) and speaker notes.
+ * page-relative objects (incl. rich text and template instances), speaker notes and steps.
  * Floating objects (no `vi`) only overlap the slide and are not copied.
  */
 export function duplicateView(
@@ -272,10 +282,9 @@ export function duplicateView(
 
 		for (const [id, copyId] of objMap) {
 			const obj = doc.o.get(id)!
-			doc.o.set(
-				copyId,
-				obj.p ? { ...obj, vi: newId, p: remap(obj.p) } : { ...obj, vi: newId }
-			)
+			const copy = { ...obj, vi: newId, cf: copyHistory(id, obj) }
+			if (obj.p) copy.p = remap(obj.p)
+			doc.o.set(copyId, copy)
 			const text = doc.rt.get(id)
 			if (text) doc.rt.set(copyId, copyRichText(text))
 			else if (obj.t === 'T') doc.rt.set(copyId, new Y.Text())
@@ -301,6 +310,14 @@ export function duplicateView(
 		}
 		for (const [id, copyId] of objMap) insertAbove(0, id, copyId, doc.o.get(id)!.p)
 		for (const [id, copyId] of groupMap) insertAbove(1, id, copyId, doc.c.get(id)!.p)
+
+		const stepMap = new Map<string, string>()
+		for (const { id, step } of getSteps(doc, viewId)) {
+			const copyId = randomId()
+			stepMap.set(id, copyId)
+			doc.sp.set(copyId, { ...step, v: newId })
+		}
+		copyObjectEntries(doc, objMap, { stepMap })
 	}, yDoc.clientID)
 	return newId
 }

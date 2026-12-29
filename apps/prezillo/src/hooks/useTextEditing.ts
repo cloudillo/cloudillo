@@ -83,7 +83,10 @@ export function useTextEditing({ prezillo }: UseTextEditingOptions): UseTextEdit
 	const startTextEdit = React.useCallback(
 		(id: ObjectId) => {
 			if (isLocked(doc, id)) return
-			if (edit(() => getOrCreateRichText(yDoc, doc, id))) setEditingTextId(id)
+			// `edit` only checks write access here: inside it, creating the entry would be undoable
+			if (!edit(() => true)) return
+			getOrCreateRichText(yDoc, doc, id)
+			setEditingTextId(id)
 		},
 		[yDoc, doc, edit]
 	)

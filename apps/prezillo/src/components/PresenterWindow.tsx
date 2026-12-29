@@ -7,11 +7,12 @@
  */
 
 import { IcClose, IcNext, IcPrev } from '@cloudillo/react'
+import type { TFunction } from 'i18next'
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
-import type { ViewId, ViewNode, YPrezilloDocument } from '../crdt'
+import type { StepPosition, ViewId, ViewNode, YPrezilloDocument } from '../crdt'
 import { formatElapsed } from '../presenter'
 import { PresentationSlide } from './PresentationMode'
 
@@ -54,6 +55,24 @@ export function NotesText({
 	)
 }
 
+/** Slide and, if the slide has steps, step of the show; without `position` only the slide */
+export function showCounter(
+	t: TFunction,
+	currentIndex: number,
+	slides: number,
+	positions: StepPosition[],
+	position: number | undefined
+): string {
+	const steps = positions[positions.length - 1]?.steps ?? 0
+	if (position === undefined || steps === 0) return `${currentIndex + 1} / ${slides}`
+	return t('slide {{slide}} / {{slides}} · step {{step}} / {{steps}}', {
+		slide: currentIndex + 1,
+		slides,
+		step: positions[position]?.steps ?? 0,
+		steps
+	})
+}
+
 function useStopwatch() {
 	const [base, setBase] = React.useState(0)
 	const [since, setSince] = React.useState<number | null>(() => Date.now())
@@ -87,7 +106,17 @@ export interface PresenterViewProps {
 	doc: YPrezilloDocument
 	views: ViewNode[]
 	currentIndex: number
-	onIndexChange: (index: number) => void
+	/** Position on the current slide, one of its `positions` */
+	position: number
+	positions: StepPosition[]
+	/** As in `PresentationSlide`, for the current slide */
+	animate?: boolean
+	finishTick?: number
+	onNext: () => void
+	onPrev: () => void
+	/** Nothing before / after this position */
+	atStart: boolean
+	atEnd: boolean
 	onExit: () => void
 	ownerTag?: string
 	token?: string
@@ -101,7 +130,14 @@ export function PresenterView({
 	doc,
 	views,
 	currentIndex,
-	onIndexChange,
+	position,
+	positions,
+	animate,
+	finishTick,
+	onNext,
+	onPrev,
+	atStart,
+	atEnd,
 	onExit,
 	ownerTag,
 	token,
@@ -113,7 +149,11 @@ export function PresenterView({
 	const timer = useStopwatch()
 	const [fontSize, setFontSize] = React.useState(20)
 	const current = views[currentIndex]
-	const next = views[currentIndex + 1]
+	// What Next will show: the next position, else the next slide
+	const isStepNext = position < positions.length - 1
+	const prevLabel = position > 0 ? t('Previous step') : t('Previous slide')
+	const nextLabel = isStepNext ? t('Next step') : t('Next slide')
+	const next = isStepNext ? current : views[currentIndex + 1]
 	const stop = (e: React.SyntheticEvent) => e.stopPropagation()
 	// Laser pointer: the cursor over the current slide, normalised to it, sent once per frame
 	const pointerFrameRef = React.useRef(0)
@@ -164,11 +204,14 @@ export function PresenterView({
 						sourceFileId={sourceFileId}
 						canWrite={canWrite}
 						isVisible
+						position={position}
+						animate={animate}
+						finishTick={finishTick}
 					/>
 				)}
 			</div>
 			<div className="c-presenter__side">
-				<div className="c-presenter__label">{t('Next slide')}</div>
+				<div className="c-presenter__label">{nextLabel}</div>
 				<div className="c-presenter__next">
 					{next ? (
 						<PresentationSlide
@@ -179,6 +222,7 @@ export function PresenterView({
 							sourceFileId={sourceFileId}
 							isVisible
 							thumbnail
+							position={isStepNext ? position + 1 : 0}
 						/>
 					) : (
 						<span className="c-presenter-notes__empty">{t('End of presentation')}</span>
@@ -217,22 +261,22 @@ export function PresenterView({
 				<span className="c-presenter__spacer" />
 				<button
 					className="c-button icon"
-					onClick={() => onIndexChange(Math.max(currentIndex - 1, 0))}
-					disabled={currentIndex <= 0}
-					title={t('Previous slide')}
-					aria-label={t('Previous slide')}
+					onClick={onPrev}
+					disabled={atStart}
+					title={prevLabel}
+					aria-label={prevLabel}
 				>
 					<IcPrev />
 				</button>
 				<span className="c-presenter__counter">
-					{currentIndex + 1} / {views.length}
+					{showCounter(t, currentIndex, views.length, positions, position)}
 				</span>
 				<button
 					className="c-button icon"
-					onClick={() => onIndexChange(Math.min(currentIndex + 1, views.length - 1))}
-					disabled={currentIndex >= views.length - 1}
-					title={t('Next slide')}
-					aria-label={t('Next slide')}
+					onClick={onNext}
+					disabled={atEnd}
+					title={nextLabel}
+					aria-label={nextLabel}
 				>
 					<IcNext />
 				</button>
@@ -248,7 +292,7 @@ export function PresenterView({
 
 /** `PresenterView` portalled into the presenter popup, with the popup's own keyboard */
 export function PresenterWindow({ win, ...props }: PresenterViewProps & { win: Window }) {
-	const { currentIndex, views, onIndexChange, onExit } = props
+	const { onNext, onPrev, onExit } = props
 	React.useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			switch (e.key) {
@@ -256,7 +300,7 @@ export function PresenterWindow({ win, ...props }: PresenterViewProps & { win: W
 				case 'ArrowDown':
 				case 'PageDown':
 					e.preventDefault()
-					onIndexChange(Math.min(currentIndex + 1, views.length - 1))
+					onNext()
 					break
 				case ' ':
 					// A focused button/link activates on Space; don't also advance.
@@ -264,13 +308,13 @@ export function PresenterWindow({ win, ...props }: PresenterViewProps & { win: W
 					if ((e.target as Element | null)?.closest?.('button, a, [role="button"]'))
 						return
 					e.preventDefault()
-					onIndexChange(Math.min(currentIndex + 1, views.length - 1))
+					onNext()
 					break
 				case 'ArrowLeft':
 				case 'ArrowUp':
 				case 'PageUp':
 					e.preventDefault()
-					onIndexChange(Math.max(currentIndex - 1, 0))
+					onPrev()
 					break
 				case 'Escape':
 					e.preventDefault()
@@ -280,7 +324,7 @@ export function PresenterWindow({ win, ...props }: PresenterViewProps & { win: W
 		}
 		win.addEventListener('keydown', handleKeyDown)
 		return () => win.removeEventListener('keydown', handleKeyDown)
-	}, [win, currentIndex, views.length, onIndexChange, onExit])
+	}, [win, onNext, onPrev, onExit])
 
 	return createPortal(<PresenterView {...props} />, win.document.body)
 }

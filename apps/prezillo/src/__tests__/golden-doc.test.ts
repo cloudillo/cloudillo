@@ -10,17 +10,24 @@ import { checkDocSchema } from '@cloudillo/crdt'
 import * as Y from 'yjs'
 
 import {
+	createPositionDoc,
+	createStepDoc,
+	getCameraAt,
+	getEntries,
 	getObject,
 	getOrCreateDocument,
+	getSteps,
 	resolveObject,
 	resolveShapeStyle,
 	resolveTextStyle,
 	toObjectId,
-	updateObjectPosition
+	updateObjectPosition,
+	updateStep
 } from '../crdt'
 import { PREZILLO_SCHEMA } from '../schema'
 import { GOLDEN_1_0, GOLDEN_1_0_FUTURE_SCHEMA } from './golden-doc-1.0.fixture'
 import { GOLDEN_1_0_MEDIA } from './golden-doc-1.0-media.fixture'
+import { GOLDEN_1_0_STEPS } from './golden-doc-1.0-steps.fixture'
 
 /** Load a base64-encoded Yjs update into a fresh doc */
 function docFromBase64Update(b64: string): Y.Doc {
@@ -118,6 +125,93 @@ describe('prezillo golden document 1.0, media and arrows', () => {
 		const text = resolveTextStyle(doc, stored('plainText'))
 		expect(text.textDecoration).toBe('none')
 		expect(text.listBullet).toBeFalsy()
+	})
+})
+
+describe('prezillo golden document 1.0, steps', () => {
+	const A = toObjectId('a')
+	const B = toObjectId('b')
+	const load = () => {
+		const yDoc = docFromBase64Update(GOLDEN_1_0_STEPS)
+		return { yDoc, doc: getOrCreateDocument(yDoc, false) }
+	}
+
+	it('has the steps in order, with their start mode', () => {
+		const { doc } = load()
+		expect(checkDocSchema(doc.m, PREZILLO_SCHEMA)).toBe('rw')
+		expect(getSteps(doc, 'v1').map(({ id, step }) => [id, step.auto, step.w])).toEqual([
+			['s1', undefined, undefined],
+			['s2', true, 500]
+		])
+	})
+
+	it('reads the entries, without the one of an unknown kind', () => {
+		const { doc } = load()
+		expect(getEntries(doc, 's1')).toEqual({
+			changes: new Map([
+				[
+					'b',
+					{
+						set: { xy: [200, 100], o: null, s: { f: '#ff0000' } },
+						...{ p: [10, 20], at: 100, d: 900, cv: 'b' }
+					}
+				]
+			]),
+			effects: new Map([['a', [{ key: 's1/a/x1', effect: { e: 'fly', m: 'in', dir: 'l' } }]]])
+		})
+		const camera = { c: [250, 125], z: 2, r: 10, d: 1200 }
+		expect(getEntries(doc, 's2')).toEqual({
+			changes: new Map(),
+			effects: new Map([
+				['a', [{ key: 's2/a/x2', effect: { e: 'fade', m: 'out', at: 200 } }]],
+				['b', [{ key: 's2/b/x3', effect: { e: 'zz', n: 2 } }]]
+			]),
+			camera
+		})
+		expect([0, 1, 2].map((n) => getCameraAt(doc, 'v1', n))).toEqual([
+			undefined,
+			undefined,
+			camera
+		])
+	})
+
+	it('shows the objects at each position', () => {
+		const { doc } = load()
+		expect(resolveObject(doc, A)).toMatchObject({ pinned: true, copiedFrom: ['x', 'y'] })
+		const at = [0, 1, 2].map((n) => createPositionDoc(doc, 'v1', n))
+		expect(at.map((position) => resolveObject(position, A)?.hidden)).toEqual([
+			true,
+			false,
+			true
+		])
+		const before = { x: 10, y: 20, width: 30, height: 40, opacity: 0.5 }
+		const after = { x: 200, y: 100, width: 30, height: 40, opacity: 1 }
+		expect(at.map((position) => resolveObject(position, B))).toEqual(
+			[before, after, after].map((pose) => expect.objectContaining(pose))
+		)
+		expect(
+			at.map((position) => {
+				const { fill, strokeWidth } = resolveShapeStyle(position, position.o.get(B)!)
+				return [fill, strokeWidth]
+			})
+		).toEqual([
+			['#ffffff', 3],
+			['#ff0000', 3],
+			['#ff0000', 3]
+		])
+	})
+
+	it('keeps the unknown key and entry through edits at a step', () => {
+		const { yDoc, doc } = load()
+		updateObjectPosition(yDoc, createStepDoc(doc, 'v1', 's1'), B, 7, 8)
+		updateStep(yDoc, doc, 's1', { auto: true })
+		const copy = cloneDoc(yDoc)
+		expect(copy.getMap('sp').get('s1')).toEqual({ v: 'v1', k: 1, auto: true, zz: 7 })
+		expect(copy.getMap('se').get('s1/@sound')).toEqual({ f: 'f1', at: 50 })
+		expect(copy.getMap('se').get('s1/b')).toEqual({
+			set: { xy: [7, 8], o: null, s: { f: '#ff0000' } },
+			...{ p: [10, 20], at: 100, d: 900, cv: 'b' }
+		})
 	})
 })
 

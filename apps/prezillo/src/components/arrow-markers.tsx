@@ -153,6 +153,8 @@ interface ArrowLineProps
 	strokeWidth: number
 	/** Width that sizes the arrows; differs from `strokeWidth` on a selected line */
 	arrowWidth?: number
+	/** Object id, for `animation/play.ts`; goes to the `<marker>`s */
+	'data-anim-marker'?: string
 }
 
 /** A `<line>` with its arrowheads; the other props go to the `<line>` */
@@ -164,6 +166,7 @@ export function ArrowLine({
 	endArrow,
 	strokeWidth,
 	arrowWidth = strokeWidth,
+	'data-anim-marker': animMarker,
 	...lineProps
 }: ArrowLineProps) {
 	const layout = layoutArrows(from, to, startArrow, endArrow, arrowWidth)
@@ -177,6 +180,7 @@ export function ArrowLine({
 		return (
 			<marker
 				id={`${id}-${side}`}
+				data-anim-marker={animMarker}
 				viewBox={`${-size} ${-size / 2} ${size} ${size}`}
 				refX={refX}
 				refY={0}

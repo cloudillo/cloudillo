@@ -209,7 +209,8 @@ describe('duplicateObject', () => {
 		expect(doc.o.get(copy)).toEqual({
 			...doc.o.get(A),
 			xy: [15, 26],
-			n: 'Box (copy)'
+			n: 'Box (copy)',
+			cf: [A]
 		})
 		expect(ids(doc.ch.get(layer))).toEqual([A, copy])
 	})
@@ -222,7 +223,8 @@ describe('duplicateObject', () => {
 			vi: VIEW,
 			xy: [20, 20],
 			wh: [200, 60],
-			ts: { fs: 48, fc: ACCENT, fw: 'bold' }
+			ts: { fs: 48, fc: ACCENT, fw: 'bold' },
+			cf: [TEXT_INST]
 		})
 		expect(doc.rt.get(copy)?.toString()).toBe('Template')
 	})

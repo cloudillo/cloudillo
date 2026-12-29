@@ -339,18 +339,27 @@ export interface BarCommands {
 }
 
 /** `objects` are all the selected ones here, locked ones too */
-export interface MoreSlotProps extends SelectionProps, Pick<CanvasModeProps, 'onEnterMode'> {
+export interface MoreSlotProps
+	extends SelectionProps,
+		Pick<CanvasModeProps, 'onEnterMode' | 'stepActive'> {
 	commands: BarCommands
 	onCropImage?: (id: ObjectId) => void
 }
 
 /** The ⋯ menu. `Menu` turns into an action sheet on touch devices and narrow screens */
-export function MoreSlot({ commands, onEnterMode, onCropImage, ...props }: MoreSlotProps) {
+export function MoreSlot({
+	commands,
+	onEnterMode,
+	stepActive,
+	onCropImage,
+	...props
+}: MoreSlotProps) {
 	const { doc, objects } = props
 	const { t } = useTranslation()
 	const { reportLocked } = useSelectionEdit(props)
 	const { locked, layerLocked, toggleLock } = useSelectionLock(props)
 
+	const slideOnly = stepActive ? t('Edit on Slide') : undefined
 	const unlockedIds = objects.map(({ id }) => id).filter((id) => !isLocked(doc, id))
 
 	function reorder(command: (ids: ObjectId[]) => void) {
@@ -398,6 +407,8 @@ export function MoreSlot({ commands, onEnterMode, onCropImage, ...props }: MoreS
 				<MenuItem
 					icon={<IcGridView />}
 					label={t('Edit pivot')}
+					description={slideOnly}
+					disabled={stepActive}
 					onClick={() => onEnterMode('pivot', objects[0].id as ObjectId)}
 				/>
 			)}
@@ -405,6 +416,8 @@ export function MoreSlot({ commands, onEnterMode, onCropImage, ...props }: MoreS
 				<MenuItem
 					icon={<IcCropRect />}
 					label={t('Crop')}
+					description={slideOnly}
+					disabled={stepActive}
 					onClick={() => onCropImage(objects[0].id as ObjectId)}
 				/>
 			)}

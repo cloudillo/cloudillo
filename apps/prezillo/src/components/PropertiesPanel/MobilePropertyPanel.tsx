@@ -10,7 +10,7 @@ import { getObject, lockedContainerOf, toggleContainerLock, toggleObjectLock } f
 import type { UsePrezilloDocumentResult } from '../../hooks/usePrezilloDocument'
 import { ObjectHeader } from './ObjectHeader'
 import { PropertySectionList, type PropertySectionListProps } from './PropertySectionList'
-import { ViewPropertiesPanel } from './ViewPropertiesPanel'
+import { CameraSection, ViewPropertiesPanel } from './ViewPropertiesPanel'
 
 export interface MobilePropertyPanelProps
 	extends Pick<
@@ -21,30 +21,47 @@ export interface MobilePropertyPanelProps
 		| 'onNotice'
 		| 'onEnterMode'
 		| 'canvasMode'
+		| 'stepActive'
 		| 'onReplaceImage'
 		| 'onCropImage'
+		| 'onSelectStep'
+		| 'onPlayStep'
 	> {
 	prezillo: UsePrezilloDocumentResult
 	snapPoint: BottomSheetSnapPoint
+	/** The camera of the selected step instead of the selection */
+	showCamera: boolean
 	onSnapChange: (snapPoint: BottomSheetSnapPoint) => void
+}
+
+/** Drag handle and one header row (px) */
+const PEEK_HEIGHT = 80
+const HALF_HEIGHT = 0.45
+
+/** CSS height of the sheet where it leaves room for the step strip above it */
+export const SHEET_HEIGHTS: Partial<Record<BottomSheetSnapPoint, string>> = {
+	peek: `${PEEK_HEIGHT}px`,
+	half: `${HALF_HEIGHT * 100}vh`
 }
 
 /** Bottom sheet: the header of the selection at peek, all its sections when expanded */
 export function MobilePropertyPanel({
 	prezillo,
 	snapPoint,
+	showCamera,
 	onSnapChange,
 	...sectionProps
 }: MobilePropertyPanelProps) {
 	const { t } = useTranslation()
-	const { doc, yDoc, edit, selectedIds, activeViewId, isViewFocused } = prezillo
+	const { doc, baseDoc, yDoc, edit, selectedIds, activeViewId, activeStepId, isViewFocused } =
+		prezillo
 	// Subscribe to object changes
 	useY(doc.o)
 	// A layer's lock covers its objects
 	useY(doc.c)
 
 	const objects = [...selectedIds].flatMap((id) => getObject(doc, id) ?? [])
-	const showViewProperties = isViewFocused && activeViewId
+	const showViewProperties = !showCamera && isViewFocused && activeViewId
 
 	// The sheet has no Layers tab, so it unlocks layers too, once no object has its own lock
 	const ownLocked = objects.filter((object) => object.locked)
@@ -65,20 +82,41 @@ export function MobilePropertyPanel({
 
 	function renderContent(): React.ReactNode {
 		if (snapPoint === 'closed') return null
+		if (showCamera && activeStepId) {
+			return (
+				<CameraSection
+					doc={baseDoc}
+					yDoc={yDoc}
+					stepId={activeStepId}
+					onPlayStep={sectionProps.onPlayStep}
+				/>
+			)
+		}
 		if (showViewProperties) {
 			return (
 				<ViewPropertiesPanel
-					doc={doc}
+					doc={baseDoc}
 					yDoc={yDoc}
 					activeViewId={activeViewId}
 					synced={prezillo.cloudillo.synced}
+					activeStepId={activeStepId}
+					onPlayStep={sectionProps.onPlayStep}
 				/>
 			)
 		}
 		if (objects.length === 0) {
 			return <div className="c-empty-message">{t('Select an object to edit')}</div>
 		}
-		if (snapPoint === 'peek') return <ObjectHeader doc={doc} yDoc={yDoc} objects={objects} />
+		if (snapPoint === 'peek') {
+			return (
+				<ObjectHeader
+					doc={doc}
+					yDoc={yDoc}
+					objects={objects}
+					stepActive={sectionProps.stepActive}
+				/>
+			)
+		}
 		return (
 			<PropertySectionList
 				{...sectionProps}
@@ -86,6 +124,9 @@ export function MobilePropertyPanel({
 				yDoc={yDoc}
 				objects={objects}
 				unlock={unlock}
+				baseDoc={baseDoc}
+				activeViewId={activeViewId ?? undefined}
+				activeStepId={activeStepId}
 			/>
 		)
 	}
@@ -102,9 +143,8 @@ export function MobilePropertyPanel({
 				)
 			}
 			snapConfig={{
-				// Drag handle and one header row
-				peek: 80,
-				half: 0.45,
+				peek: PEEK_HEIGHT,
+				half: HALF_HEIGHT,
 				full: 0.85
 			}}
 		>

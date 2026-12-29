@@ -38,12 +38,21 @@ import {
 	setViewPresence,
 	updatePresentingView
 } from '../awareness'
-import type { ContainerId, ObjectId, TemplateId, ViewId, YPrezilloDocument } from '../crdt'
+import type {
+	ContainerId,
+	ObjectId,
+	PositionAnchor,
+	TemplateId,
+	ViewId,
+	YPrezilloDocument
+} from '../crdt'
 import {
 	createCanvasUndo,
+	createStepDoc,
 	getOrCreateDocument,
 	getTemplateIdForPrototype,
 	getView,
+	isStep,
 	toViewId
 } from '../crdt'
 import { renderViewSvg } from '../export/pdf-export'
@@ -55,7 +64,10 @@ export interface UsePrezilloDocumentResult {
 
 	// CRDT document
 	yDoc: Y.Doc
+	/** Shows the slide after the selected step and records edits in it; `baseDoc` when none is */
 	doc: YPrezilloDocument
+	/** Always the real document: for anything about the whole slide or deck */
+	baseDoc: YPrezilloDocument
 
 	// Reactive data (re-renders on change)
 	// Note: useY returns plain objects, not Map instances
@@ -69,6 +81,10 @@ export interface UsePrezilloDocumentResult {
 	// UI state
 	activeViewId: ViewId | null
 	setActiveViewId: (id: ViewId | null) => void
+	/** The step being edited, null = *Slide*. Local: neither stored nor sent to peers */
+	activeStepId: string | null
+	/** Only takes a step of the active slide, and none while a template is selected */
+	setActiveStepId: (id: string | null) => void
 	isViewFocused: boolean // True when view background is clicked (show view properties)
 	selectView: (id: ViewId) => void // Select a view (also sets activeViewId, clears object selection)
 	selectedIds: Set<ObjectId>
@@ -135,6 +151,8 @@ export interface UsePrezilloDocumentResult {
 	activePresenters: PresenterInfo[]
 	startPresenting: () => void
 	stopPresenting: () => void
+	/** Broadcast the position on the slide while presenting; call it along with `setActiveViewId` */
+	setPresentingStep: (at: PositionAnchor, done: boolean) => void
 	followPresenter: (clientId: number) => void
 	unfollowPresenter: () => void
 }
@@ -149,10 +167,10 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	const { t } = useTranslation()
 
 	// Get document structure (without initializing defaults)
-	const doc = React.useMemo(() => getOrCreateDocument(editor.yDoc, false), [editor.yDoc])
+	const baseDoc = React.useMemo(() => getOrCreateDocument(editor.yDoc, false), [editor.yDoc])
 
 	// Read-only until synced, and for good when the doc's schema is out of range
-	const cloudillo = useDocSchemaGate(editor, doc.m, PREZILLO_SCHEMA, PREZILLO_MIN_SCHEMA)
+	const cloudillo = useDocSchemaGate(editor, baseDoc.m, PREZILLO_SCHEMA, PREZILLO_MIN_SCHEMA)
 
 	// Initialize document with defaults only after sync completes
 	// This ensures we don't overwrite server data
@@ -164,7 +182,32 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 			if (canWrite) setDocInitialized(true)
 		}
 	}, [cloudillo.yDoc, cloudillo.synced, cloudillo.access])
-	useMigrateMode(cloudillo, docInitialized, doc.m)
+	useMigrateMode(cloudillo, docInitialized, baseDoc.m)
+
+	// Selected slide, step and template: they decide which document is edited
+	const [activeViewId, setActiveViewIdInternal] = React.useState<ViewId | null>(null)
+	const [selectedTemplateId, setSelectedTemplateId] = React.useState<TemplateId | null>(null)
+	const [selectedStepId, setActiveStepId] = React.useState<string | null>(null)
+
+	// Re-render when steps change: a peer can delete the selected one
+	useY(baseDoc.sp)
+	useY(baseDoc.se)
+
+	// Leaving the slide, selecting a template or losing the step returns to *Slide*, for good
+	const selectedStep = selectedStepId ? baseDoc.sp.get(selectedStepId) : undefined
+	const activeStepId =
+		isStep(selectedStep) && selectedStep.v === activeViewId && !selectedTemplateId
+			? selectedStepId
+			: null
+	if (selectedStepId && !activeStepId) setActiveStepId(null)
+
+	const doc = React.useMemo(
+		() =>
+			activeViewId && activeStepId
+				? createStepDoc(baseDoc, activeViewId, activeStepId)
+				: baseDoc,
+		[baseDoc, activeViewId, activeStepId]
+	)
 
 	// Observe reactive CRDT data
 	const objects = useY(doc.o)
@@ -175,7 +218,6 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	const styles = useY(doc.st)
 
 	// UI state
-	const [activeViewId, setActiveViewIdInternal] = React.useState<ViewId | null>(null)
 	const [isViewFocused, setIsViewFocused] = React.useState(false)
 
 	// Wrapper that clears isViewFocused when switching pages via navigation
@@ -246,10 +288,10 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		if (!renderMode || !cloudillo.synced) return
 		const bus = getAppBus()
 		return bus.onRenderRequest(async (req) => {
-			const viewId = req.nav || doc.vo.get(0)
-			const view = viewId ? getView(doc, toViewId(viewId)) : undefined
+			const viewId = req.nav || baseDoc.vo.get(0)
+			const view = viewId ? getView(baseDoc, toViewId(viewId)) : undefined
 			if (!view) throw new Error(`View not found: ${req.nav || '(default)'}`)
-			const svg = await renderViewSvg(doc, view, {
+			const svg = await renderViewSvg(baseDoc, view, {
 				ownerTag: cloudillo.ownerTag,
 				token: cloudillo.token,
 				embeds: nestedEmbedCtx(bus, cloudillo.fileId, req.deadline),
@@ -257,7 +299,14 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 			})
 			return { pages: [svg], natural: { w: view.width, h: view.height } }
 		})
-	}, [renderMode, cloudillo.synced, doc, cloudillo.ownerTag, cloudillo.token, cloudillo.fileId])
+	}, [
+		renderMode,
+		cloudillo.synced,
+		baseDoc,
+		cloudillo.ownerTag,
+		cloudillo.token,
+		cloudillo.fileId
+	])
 
 	// Embed support: report the active slide as a fixed view
 	let embedReport: EmbedViewReportPayload | null = null
@@ -280,8 +329,8 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 
 	// Undo manager
 	const undoManager = React.useMemo(
-		() => createCanvasUndo(cloudillo.yDoc, doc),
-		[cloudillo.yDoc, doc]
+		() => createCanvasUndo(cloudillo.yDoc, baseDoc),
+		[cloudillo.yDoc, baseDoc]
 	)
 
 	const awareness = cloudillo.provider?.awareness ?? null
@@ -302,7 +351,7 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	const selection = useSelectionEdit<ObjectId>({
 		editor: docEditor,
 		selectedIds,
-		exists: (id) => doc.o.has(id)
+		exists: (id) => baseDoc.o.has(id)
 	})
 
 	const restoreSelection = React.useCallback((ids: ObjectId[]) => {
@@ -412,7 +461,6 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 	)
 
 	// Template selection (for properties panel)
-	const [selectedTemplateId, setSelectedTemplateId] = React.useState<TemplateId | null>(null)
 	const [isTemplateFocused, setIsTemplateFocused] = React.useState(false)
 
 	// Stacked object highlighting (for sticky movement visual feedback)
@@ -473,6 +521,14 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 
 	// Presenting state - track if local user is presenting
 	const [isPresenting, setIsPresenting] = React.useState(false)
+	const [presentingStep, setPresentingStepState] = React.useState<{
+		at: PositionAnchor
+		done: boolean
+	}>({ at: { position: 0 }, done: false })
+	const setPresentingStep = React.useCallback(
+		(at: PositionAnchor, done: boolean) => setPresentingStepState({ at, done }),
+		[]
+	)
 
 	// Following state - track which client we're following
 	const [followingClientId, setFollowingClientId] = React.useState<number | null>(null)
@@ -499,15 +555,18 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 
 	// Start presenting - broadcast current view to other clients
 	const startPresenting = React.useCallback(() => {
+		// First: without awareness the show starts too
+		setActiveStepId(null)
 		if (!awareness || !activeViewId || !viewOrder) return
 
 		const viewIndex = viewOrder.indexOf(activeViewId)
 		// Check if user is the owner by comparing idTag with ownerTag
 		const isOwner = cloudillo.idTag === cloudillo.ownerTag
 
+		setPresentingStep({ position: 0 }, false)
 		setPresenting(awareness, activeViewId, viewIndex, isOwner)
 		setIsPresenting(true)
-	}, [awareness, activeViewId, viewOrder, cloudillo.idTag, cloudillo.ownerTag])
+	}, [awareness, activeViewId, viewOrder, cloudillo.idTag, cloudillo.ownerTag, setPresentingStep])
 
 	// Stop presenting
 	const stopPresenting = React.useCallback(() => {
@@ -517,13 +576,18 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		setIsPresenting(false)
 	}, [awareness])
 
-	// Update presenting view when activeViewId changes while presenting
 	React.useEffect(() => {
 		if (!awareness || !isPresenting || !activeViewId || !viewOrder) return
 
 		const viewIndex = viewOrder.indexOf(activeViewId)
-		updatePresentingView(awareness, activeViewId, viewIndex)
-	}, [awareness, isPresenting, activeViewId, viewOrder])
+		updatePresentingView(
+			awareness,
+			activeViewId,
+			viewIndex,
+			presentingStep.at,
+			presentingStep.done
+		)
+	}, [awareness, isPresenting, activeViewId, viewOrder, presentingStep])
 
 	// Periodic awareness broadcast while presenting (every 2 seconds)
 	// This ensures followers stay synchronized even without navigation events
@@ -532,16 +596,24 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 
 		const intervalId = setInterval(() => {
 			const viewIndex = viewOrder.indexOf(activeViewId)
-			updatePresentingView(awareness, activeViewId, viewIndex)
+			updatePresentingView(
+				awareness,
+				activeViewId,
+				viewIndex,
+				presentingStep.at,
+				presentingStep.done
+			)
 		}, 2000)
 
 		return () => clearInterval(intervalId)
-	}, [awareness, isPresenting, activeViewId, viewOrder])
+	}, [awareness, isPresenting, activeViewId, viewOrder, presentingStep])
 
 	// Follow a presenter - sync view with their current slide
 	const followPresenter = React.useCallback(
 		(clientId: number) => {
 			setFollowingClientId(clientId)
+			// The presenter may be on this very slide
+			setActiveStepId(null)
 
 			// Broadcast following state via awareness
 			if (awareness) {
@@ -588,6 +660,7 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		cloudillo,
 		yDoc: cloudillo.yDoc,
 		doc,
+		baseDoc,
 
 		// Reactive data
 		objects,
@@ -600,6 +673,8 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		// UI state
 		activeViewId,
 		setActiveViewId,
+		activeStepId,
+		setActiveStepId,
 		isViewFocused,
 		selectView,
 		selectedIds,
@@ -658,6 +733,7 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		activePresenters,
 		startPresenting,
 		stopPresenting,
+		setPresentingStep,
 		followPresenter,
 		unfollowPresenter
 	}

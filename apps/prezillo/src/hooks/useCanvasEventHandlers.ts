@@ -192,7 +192,8 @@ export function useCanvasEventHandlers({
 	// Handle delete
 	async function handleDelete() {
 		if (isReadOnly) return
-		const { yDoc, doc } = prezillo
+		// Not the step's: that would hide a template instance in the step only
+		const { yDoc, baseDoc: doc } = prezillo
 		const ids = [...prezillo.selectedIds].filter((id) => !isLocked(doc, id))
 		if (ids.length === 0) return
 
@@ -245,7 +246,7 @@ export function useCanvasEventHandlers({
 
 	// Handle document consistency check
 	async function handleCheckDocument() {
-		const report = checkDocumentConsistency(prezillo.doc)
+		const report = checkDocumentConsistency(prezillo.baseDoc)
 
 		if (report.summary.total === 0) {
 			await dialog.tell(
@@ -278,7 +279,7 @@ export function useCanvasEventHandlers({
 		const confirmed = await dialog.confirm(t('Document Check'), lines.join('\n'))
 		if (confirmed) {
 			const result = prezillo.edit(() =>
-				fixDocumentIssues(prezillo.yDoc, prezillo.doc, report)
+				fixDocumentIssues(prezillo.yDoc, prezillo.baseDoc, report)
 			)
 			if (!result) return
 			await dialog.tell(
@@ -396,6 +397,14 @@ export function useCanvasEventHandlers({
 					break
 				}
 				case 'Escape':
+					// One thing at a time: back to *Slide* only when there is nothing else to leave
+					if (
+						prezillo.activeStepId &&
+						prezillo.selectedIds.size === 0 &&
+						!prezillo.activeTool
+					) {
+						prezillo.setActiveStepId(null)
+					}
 					prezillo.clearSelection()
 					prezillo.setActiveTool(null)
 					setEditingTextId(null)

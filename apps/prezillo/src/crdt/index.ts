@@ -19,6 +19,8 @@ export * from './queries'
 // (explicit exports take precedence over `export *`):
 export type { AnchorPoint } from './runtime-types'
 export * from './runtime-types'
+export * from './step-doc'
+export * from './step-ops'
 export type { ChildRef, ShapeStyle, TextStyle } from './stored-types'
 export * from './stored-types'
 export * from './style-ops'

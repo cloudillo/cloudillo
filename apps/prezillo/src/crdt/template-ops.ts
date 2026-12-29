@@ -19,8 +19,9 @@ import * as Y from 'yjs'
 
 import type { ObjectId, TemplateId, ViewId } from './ids'
 import { generateObjectId, generateTemplateId, toObjectId, toTemplateId, toViewId } from './ids'
-import { copyInheritedText, copyRichText, detachedObject } from './prototype-ops'
+import { copyRichText, detachFromPrototype } from './prototype-ops'
 import type { PrezilloObject, SnapGuide, Template } from './runtime-types'
+import { deleteObjectEntries } from './step-ops'
 import type {
 	StoredBackgroundGradient,
 	StoredObject,
@@ -279,6 +280,7 @@ export function deleteTemplate(
 	const viewsUsingTemplate = getViewsUsingTemplate(doc, templateId)
 
 	yDoc.transact(() => {
+		const deleted: string[] = [...protoIds]
 		// Handle views using this template
 		for (const viewId of viewsUsingTemplate) {
 			const view = doc.v.get(viewId)
@@ -306,6 +308,7 @@ export function deleteTemplate(
 				doc.o.forEach((obj, objId) => {
 					if (obj.vi === viewId && obj.proto && protoIds.includes(obj.proto)) {
 						doc.o.delete(objId)
+						deleted.push(objId)
 						// Also remove from children arrays if needed
 						removeObjectFromChildren(doc, toObjectId(objId))
 					}
@@ -314,8 +317,7 @@ export function deleteTemplate(
 				// Detach instances from prototype (copy all values locally)
 				doc.o.forEach((obj, objId) => {
 					if (obj.vi === viewId && obj.proto && protoIds.includes(obj.proto)) {
-						copyInheritedText(doc, toObjectId(objId))
-						doc.o.set(objId, detachedObject(obj, doc.o.get(obj.proto)))
+						detachFromPrototype(doc, toObjectId(objId))
 					}
 				})
 			}
@@ -326,6 +328,7 @@ export function deleteTemplate(
 			doc.o.delete(protoId)
 			removeObjectFromChildren(doc, toObjectId(protoId))
 		}
+		deleteObjectEntries(doc, deleted)
 
 		// Delete prototype tracking array
 		doc.tpo.delete(templateId)
@@ -408,6 +411,8 @@ export function addObjectToTemplate(
 	yDoc.transact(() => {
 		// Remove view association from prototype
 		if (obj.vi) {
+			// On no slide any more, so in no step either
+			deleteObjectEntries(doc, [objectId])
 			const updated = { ...obj }
 			delete updated.vi
 			delete updated.proto
@@ -480,6 +485,7 @@ export function removeObjectFromTemplate(
 					instancesToDelete.push(objId)
 				}
 			})
+			deleteObjectEntries(doc, instancesToDelete)
 			for (const instanceId of instancesToDelete) {
 				doc.o.delete(instanceId)
 				removeObjectFromChildren(doc, toObjectId(instanceId))
@@ -487,17 +493,16 @@ export function removeObjectFromTemplate(
 		}
 		// Detach all instances if requested (or if deleting prototype)
 		else if (options?.detachInstances || options?.deleteObject) {
-			const protoObj = doc.o.get(objectId)
 			doc.o.forEach((obj, objId) => {
 				if (obj.proto === objectId) {
-					copyInheritedText(doc, toObjectId(objId))
-					doc.o.set(objId, detachedObject(obj, protoObj))
+					detachFromPrototype(doc, toObjectId(objId))
 				}
 			})
 		}
 
 		if (options?.deleteObject) {
 			// Delete the prototype object
+			deleteObjectEntries(doc, [objectId])
 			doc.o.delete(objectId)
 			removeObjectFromChildren(doc, objectId)
 		}
@@ -620,19 +625,22 @@ export function removeTemplateFromView(
 	const instanceAction = options?.instanceAction ?? 'detach'
 
 	yDoc.transact(() => {
+		const deleted: string[] = []
 		// Handle instance objects
 		doc.o.forEach((obj, objId) => {
 			if (obj.vi === viewId && obj.proto && protoIds.includes(obj.proto)) {
 				if (instanceAction === 'delete') {
 					doc.o.delete(objId)
+					deleted.push(objId)
 					removeObjectFromChildren(doc, toObjectId(objId))
 				} else {
 					// Detach: copy inherited values
-					copyInheritedText(doc, toObjectId(objId))
-					doc.o.set(objId, detachedObject(obj, doc.o.get(obj.proto)))
+					detachFromPrototype(doc, toObjectId(objId))
 				}
 			}
 		})
+
+		deleteObjectEntries(doc, deleted)
 
 		// Remove template reference from view
 		const updatedView: StoredView = { ...view }

@@ -55,6 +55,7 @@ function load() {
 		handler = useImageHandler({
 			yDoc,
 			doc,
+			baseDoc: doc,
 			edit: (fn, mergeKey) => editor.edit(null, fn, mergeKey),
 			followUp: editor.followUp,
 			enabled: true,

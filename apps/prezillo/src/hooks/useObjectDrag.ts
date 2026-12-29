@@ -72,7 +72,7 @@ export interface TempObjectState {
 }
 
 /** Screen px a press must travel before it is a drag rather than a click */
-const DRAG_SLOP_PX = 3
+export const DRAG_SLOP_PX = 3
 
 /** Calls `onDrag` once, when the pointer pressed by `start` has moved past DRAG_SLOP_PX */
 export function onceDragged(
@@ -494,6 +494,8 @@ export function useObjectDrag({
 								// Check if dropped on a template frame (convert to prototype)
 								const templateAtDrop = findTemplateAtPoint(centerX, centerY)
 								if (templateAtDrop) {
+									// Templates have no steps: back to *Slide*
+									prezillo.setActiveStepId(null)
 									// Check if this is the same template we started from
 									if (initialDragState.originalTemplateId === templateAtDrop) {
 										// Same template - position already updated, nothing more to do
@@ -504,7 +506,7 @@ export function useObjectDrag({
 										if (initialDragState.originalTemplateId) {
 											removeObjectFromTemplate(
 												prezillo.yDoc,
-												prezillo.doc,
+												prezillo.baseDoc,
 												initialDragState.originalTemplateId,
 												initialDragState.objectId,
 												{ deleteObject: false, deleteInstances: true }
@@ -515,7 +517,7 @@ export function useObjectDrag({
 										if (obj.proto) {
 											detachInstance(
 												prezillo.yDoc,
-												prezillo.doc,
+												prezillo.baseDoc,
 												initialDragState.objectId
 											)
 										}
@@ -528,7 +530,7 @@ export function useObjectDrag({
 										// Update position to template-relative
 										updateObjectPosition(
 											prezillo.yDoc,
-											prezillo.doc,
+											prezillo.baseDoc,
 											initialDragState.objectId,
 											relX,
 											relY
@@ -537,7 +539,7 @@ export function useObjectDrag({
 										// Add to new template (converts to prototype)
 										addObjectToTemplate(
 											prezillo.yDoc,
-											prezillo.doc,
+											prezillo.baseDoc,
 											templateAtDrop,
 											initialDragState.objectId
 										)
@@ -565,12 +567,18 @@ export function useObjectDrag({
 										)
 									}
 
+									// At a step a drag is a movement, also off the slide. Read now: a
+									// peer may have deleted the step during the drag
+									const step = prezillo.activeStepId
+										? prezillo.baseDoc.sp.get(prezillo.activeStepId)
+										: undefined
+									const isStepMove =
+										step !== undefined && step.v === currentPageId
+
 									// Find which page the center is now in
-									const newPageId = findViewAtPoint(
-										prezillo.doc,
-										centerX,
-										centerY
-									)
+									const newPageId = isStepMove
+										? currentPageId
+										: findViewAtPoint(prezillo.doc, centerX, centerY)
 
 									// If page changed, update association
 									if (newPageId !== currentPageId) {
@@ -624,6 +632,9 @@ export function useObjectDrag({
 			prezillo.activeTool,
 			prezillo.autoSwitchToObjectPage,
 			prezillo.doc,
+			prezillo.baseDoc,
+			prezillo.activeStepId,
+			prezillo.setActiveStepId,
 			canvasObjects,
 			canvasContextRef,
 			templateLayouts,

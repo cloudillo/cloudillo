@@ -14,9 +14,9 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { ViewId, ViewNode, YPrezilloDocument } from '../crdt'
+import { getSteps, type ViewId, type ViewNode, type YPrezilloDocument } from '../crdt'
 import type { TemplateWithUsage } from '../hooks/useTemplates'
-import { IcPlay } from '../icons'
+import { IcAnimated, IcPlay } from '../icons'
 import { mergeClasses } from '../utils'
 import { PresentationSlide } from './PresentationMode'
 
@@ -74,6 +74,18 @@ function useHasNotes(doc: YPrezilloDocument, viewId: ViewId): boolean {
 	return React.useSyncExternalStore(subscribe, () => (doc.vn.get(viewId)?.length ?? 0) > 0)
 }
 
+/** Whether the slide has steps; re-renders only when that flips */
+function useHasSteps(doc: YPrezilloDocument, viewId: ViewId): boolean {
+	const subscribe = React.useCallback(
+		(cb: () => void) => {
+			doc.sp.observe(cb)
+			return () => doc.sp.unobserve(cb)
+		},
+		[doc]
+	)
+	return React.useSyncExternalStore(subscribe, () => getSteps(doc, viewId).length > 0)
+}
+
 export interface SlideThumbnailProps {
 	view: ViewNode
 	/** 0-based position in the slide order */
@@ -116,6 +128,7 @@ export function SlideThumbnail({
 	const { t, i18n } = useTranslation()
 	const tplIndex = view.templateId ? templates.findIndex((tp) => tp.id === view.templateId) : -1
 	const hasNotes = useHasNotes(doc, view.id)
+	const hasSteps = useHasSteps(doc, view.id)
 
 	const guestLabel = t('Guest')
 	const presenters = occupants?.presenters ?? []
@@ -129,9 +142,10 @@ export function SlideThumbnail({
 	const slideLabel = view.hidden
 		? t('Slide {{n}}, skipped in presentation', { n: index + 1 })
 		: t('Slide {{n}}', { n: index + 1 })
+	const animatedLabel = hasSteps ? t('{{label}}, animated', { label: slideLabel }) : slideLabel
 	const baseLabel = hasNotes
-		? t('{{label}}, has speaker notes', { label: slideLabel })
-		: slideLabel
+		? t('{{label}}, has speaker notes', { label: animatedLabel })
+		: animatedLabel
 	const label = names.length
 		? t('{{label}}, {{names}} here', {
 				label: baseLabel,
@@ -181,9 +195,18 @@ export function SlideThumbnail({
 							<IcHide />
 						</span>
 					)}
-					{hasNotes && (
-						<span className="c-slide-thumb__notes" title={t('Has speaker notes')}>
-							<IcComment />
+					{(hasSteps || hasNotes) && (
+						<span className="c-slide-thumb__badges">
+							{hasSteps && (
+								<span title={t('Has animation')}>
+									<IcAnimated />
+								</span>
+							)}
+							{hasNotes && (
+								<span title={t('Has speaker notes')}>
+									<IcComment />
+								</span>
+							)}
 						</span>
 					)}
 				</span>

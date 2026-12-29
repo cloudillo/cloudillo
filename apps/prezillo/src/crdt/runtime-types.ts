@@ -169,6 +169,9 @@ export interface PrezilloObjectBase {
 	visible: boolean
 	locked: boolean
 	hidden: boolean // Hidden in presentation mode, shown at 50% opacity in edit mode
+	pinned?: boolean // Pinned to the screen: a slide's camera does not move it (absent = false)
+	// [copied from, first original]; nothing reads it yet, recorded for the planned slide transitions
+	copiedFrom?: [string] | [string, string]
 	name?: string
 	// Style system - resolution: defaults → styleId chain → style/textStyle
 	shapeStyleId?: StyleId
@@ -479,7 +482,7 @@ export interface Palette {
 
 // Palette reference (runtime)
 export interface PaletteRef {
-	slotId: PaletteSlotName
+	slotId?: PaletteSlotName // absent = a slot this client does not know
 	opacity?: number // 0-1, default 1
 	tint?: number // -1 to 1 (negative = shade, positive = tint)
 }

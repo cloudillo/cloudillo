@@ -21,7 +21,9 @@ export function createCanvasUndo(yDoc: Y.Doc, doc: YPrezilloDocument): Y.UndoMan
 			doc.pl,
 			doc.ch,
 			doc.tpl,
-			doc.tpo
+			doc.tpo,
+			doc.sp,
+			doc.se
 		],
 		{
 			// QuillBinding transacts with itself as the origin; Yjs matches the class through

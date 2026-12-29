@@ -31,6 +31,7 @@ import {
 	isPropertyGroupLocked,
 	lockedContainerOf,
 	PROPERTY_GROUPS,
+	resetChangesSlide,
 	resetPropertyGroup,
 	toggleObjectLock,
 	toggleObjectVisibility,
@@ -101,13 +102,22 @@ function typeCountLabel(t: TFunction, type: PrezilloObject['type'], count: numbe
 	}
 }
 
-export type ObjectHeaderProps = Omit<SelectionProps, 'onNotice'>
+export interface ObjectHeaderProps extends Omit<SelectionProps, 'onNotice'> {
+	/** A step is selected: resets that would change the whole slide are blocked */
+	stepActive?: boolean
+}
 
 /** What is selected, with its visibility and lock. Keep it outside `LockedFields` */
-export function ObjectHeader({ doc, yDoc, objects }: ObjectHeaderProps) {
+export function ObjectHeader({ doc, yDoc, objects, stepActive }: ObjectHeaderProps) {
 	const [object] = objects
 	return objects.length === 1 ? (
-		<SingleHeader key={object.id} doc={doc} yDoc={yDoc} object={object} />
+		<SingleHeader
+			key={object.id}
+			doc={doc}
+			yDoc={yDoc}
+			object={object}
+			stepActive={stepActive}
+		/>
 	) : (
 		<MultiHeader doc={doc} yDoc={yDoc} objects={objects} />
 	)
@@ -196,10 +206,11 @@ interface SingleHeaderProps {
 	doc: YPrezilloDocument
 	yDoc: Y.Doc
 	object: PrezilloObject
+	stepActive?: boolean
 }
 
 /** Name, visibility, lock and template summary of one object */
-function SingleHeader({ doc, yDoc, object }: SingleHeaderProps) {
+function SingleHeader({ doc, yDoc, object, stepActive }: SingleHeaderProps) {
 	const { t } = useTranslation()
 	const edit = useEdit()
 	// The template's name
@@ -219,6 +230,9 @@ function SingleHeader({ doc, yDoc, object }: SingleHeaderProps) {
 	const templateId = isLinked ? getTemplateIdForPrototype(doc, protoId) : undefined
 	const templateName = templateId && getTemplate(doc, templateId)?.name
 	const overrides = isLinked ? overriddenGroups(doc, id) : []
+	const resettable = overrides.filter(
+		(group) => !(stepActive && resetChangesSlide(doc, id, group))
+	)
 
 	function rename(name: string) {
 		edit(() => updateObject(yDoc, doc, id, { name }))
@@ -227,7 +241,7 @@ function SingleHeader({ doc, yDoc, object }: SingleHeaderProps) {
 
 	function resetAll() {
 		edit(() => {
-			for (const group of overriddenGroups(doc, id)) resetPropertyGroup(yDoc, doc, id, group)
+			for (const group of resettable) resetPropertyGroup(yDoc, doc, id, group)
 		})
 	}
 
@@ -278,7 +292,16 @@ function SingleHeader({ doc, yDoc, object }: SingleHeaderProps) {
 									defaultValue_one: '{{count}} override'
 								})}
 							</span>
-							<Button variant="link" size="xs" disabled={locked} onClick={resetAll}>
+							<Button
+								variant="link"
+								size="xs"
+								// `false` would win over the reason
+								disabled={locked || undefined}
+								disabledReason={
+									resettable.length === 0 ? t('Edit on Slide') : undefined
+								}
+								onClick={resetAll}
+							>
 								{t('Reset all')}
 							</Button>
 						</>

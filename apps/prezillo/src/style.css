@@ -254,7 +254,8 @@ body,
 	pointer-events: all;
 }
 
-.canvas-crop-box:focus-visible {
+.canvas-crop-box:focus-visible,
+.canvas-camera-grip:focus-visible {
 	outline: var(--focus-ring-width, 3px) solid var(--col-focus);
 	outline-offset: var(--focus-ring-offset, 2px);
 }
@@ -274,6 +275,97 @@ body,
 
 .canvas-handle-hit:focus-visible {
 	outline: none;
+}
+
+/* Marks of the selected step, here and in ViewFrame.tsx (STEP_COLOR) */
+:root {
+	/* White text on it: 5.2:1 */
+	--prezillo-step: #c2410c;
+}
+
+.prezillo-canvas {
+	position: relative;
+}
+
+/* "Editing step 2" at the top of the canvas, wherever the slide is */
+.c-step-chip {
+	position: absolute;
+	top: var(--space-2);
+	left: 50%;
+	translate: -50% 0;
+	padding: 2px 10px;
+	border-radius: 999px;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	white-space: nowrap;
+	color: #ffffff;
+	background: var(--prezillo-step);
+	pointer-events: none;
+}
+
+.canvas-step-badge {
+	cursor: pointer;
+}
+
+.canvas-step-badge:hover {
+	filter: brightness(1.15);
+}
+
+/* Camera frame of a step, in the fixed layer too. */
+.canvas-camera-dim {
+	fill: #000000;
+	opacity: 0.3;
+	pointer-events: none;
+}
+
+.canvas-camera-frame,
+.canvas-camera-previous {
+	fill: none;
+	stroke: var(--prezillo-step);
+	stroke-width: 2px;
+	pointer-events: none;
+}
+
+.canvas-camera-previous {
+	stroke-width: 1px;
+	stroke-dasharray: 6 4;
+}
+
+.canvas-camera .canvas-handle {
+	stroke: var(--prezillo-step);
+}
+
+/* Path of an object that moves at the step, in the same colour */
+.canvas-motion-path {
+	fill: none;
+	stroke: var(--prezillo-step);
+	stroke-width: 2px;
+	stroke-dasharray: 2 4;
+	stroke-linecap: round;
+	pointer-events: none;
+}
+
+.canvas-motion-start {
+	fill: var(--prezillo-step);
+	pointer-events: none;
+}
+
+.canvas-motion .canvas-handle {
+	stroke: var(--prezillo-step);
+}
+
+/* The focused element is the transparent hit area */
+.canvas-motion .canvas-handle:has(+ .canvas-handle-hit:focus-visible) {
+	stroke: var(--col-focus);
+	stroke-width: 4px;
+}
+
+/* Only the edge: objects inside the frame stay selectable */
+.canvas-camera-grip {
+	fill: none;
+	stroke: transparent;
+	cursor: move;
+	pointer-events: stroke;
 }
 
 /* Number Input */
@@ -565,6 +657,379 @@ body,
 	outline-offset: 2px;
 }
 
+/* Animation section: a step the selection has entries at, and the options of one entry */
+.c-button.c-animation-step {
+	justify-content: flex-start;
+	width: 100%;
+	min-width: 0;
+	gap: var(--space-2);
+	text-align: left;
+}
+
+.c-animation-step__name {
+	flex: none;
+	font-weight: 600;
+}
+
+.c-animation-entry {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+	margin: 0;
+	padding: 0 0 var(--space-1) var(--space-2);
+	border: none;
+	border-left: 2px solid var(--col-outline);
+}
+
+@media (pointer: coarse) {
+	.c-button.c-animation-step,
+	.c-button.c-animation-add,
+	.c-animation-entry .c-button,
+	.c-animation-entry .c-input,
+	.c-animation-entry .c-select {
+		min-width: 44px;
+		min-height: 44px;
+	}
+}
+
+/* Steps of the slide, under the canvas: they scroll, the controls at the right do not */
+.c-step-strip {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	min-height: 44px;
+	padding: 0 var(--space-1);
+	color: var(--col-on-container);
+	background: var(--col-container);
+	border-top: 1px solid var(--col-outline);
+}
+
+.c-step-strip .c-button {
+	flex-shrink: 0;
+}
+
+/* The default colour of a ghost button is too faint on the strip */
+.c-step-strip .c-button.ghost {
+	color: var(--col-on-container);
+}
+
+.c-step-strip .c-button.ghost.active {
+	color: var(--col-on-container-primary);
+}
+
+.c-step-strip__steps {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	align-self: stretch;
+	gap: var(--space-1);
+	min-width: 0;
+	/* Room for the focus ring; none at the right, where cards would show beside the sticky "+" */
+	padding-left: 5px;
+	overflow: auto hidden;
+	/* A card is not left under the sticky "+" */
+	scroll-padding-inline: 5px 52px;
+	/* The default one makes the strip higher */
+	scrollbar-width: thin;
+}
+
+.c-step-strip .c-button.c-step-strip__add {
+	position: sticky;
+	right: 0;
+	/* No card shows around its corners */
+	border-radius: 0;
+	background: var(--col-container);
+}
+
+.c-step-strip__actions {
+	display: flex;
+	flex: none;
+	align-items: center;
+	padding-left: var(--space-1);
+	border-left: 1px solid var(--col-outline);
+}
+
+/* Not below .c-step-strip: a dragged step is drawn in an overlay */
+.c-step-item {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+
+.c-button.c-step-card {
+	gap: 6px;
+	min-width: 88px;
+	max-width: 200px;
+	padding: 0 var(--space-2);
+	border: 1px solid var(--col-outline);
+	font-size: 0.8125rem;
+	color: var(--col-on-container);
+	background: var(--col-container);
+}
+
+.c-button.c-step-card.active {
+	background: var(--col-container-primary);
+	box-shadow: inset 0 -3px 0 var(--prezillo-step);
+}
+
+.c-step-card__text {
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+}
+
+.c-step-card__time {
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+}
+
+/* How a step starts, before its card, as a label on a line */
+.c-step-start {
+	font-size: 0.75rem;
+	font-weight: 500;
+	white-space: nowrap;
+	color: var(--col-on-container);
+}
+
+.c-button.c-step-start {
+	padding: 0;
+}
+
+.c-step-start__label {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+
+.c-step-start__label > svg {
+	width: 1rem;
+	height: 1rem;
+}
+
+/* Not of the button: its ::after is OpalUI's touch area */
+.c-step-start__label::before,
+.c-step-start__label::after {
+	content: '';
+	width: 8px;
+	border-top: 1px solid currentColor;
+}
+
+@media (width < 48rem) {
+	.c-button.c-step-card {
+		max-width: 132px;
+	}
+}
+
+@media (pointer: coarse) {
+	.c-step-strip .c-button {
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.c-step-strip .c-button.c-step-card {
+		min-width: 88px;
+	}
+
+	/* It is swiped, and a scrollbar would take the height of the buttons */
+	.c-step-strip__steps {
+		scrollbar-width: none;
+	}
+}
+
+/* On phones the strip moves above the properties sheet; its empty place keeps the canvas size */
+.c-step-strip-slot {
+	display: contents;
+}
+
+.c-step-strip-slot.raised {
+	display: block;
+	flex-shrink: 0;
+	height: 45px;
+}
+
+.c-step-strip-slot.raised > .c-step-strip {
+	position: fixed;
+	right: 0;
+	bottom: var(--sheet-height);
+	left: 0;
+	/* Above a preview */
+	z-index: 2;
+}
+
+/* SortableList inside the strip: no glass surface */
+.c-step-strip__list {
+	--auto-bg: transparent;
+	--auto-bg-blur: none;
+	border: none;
+	flex-shrink: 0;
+	gap: var(--space-1);
+	min-height: 0;
+}
+
+/* A step played over the slide on the canvas */
+.c-step-preview {
+	position: fixed;
+	z-index: 1;
+	overflow: hidden;
+	outline: none;
+	cursor: pointer;
+}
+
+.c-step-preview__slide {
+	position: absolute;
+}
+
+/* The slide on the canvas can be larger than the window */
+.c-step-preview .c-presentation-svg {
+	display: block;
+	max-width: none !important;
+	max-height: none !important;
+}
+
+/* Timing of the selected step, above the strip. Its height is fixed: the canvas must not move when
+   another step is selected */
+.c-step-timeline {
+	flex-shrink: 0;
+	height: min(168px, 30vh);
+	overflow-y: auto;
+	padding: 0 var(--space-2) var(--space-2);
+	font-size: 0.8125rem;
+	color: var(--col-on-container);
+	background: var(--col-container);
+	border-top: 1px solid var(--col-outline);
+}
+
+.c-step-timeline.empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.c-step-timeline__header {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+	min-height: 40px;
+	background: var(--col-container);
+}
+
+.c-step-timeline__label {
+	flex: 0 0 160px;
+}
+
+.c-step-timeline__hint {
+	flex: 1;
+	min-width: 0;
+	text-align: right;
+}
+
+.c-step-timeline__row {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+	border-top: 1px solid var(--col-outline);
+}
+
+/* A line at each number of the scale */
+.c-step-timeline__tracks {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	background: repeating-linear-gradient(
+		to right,
+		var(--col-outline) 0 1px,
+		transparent 1px var(--step-timeline-tick)
+	);
+}
+
+.c-step-timeline__scale {
+	position: relative;
+	height: 20px;
+	font-size: 0.75rem;
+	line-height: 20px;
+}
+
+/* Right of its line */
+.c-step-timeline__scale > span {
+	position: absolute;
+	padding-left: 4px;
+	white-space: nowrap;
+}
+
+.c-step-timeline__track {
+	position: relative;
+	height: 28px;
+}
+
+.c-step-timeline__bar {
+	position: absolute;
+	top: 3px;
+	bottom: 3px;
+	display: flex;
+	align-items: center;
+	min-width: 12px;
+	padding: 0 6px;
+	border: 1px solid var(--col-primary);
+	border-radius: 4px;
+	font: inherit;
+	color: var(--col-on-container);
+	/* More of the primary colour takes the contrast of the text below 4.5:1 */
+	background: color-mix(in srgb, var(--col-primary) 10%, var(--col-container));
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+
+.c-step-timeline__bar.active {
+	font-weight: 600;
+	box-shadow: inset 0 0 0 2px var(--col-primary);
+}
+
+.c-step-timeline__bar[aria-disabled] {
+	border-style: dashed;
+	cursor: default;
+}
+
+.c-step-timeline__bar:focus-visible {
+	outline: var(--focus-ring-width, 3px) solid var(--col-focus);
+	outline-offset: calc(-1 * var(--focus-ring-width, 3px));
+}
+
+/* Capped, so that a short bar can still be moved */
+.c-step-timeline__edge {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: min(8px, 40%);
+	border-right: 3px solid var(--col-primary);
+	cursor: ew-resize;
+}
+
+@media (pointer: coarse) {
+	.c-step-timeline .c-button {
+		min-height: 44px;
+	}
+
+	.c-step-timeline__track {
+		height: 44px;
+	}
+
+	.c-step-timeline__bar {
+		top: 0;
+		bottom: 0;
+		min-width: 44px;
+	}
+
+	.c-step-timeline__edge {
+		width: min(44px, 40%);
+	}
+}
+
 .c-slide-thumb__number {
 	flex: 1;
 	text-align: right;
@@ -677,11 +1142,16 @@ body,
 	color: var(--col-primary);
 }
 
-/* Has speaker notes: bottom-right of the slide box, left of the "⋯" button */
-.c-slide-thumb__notes {
+/* Animated, has speaker notes: bottom-right of the slide box, left of the "⋯" button */
+.c-slide-thumb__badges {
 	position: absolute;
 	right: 28px;
 	bottom: 2px;
+	display: flex;
+	gap: 2px;
+}
+
+.c-slide-thumb__badges > span {
 	display: flex;
 	padding: 1px 3px;
 	border-radius: 2px;
@@ -856,6 +1326,13 @@ h3.c-property-section-header {
 
 .c-nav-container .c-nav {
 	flex: 1;
+}
+
+/* OpalUI's touch areas of the buttons would stick out of the page and make it scroll */
+@media (pointer: coarse) {
+	.c-nav-container {
+		min-height: var(--min-touch-target);
+	}
 }
 
 /* Presenter Indicator - toolbar badge + dropdown */
@@ -1217,6 +1694,7 @@ h3.c-property-section-header {
 	font-family: system-ui;
 	min-width: 4em;
 	text-align: center;
+	white-space: nowrap;
 }
 
 .c-presentation-controls__spacer {
@@ -2367,8 +2845,7 @@ span.view-picker-counter {
 }
 
 /* Document embeds are interactive in presentation mode */
-.c-presentation-svg > foreignObject.cl-view-embed-fo,
-.c-presentation-svg > g > foreignObject.cl-view-embed-fo {
+.c-presentation-svg .cl-view-embed-fo {
 	pointer-events: auto;
 }
 

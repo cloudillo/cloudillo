@@ -26,13 +26,25 @@ import type {
 	PrezilloObject,
 	YPrezilloDocument
 } from '../crdt/index.js'
-import { addObject, getObject, isLocked, updateObject } from '../crdt/index.js'
+import {
+	addObject,
+	findViewAtPoint,
+	getObject,
+	getViewOrigin,
+	isLocked,
+	updateObject
+} from '../crdt/index.js'
 
 export type MediaInsertKind = 'image' | 'document'
 
 export interface UseMediaInsertHandlerOptions {
 	yDoc: Y.Doc
+	/** Where objects are inserted: the step document while a step is selected */
 	doc: YPrezilloDocument
+	/** The real document: file ids belong to the whole slide, and `followUp` needs its Yjs map */
+	baseDoc: YPrezilloDocument
+	/** The object goes on a template (see `onObjectCreated`), not on the slide under it */
+	templateSelected?: boolean
 	edit: EditFn
 	/** Swaps in the final file id within the undo step of the insert; does nothing when read-only */
 	followUp: Editor<unknown>['followUp']
@@ -50,7 +62,7 @@ const DEFAULT_IMAGE_SIZE = 300
 const DEFAULT_DOC_WIDTH = 400
 const DEFAULT_DOC_HEIGHT = 300
 
-// Module-level: the temp ID -> object ID mapping must survive re-renders.
+// Module-level: the temp ID -> object ID mapping must survive re-renders. `doc` is the real one.
 const pendingTempIds = new Map<
 	string,
 	{ yDoc: Y.Doc; doc: YPrezilloDocument; objectId: ObjectId; replace?: boolean }
@@ -68,6 +80,7 @@ function takeFinalId(id: string): string {
 /**
  * Register a temp file ID for resolution.
  * Used by PPTX import to share the same resolution listener as MediaPicker.
+ * @param doc - The real document, not that of a step
  */
 export function registerPendingImageTempId(
 	tempId: string,
@@ -80,10 +93,29 @@ export function registerPendingImageTempId(
 	else updateObject(yDoc, doc, objectId, { fileId })
 }
 
+/**
+ * Add an object given in canvas coordinates to the slide under its center, which the fade-in at a
+ * step needs; off the slides it stays in canvas coordinates.
+ */
+export function addObjectOnSlide(
+	yDoc: Y.Doc,
+	doc: YPrezilloDocument,
+	object: PrezilloObject
+): ObjectId {
+	const { x, y, width, height } = object
+	const viewId = findViewAtPoint(doc, x + width / 2, y + height / 2)
+	const origin = viewId && getViewOrigin(doc, viewId)
+	if (!origin) return addObject(yDoc, doc, object)
+	const onSlide = { ...object, x: x - origin.x, y: y - origin.y }
+	return addObject(yDoc, doc, onSlide, undefined, undefined, viewId)
+}
+
 function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHandlerOptions) {
 	const {
 		yDoc,
 		doc,
+		baseDoc,
+		templateSelected,
 		edit,
 		followUp,
 		enabled,
@@ -219,13 +251,14 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 				}
 
 				const objectId = edit(() => {
-					const id = addObject(yDoc, doc, obj as PrezilloObject)
+					const add = templateSelected ? addObject : addObjectOnSlide
+					const id = add(yDoc, doc, obj as PrezilloObject)
 					onObjectCreated?.(id)
 					return id
 				})
 
 				if (objectId && kind === 'image' && obj.fileId.startsWith('@')) {
-					pendingTempIds.set(obj.fileId, { yDoc, doc, objectId })
+					pendingTempIds.set(obj.fileId, { yDoc, doc: baseDoc, objectId })
 				}
 
 				// A paste didn't start from the tool, so it has no tool to switch back
@@ -249,6 +282,8 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 			kind,
 			yDoc,
 			doc,
+			baseDoc,
+			templateSelected,
 			edit,
 			documentFileId,
 			onObjectCreated,
@@ -273,9 +308,14 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 				if (fileId.startsWith('@')) {
 					// Written once the id is final: `followUp` would join the step that inserted the
 					// image, and one undo would then remove the image itself
-					pendingTempIds.set(fileId, { yDoc, doc, objectId: id, replace: true })
+					pendingTempIds.set(fileId, {
+						yDoc,
+						doc: baseDoc,
+						objectId: id,
+						replace: true
+					})
 				} else {
-					writeReplacement(yDoc, doc, id, fileId)
+					writeReplacement(yDoc, baseDoc, id, fileId)
 				}
 			} catch (error) {
 				console.error('Failed to replace image:', error)
@@ -283,7 +323,7 @@ function useMediaInsertHandler(kind: MediaInsertKind, options: UseMediaInsertHan
 				setIsInserting(false)
 			}
 		},
-		[isInserting, documentFileId, t, yDoc, doc, writeReplacement]
+		[isInserting, documentFileId, t, yDoc, baseDoc, writeReplacement]
 	)
 
 	return React.useMemo(

@@ -4,7 +4,7 @@
 import type { AppManifest, FilePlaceholderSpec, IndexRules, VisualShape } from '@cloudillo/core'
 
 import pkg from '../package.json'
-import { CALCILLO_MIN_SCHEMA, CALCILLO_SCHEMA } from './schema'
+import { CALCILLO_MIN_SCHEMA, CALCILLO_SCHEMA, CALCILLO_SWAP_BELOW } from './schema'
 
 /**
  * How the server indexes a document: one part per key of the sheets' root map
@@ -78,6 +78,7 @@ export const manifest: AppManifest = {
 			formatVersion: '1.1.0',
 			docSchema: CALCILLO_SCHEMA,
 			minDocSchema: CALCILLO_MIN_SCHEMA,
+			swapBelow: CALCILLO_SWAP_BELOW,
 			search: SEARCH_INDEX_RULES,
 			embed: { view: 'fixed', namedViews: true, render: ['svg'] }
 		}

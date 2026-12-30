@@ -51,7 +51,7 @@ export interface WorkbookProps {
 	/** Visible sheet order (the tab bar) */
 	sheets: SheetId[]
 	sheetId: SheetId
-	darkMode: boolean
+	themeKey: string
 	readOnly: boolean
 	/** Embed pick-view: report the live selection as the view */
 	pickView?: boolean
@@ -64,7 +64,7 @@ export function Workbook({
 	session,
 	sheets,
 	sheetId,
-	darkMode,
+	themeKey,
 	readOnly,
 	pickView = false,
 	awareness,
@@ -343,7 +343,7 @@ export function Workbook({
 					ref={gridRef}
 					session={session}
 					sheetId={sheetId}
-					darkMode={darkMode}
+					themeKey={themeKey}
 					readOnly={readOnly}
 					onSheetChange={switchSheet}
 					onSelect={setSel}

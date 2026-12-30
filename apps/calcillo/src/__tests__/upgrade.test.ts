@@ -97,6 +97,7 @@ describe('runUpgrade', () => {
 
 	it.each([
 		['busy', 'Upgrade already running'],
+		['denied', 'You cannot upgrade this spreadsheet'],
 		['unknown', 'Upgrade not confirmed'],
 		['failed', 'Upgrade failed']
 	] as const)('%s has its own message', async (reason, title) => {

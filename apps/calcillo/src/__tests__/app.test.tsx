@@ -8,7 +8,7 @@
 
 import '../i18n'
 
-import { getAppBus } from '@cloudillo/core'
+import { type DocInfo, getAppBus } from '@cloudillo/core'
 import * as cloudilloReact from '@cloudillo/react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import * as React from 'react'
@@ -122,7 +122,7 @@ const notifyImportComplete = jest.fn()
 const answerMigrate = jest.fn()
 
 /** The fields of the bus that the app reads */
-function setBus(access: 'read' | 'write', embedMode?: 'migrate') {
+function setBus(access: 'read' | 'write', embedMode?: 'migrate', docInfo?: Partial<DocInfo>) {
 	const bus = getAppBus()
 	const values = {
 		access,
@@ -132,6 +132,10 @@ function setBus(access: 'read' | 'write', embedMode?: 'migrate') {
 		pickView: false,
 		notifyImportComplete,
 		answerMigrate,
+		onDocInfo: (cb: (info: DocInfo) => void) => {
+			if (docInfo) cb(docInfo as DocInfo)
+			return () => {}
+		},
 		onImportData: (handler: ImportHandler) => {
 			pushImport = handler
 			return () => {}
@@ -151,6 +155,8 @@ interface Opened {
 	access?: 'read' | 'write'
 	provider?: ReturnType<typeof fakeProvider>
 	embedMode?: 'migrate'
+	/** What the shell has pushed */
+	docInfo?: Partial<DocInfo>
 }
 
 /** Mounts the app; `untouched()`: nothing was written to the document since */
@@ -160,9 +166,10 @@ async function open({
 	online = synced,
 	access = 'write',
 	provider = fakeProvider(doc, online),
-	embedMode
+	embedMode,
+	docInfo
 }: Opened = {}) {
-	setBus(access, embedMode)
+	setBus(access, embedMode, docInfo)
 	editor = { yDoc: doc, provider, synced, access, error: null, converting: false }
 	const before = Y.encodeStateAsUpdate(doc)
 	const { rerender } = render(<CalcilloApp />)
@@ -228,6 +235,17 @@ describe('opening', () => {
 		expect(await screen.findByText(/uses an older format/)).toBeTruthy()
 		expect(untouched()).toBe(true)
 		expect(upgradeDocument).not.toHaveBeenCalled()
+	})
+
+	it.each<[string, Partial<DocInfo>, boolean, RegExp]>([
+		['shown when the shell cannot tell', { state: 'ready' }, true, /until you upgrade it/],
+		['shown to those who may', { state: 'ready', canConvert: true }, true, /until you/],
+		['not shown to others', { state: 'ready', canConvert: false }, false, /until its owner/],
+		['not shown while loading', { state: 'loading' }, false, /uses an older format/]
+	])('the upgrade button is %s', async (_name, docInfo, shown, text) => {
+		await open({ doc: legacyDoc(), docInfo })
+		expect(await screen.findByText(text)).toBeTruthy()
+		expect(!!screen.queryByRole('button', { name: 'Upgrade' })).toBe(shown)
 	})
 })
 

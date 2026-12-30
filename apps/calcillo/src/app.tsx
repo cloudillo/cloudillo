@@ -5,6 +5,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import '@symbion/opalui'
+import '@symbion/opalui/themes/opaque.css'
 import '@symbion/opalui/themes/glass.css'
 import '@cloudillo/fonts/fonts.css'
 import '@cloudillo/react/components.css'
@@ -22,6 +23,7 @@ import {
 	LoadingSpinner,
 	PresenceProvider,
 	Toasts,
+	useBusDocInfo,
 	useCloudilloEditor,
 	useDialog,
 	useDocSchemaGate,
@@ -106,6 +108,8 @@ export function CalcilloApp() {
 	const isSynced = () => providerRef.current?.doc === yDoc && providerRef.current.synced
 	const migrateMode = bus.embedMode === 'migrate'
 	const [upgrading, setUpgrading] = React.useState(false)
+	const docInfo = useBusDocInfo()
+	const themeKey = `${cloudillo.theme}:${cloudillo.darkMode}`
 
 	// The bus keeps the UI language private; useCloudillo applies it to i18next
 	const locale = i18n.resolvedLanguage || i18n.language || 'en'
@@ -321,38 +325,54 @@ export function CalcilloApp() {
 		})
 		if (go) await runUpgrade(upgrade, dialog, i18n.t)
 	}
-	const upgradeNotice = view.legacy && writer && serverSynced && (
-		<Alert
-			color="warning"
-			className="m-2"
-			actions={
-				<Button
-					color="primary"
-					disabled={!online || upgrading}
-					onClick={() => void askUpgrade()}
-				>
-					{i18n.t('Upgrade')}
-				</Button>
-			}
-		>
-			{i18n.t('This spreadsheet uses an older format and is read-only until you upgrade it.')}
-			{lossList.length > 0 && (
-				<>
-					<div>{i18n.t('Some content cannot be converted:')}</div>
-					<ul>
-						{lossList.map((w) => (
-							<li key={w}>{w}</li>
-						))}
-					</ul>
-				</>
-			)}
-			{upgrading ? (
-				<div>{i18n.t('Upgrading…')}</div>
-			) : (
-				!online && <div>{i18n.t('Connect to the server to upgrade.')}</div>
-			)}
-		</Alert>
-	)
+	const infoLoading = docInfo?.state === 'loading'
+	const mayNotUpgrade = !infoLoading && docInfo?.canConvert === false
+	const upgradeNotice =
+		view.legacy &&
+		writer &&
+		serverSynced &&
+		(mayNotUpgrade ? (
+			<Alert color="warning" className="m-2">
+				{i18n.t(
+					'This spreadsheet uses an older format and is read-only until its owner or a community leader upgrades it.'
+				)}
+			</Alert>
+		) : (
+			<Alert
+				color="warning"
+				className="m-2"
+				actions={
+					!infoLoading && (
+						<Button
+							color="primary"
+							disabled={!online || upgrading}
+							onClick={() => void askUpgrade()}
+						>
+							{i18n.t('Upgrade')}
+						</Button>
+					)
+				}
+			>
+				{i18n.t(
+					'This spreadsheet uses an older format and is read-only until you upgrade it.'
+				)}
+				{lossList.length > 0 && (
+					<>
+						<div>{i18n.t('Some content cannot be converted:')}</div>
+						<ul>
+							{lossList.map((w) => (
+								<li key={w}>{w}</li>
+							))}
+						</ul>
+					</>
+				)}
+				{upgrading ? (
+					<div>{i18n.t('Upgrading…')}</div>
+				) : (
+					!online && <div>{i18n.t('Connect to the server to upgrade.')}</div>
+				)}
+			</Alert>
+		))
 	// zero sheets (concurrent deletes of the last two): undo or "+" brings a sheet back
 	if (!sheetId) {
 		const msg = (
@@ -386,7 +406,7 @@ export function CalcilloApp() {
 			<>
 				<EmbedApp
 					session={session}
-					darkMode={cloudillo.darkMode}
+					themeKey={themeKey}
 					editable={embedEditable({ access, viewMode, legacy })}
 				/>
 				<Toasts />
@@ -410,7 +430,7 @@ export function CalcilloApp() {
 					session={session}
 					sheets={sheets}
 					sheetId={sheetId}
-					darkMode={cloudillo.darkMode}
+					themeKey={themeKey}
 					readOnly={readOnly}
 					pickView={pickView}
 					awareness={provider?.awareness as AwarenessLike | undefined}

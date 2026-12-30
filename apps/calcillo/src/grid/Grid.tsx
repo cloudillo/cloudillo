@@ -34,8 +34,8 @@ import { clampZoom } from './zoom'
 export interface GridProps {
 	session: SheetSession
 	sheetId: SheetId
-	/** Only a re-read trigger for the theme colours */
-	darkMode: boolean
+	/** Only a re-read trigger for the theme colours: changes with the theme or dark mode */
+	themeKey: string
 	/** Disables Delete, cut, paste, fill and drag-move (no writes); copy stays */
 	readOnly?: boolean
 	/**
@@ -93,7 +93,7 @@ export interface GridHandle {
 }
 
 export function Grid(props: GridProps) {
-	const { session, sheetId, darkMode, readOnly, editing, marks, children, ref } = props
+	const { session, sheetId, themeKey, readOnly, editing, marks, children, ref } = props
 	const { t } = useTranslation()
 	const hostRef = React.useRef<HTMLDivElement>(null)
 	const canvasRef = React.useRef<HTMLCanvasElement>(null)
@@ -158,7 +158,7 @@ export function Grid(props: GridProps) {
 			drag: null,
 			disposed: false
 		}
-		void darkMode // re-read the theme on change
+		void themeKey // re-read the theme on change
 		const paint = createDraw(st, readTheme(host))
 		const { schedule } = paint
 		const view = createView(st, schedule)
@@ -228,7 +228,7 @@ export function Grid(props: GridProps) {
 			paint.stop()
 			apiRef.current = null
 		}
-	}, [session, sheetId, darkMode, t])
+	}, [session, sheetId, themeKey, t])
 
 	return (
 		<>

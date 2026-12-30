@@ -58,7 +58,7 @@ function open({ editable = true, interactive = true } = {}) {
 	for (const [key, value] of Object.entries(values)) {
 		Object.defineProperty(getAppBus(), key, { value, configurable: true })
 	}
-	const { container } = render(<EmbedApp session={t.s} darkMode={false} editable={editable} />)
+	const { container } = render(<EmbedApp session={t.s} themeKey="" editable={editable} />)
 	const before = Y.encodeStateAsUpdate(t.yDoc)
 	return {
 		...t,

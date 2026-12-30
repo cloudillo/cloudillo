@@ -112,6 +112,13 @@ export async function runUpgrade(
 				'The result of the upgrade could not be confirmed. The spreadsheet is being reloaded.'
 			)
 		)
+	} else if (reason === 'denied') {
+		await dialog.tell(
+			t('You cannot upgrade this spreadsheet'),
+			t(
+				'You may have lost access to it, or only its owner or a community leader may upgrade it. It is unchanged.'
+			)
+		)
 	} else {
 		await dialog.tell(
 			t('Upgrade failed'),

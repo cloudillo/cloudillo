@@ -53,7 +53,7 @@ function setup(over: Partial<GridProps> = {}) {
 	})
 	document.body.append(host)
 	const selRef = { current: initialSelection(sheetId) }
-	const props: GridProps = { session, sheetId, darkMode: false, ...over }
+	const props: GridProps = { session, sheetId, themeKey: '', ...over }
 	const st: GridState = {
 		host,
 		canvas: document.createElement('canvas'),

@@ -49,15 +49,16 @@ function open() {
 
 	const onSelect: Selection[] = []
 	const ref = React.createRef<GridHandle>()
-	render(
+	const grid = (themeKey: string) => (
 		<Grid
 			ref={ref}
 			session={t.s}
 			sheetId={t.sheet}
-			darkMode={false}
+			themeKey={themeKey}
 			onSelect={(sel) => onSelect.push(sel)}
 		/>
 	)
+	const { rerender } = render(grid(''))
 	act(() => ref.current?.select(t.sheet, { r0: 2, c0: 0, r1: 2, c1: 0 }))
 	onSelect.length = 0
 
@@ -66,6 +67,7 @@ function open() {
 	return {
 		...t,
 		pending,
+		setTheme: (themeKey: string) => rerender(grid(themeKey)),
 		/** The rows of the selections reported since the start */
 		rows: () => onSelect.map((sel) => currentRange(sel).r0),
 		/** An edit made in another client's document arrives */
@@ -101,6 +103,25 @@ it('a local insert keeps the ranks', () => {
 	expect(t.rows()).toEqual([])
 	t.press('Delete') // what is now on the third row
 	expect(t.column(6)).toEqual(['a', null, null, 'c', 'd', 'e'])
+})
+
+it('reads the theme again only when the theme key changes', () => {
+	const t = open()
+	// Hand-rolled: the `jest` global is not injected in ESM mode
+	const real = window.getComputedStyle
+	let reads = 0
+	window.getComputedStyle = (...args) => {
+		reads++
+		return real.apply(window, args)
+	}
+	try {
+		t.setTheme('')
+		expect(reads).toBe(0)
+		t.setTheme('glass:true')
+		expect(reads).toBeGreaterThan(0)
+	} finally {
+		window.getComputedStyle = real
+	}
 })
 
 // vim: ts=4

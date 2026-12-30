@@ -89,11 +89,12 @@ interface EditState extends EditBuffer {
 
 export function EmbedApp({
 	session,
-	darkMode,
+	themeKey,
 	editable
 }: {
 	session: SheetSession
-	darkMode: boolean
+	/** Only a re-read trigger for the theme colours: changes with the theme or dark mode */
+	themeKey: string
 	/** Cell values in the shown range may be edited while the host keeps the embed interactive */
 	editable: boolean
 }) {
@@ -188,7 +189,7 @@ export function EmbedApp({
 		const canvas = canvasRef.current
 		const ctx = canvas?.getContext('2d')
 		if (!canvas || !ctx || !shown || !geom) return
-		void darkMode // re-read the theme on change
+		void themeKey // re-read the theme on change
 		const theme = readTheme(canvas)
 		const measure = canvasMeasure(ctx)
 		const { w, h } = naturalSize(geom, shown.rank)
@@ -212,7 +213,7 @@ export function EmbedApp({
 		ctx.translate(cb.shift, rb.shift)
 		paintOutline(ctx, cell, geom, rb, cb, theme.sel, [], 0, 2)
 		ctx.restore()
-	}, [session, shown, geom, scale, darkMode, outline])
+	}, [session, shown, geom, scale, themeKey, outline])
 
 	const select = (pos: CellPos) => {
 		if (shown) setSel(refAt(session, shown.target.range.sheet, pos))

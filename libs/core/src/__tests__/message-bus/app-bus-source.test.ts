@@ -172,6 +172,61 @@ describe('AppBus message source validation', () => {
 		expect(document.body.style.getPropertyValue('--color-neutral')).toBe('')
 	})
 
+	it('follows the theme of a theme:update, falling back to opaque for an unknown one', async () => {
+		const bus = await initBus()
+		const themeClasses = (theme?: string) => {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					source: window.parent,
+					data: {
+						cloudillo: true,
+						v: PROTOCOL_VERSION,
+						type: 'theme:update',
+						payload: { darkMode: false, theme }
+					}
+				})
+			)
+			return [...document.body.classList].filter((c) => c.startsWith('theme-'))
+		}
+
+		expect(themeClasses('opaque')).toEqual(['theme-opaque'])
+		expect(themeClasses('glass')).toEqual(['theme-glass'])
+		expect(themeClasses()).toEqual(['theme-glass'])
+		expect(themeClasses('neon')).toEqual(['theme-opaque'])
+		expect(bus.theme).toBe('opaque')
+
+		// Both are opaque here, so nothing changed
+		let changes = 0
+		bus.onThemeChange(() => changes++)
+		themeClasses('opaque')
+		themeClasses('neon')
+		expect(changes).toBe(0)
+	})
+
+	it('fires onThemeChange when only the theme changes, and not on a repeated update', async () => {
+		const bus = await initBus()
+		const send = (theme: string) => {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					source: window.parent,
+					data: {
+						cloudillo: true,
+						v: PROTOCOL_VERSION,
+						type: 'theme:update',
+						payload: { darkMode: false, theme }
+					}
+				})
+			)
+		}
+		send('opaque')
+		const seen: string[] = []
+		bus.onThemeChange(() => seen.push(bus.theme))
+
+		send('glass')
+		send('glass')
+		expect(seen).toEqual(['glass'])
+	})
+
 	it('fires onLanguageChange from a theme:update only when the language changes', async () => {
 		const bus = await initBus()
 		const seen: string[] = []

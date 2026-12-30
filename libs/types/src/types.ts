@@ -1094,6 +1094,8 @@ export const tContentTypeHandler = T.struct({
 	docSchema: T.optional(T.number),
 	// Oldest document schema this bundle can migrate; older documents open read-only.
 	minDocSchema: T.optional(T.number),
+	// Documents below this schema are converted by swap, which needs more than write access.
+	swapBelow: T.optional(T.number),
 	// Declaring this claims the content type's search index for this app. Only
 	// one app per tenant may hold a claim; see the shell's format handler.
 	search: T.optional(tIndexRules),

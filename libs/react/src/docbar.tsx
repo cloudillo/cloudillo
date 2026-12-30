@@ -45,13 +45,28 @@ export interface UseDocBarReturn {
 }
 
 /**
- * Document identity and rename, straight from the shell — which pushes
- * `doc:info` unprompted, so there is nothing to poll and no fetch here.
+ * What the shell last told about the open document; `undefined` until its first push. The shell
+ * pushes `doc:info` unprompted, so there is nothing to poll and no fetch here.
  */
+export function useBusDocInfo(): DocInfo | undefined {
+	const [info, setInfo] = React.useState<DocInfo | undefined>(undefined)
+	React.useEffect(() => {
+		const bus = getAppBus()
+		return bus.onDocInfo((next) => {
+			// Drop a push for the document we navigated away from. Standalone and test
+			// mounts have no resId on the bus: dropping there would blank the bar for good.
+			if (bus.resId && next.resId && next.resId !== bus.resId) return
+			setInfo(next)
+		})
+	}, [])
+	return info
+}
+
+/** Document identity and rename, straight from the shell. */
 export function useDocBar(): UseDocBarReturn {
 	const { t } = useLibTranslation()
 	const { error: toastError } = useToast()
-	const [info, setInfo] = React.useState<DocInfo | undefined>(undefined)
+	const info = useBusDocInfo()
 	// Set while a rename is in flight so the name changes under the user's
 	// cursor immediately rather than after the shell's round trip.
 	const [pendingTitle, setPendingTitle] = React.useState<string | undefined>(undefined)
@@ -62,20 +77,11 @@ export function useDocBar(): UseDocBarReturn {
 	// since it cannot change.
 	const [hidden] = React.useState(() => parseAppHash(window.location.hash).isEmbed)
 
+	// Retire the optimistic name only once a push confirms it. A push
+	// that lands mid-rename (a pin change, say) must not revert the box.
 	React.useEffect(() => {
-		const bus = getAppBus()
-		return bus.onDocInfo((next) => {
-			// What `DocInfo.resId` is for: drop a push that belongs to the document
-			// we navigated away from. Only when the bus has a resId of its own —
-			// standalone and test mounts have none, and a guard that fired there
-			// would blank the bar permanently.
-			if (bus.resId && next.resId && next.resId !== bus.resId) return
-			setInfo(next)
-			// Retire the optimistic name only once the push confirms it. A push
-			// that lands mid-rename (a pin change, say) must not revert the box.
-			setPendingTitle((pending) => (next.fileName === pending ? undefined : pending))
-		})
-	}, [])
+		setPendingTitle((pending) => (info?.fileName === pending ? undefined : pending))
+	}, [info])
 
 	// `AppDocBar` reads `getAppBus().access` at render time (the "View only" chip); a
 	// corrective `auth:init.push` can change it with no `doc:info` push, so re-render on it.

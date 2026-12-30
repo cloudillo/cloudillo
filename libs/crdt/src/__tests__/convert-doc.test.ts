@@ -186,7 +186,7 @@ describe('a failed conversion reconnects the page', () => {
 		[4423, 'in use', 'in-use'],
 		[4424, 'being converted', 'busy'],
 		[4425, 'conversion timed out', 'failed'],
-		[4403, 'write denied', 'failed'],
+		[4403, 'write denied', 'denied'],
 		[4503, 'being converted', 'failed'],
 		[1006, '', 'failed'],
 		[undefined, '', 'failed']
@@ -226,7 +226,7 @@ describe('a failed conversion reconnects the page', () => {
 	it.each([
 		[400, 'failed'],
 		[401, 'failed'],
-		[403, 'failed'],
+		[403, 'denied'],
 		[404, 'failed'],
 		[409, 'failed'],
 		[411, 'failed'],

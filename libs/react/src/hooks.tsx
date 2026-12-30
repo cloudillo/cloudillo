@@ -168,6 +168,8 @@ interface UseCloudillo {
 	 * it re-renders on a live theme switch.
 	 */
 	darkMode: boolean
+	/** The theme's name (`opaque`, `glass`), tracked likewise */
+	theme: string
 	tnId?: number
 	roles?: string[]
 	access?: 'read' | 'comment' | 'write'
@@ -276,6 +278,7 @@ export function useCloudillo(appNameArg?: string): UseCloudillo {
 			idTag: bus.idTag,
 			authenticated: bus.authenticated,
 			darkMode: bus.darkMode,
+			theme: bus.theme,
 			roles: bus.roles,
 			access: bus.access,
 			displayName: bus.displayName,

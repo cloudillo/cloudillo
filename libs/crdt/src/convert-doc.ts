@@ -6,7 +6,13 @@
  * takes the place of the old one in a single request. The server keeps the original.
  */
 
-import { CLOSE_IN_USE, CLOSE_LOCK_BUSY, errorMessage, randomId } from '@cloudillo/core'
+import {
+	CLOSE_DENIED,
+	CLOSE_IN_USE,
+	CLOSE_LOCK_BUSY,
+	errorMessage,
+	randomId
+} from '@cloudillo/core'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 
@@ -14,11 +20,12 @@ import { docEvents } from './crdt.js'
 
 /**
  * `in-use`: other people have the document open, `force` disconnects them. `busy`: it is being
- * converted right now. `check`: `check` found problems, listed in `details`. `failed`: any other
- * failure that left the document unchanged. `unknown`: it may have been converted; the page's
- * provider reconnects, and the document reopens by itself if it was.
+ * converted right now. `denied`: the user may not convert it, though they may be able to write it.
+ * `check`: `check` found problems, listed in `details`. `failed`: any other failure that left the
+ * document unchanged. `unknown`: it may have been converted; the page's provider reconnects, and
+ * the document reopens by itself if it was.
  */
-export type ConvertErrorReason = 'in-use' | 'busy' | 'check' | 'failed' | 'unknown'
+export type ConvertErrorReason = 'in-use' | 'busy' | 'denied' | 'check' | 'failed' | 'unknown'
 
 export class ConvertError extends Error {
 	override name = 'ConvertError'
@@ -46,7 +53,7 @@ export interface ConvertOptions {
 const POST_REASONS: Record<number, ConvertErrorReason> = {
 	400: 'failed',
 	401: 'failed',
-	403: 'failed',
+	403: 'denied',
 	404: 'failed',
 	// The conversion lock was lost, or the document was already converted: by another request
 	409: 'failed',
@@ -62,6 +69,7 @@ function closeError(event: CloseEvent | null): ConvertError {
 	const message = `Conversion lock closed: ${text}`
 	if (event?.code === CLOSE_IN_USE) return new ConvertError('in-use', message)
 	if (event?.code === CLOSE_LOCK_BUSY) return new ConvertError('busy', message)
+	if (event?.code === CLOSE_DENIED) return new ConvertError('denied', message)
 	return new ConvertError('failed', message)
 }
 

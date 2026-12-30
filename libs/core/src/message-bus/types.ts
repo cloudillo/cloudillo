@@ -669,7 +669,10 @@ export const tDocInfo = T.struct({
 	 *  audience can reach, and a mirror is a link the author cannot widen. False for a
 	 *  share-link guest. Optional so a DocInfo from an older shell still decodes; every shell
 	 *  producer sets it explicitly. */
-	canPost: T.optional(T.boolean)
+	canPost: T.optional(T.boolean),
+	/** The viewer may convert this document by swap, which needs more than write access. Absent:
+	 *  the shell cannot tell, or is older; the server decides then. */
+	canConvert: T.optional(T.boolean)
 })
 export type DocInfo = T.TypeOf<typeof tDocInfo>
 
@@ -755,6 +758,8 @@ export type DocRenameRes = T.TypeOf<typeof tDocRenameRes>
  */
 export const tThemeUpdate = msg('theme:update', {
 	payload: T.struct({
+		/** Theme name; optional so older shells still decode */
+		theme: T.optional(T.string),
 		darkMode: T.boolean,
 		/** See `tAuthInitRes` */
 		neutral: T.optional(T.string),

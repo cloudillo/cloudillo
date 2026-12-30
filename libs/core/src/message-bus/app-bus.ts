@@ -74,6 +74,11 @@ import {
 	tEmbedViewLayout
 } from './types.js'
 
+const KNOWN_THEMES = ['opaque', 'glass']
+
+/** A newer shell may send a theme this bundle has no CSS for */
+const knownTheme = (theme?: string) => (theme && KNOWN_THEMES.includes(theme) ? theme : 'opaque')
+
 // ============================================
 // APP STATE
 // ============================================
@@ -560,7 +565,7 @@ export class AppMessageBus extends MessageBusBase {
 		// Read-only until `auth:init.res` says otherwise
 		access: 'read',
 		darkMode: false,
-		theme: 'glass'
+		theme: 'opaque'
 	}
 	private isEmbed = false
 	private ownAppName?: string
@@ -685,6 +690,11 @@ export class AppMessageBus extends MessageBusBase {
 	/** Dark mode */
 	get darkMode(): boolean {
 		return this.state.darkMode
+	}
+
+	/** Theme in use: `opaque` or `glass`; `opaque` when the shell sent an unknown one */
+	get theme(): string {
+		return this.state.theme
 	}
 
 	/** Token lifetime in seconds */
@@ -854,7 +864,7 @@ export class AppMessageBus extends MessageBusBase {
 				neutral: initData.neutral,
 				language: initData.language,
 				tokenLifetime: initData.tokenLifetime,
-				theme: initData.theme,
+				theme: knownTheme(initData.theme),
 				displayName: initData.displayName,
 				resId,
 				navState: initData.navState,
@@ -897,7 +907,7 @@ export class AppMessageBus extends MessageBusBase {
 				neutral: msg.payload.neutral,
 				language: msg.payload.language,
 				tokenLifetime: msg.payload.tokenLifetime,
-				theme: msg.payload.theme,
+				theme: knownTheme(msg.payload.theme),
 				displayName: msg.payload.displayName,
 				// Derived from the location hash, not sent by the shell — carry it over
 				resId: this.state.resId,
@@ -926,7 +936,9 @@ export class AppMessageBus extends MessageBusBase {
 			}
 
 			// The push rebuilds state wholesale, so it can carry a theme flip too.
-			if (before.darkMode !== this.state.darkMode) this.emitThemeChange()
+			if (before.darkMode !== this.state.darkMode || before.theme !== this.state.theme) {
+				this.emitThemeChange()
+			}
 			if (before.language !== this.state.language) this.emitLanguageChange()
 
 			// Notify shell that auth initialization is complete
@@ -987,11 +999,14 @@ export class AppMessageBus extends MessageBusBase {
 
 		// Handle live theme changes broadcast by the shell
 		this.on('theme:update', (msg: ThemeUpdate) => {
-			const before = this.state.darkMode
+			const { darkMode, theme } = this.state
 			this.state.darkMode = msg.payload.darkMode
 			this.state.neutral = msg.payload.neutral
+			if (msg.payload.theme) this.state.theme = knownTheme(msg.payload.theme)
 			this.applyTheme()
-			if (before !== this.state.darkMode) this.emitThemeChange()
+			if (darkMode !== this.state.darkMode || theme !== this.state.theme) {
+				this.emitThemeChange()
+			}
 			const { language } = msg.payload
 			if (language && language !== this.state.language) {
 				this.state.language = language
@@ -1033,6 +1048,7 @@ export class AppMessageBus extends MessageBusBase {
 	 * Apply theme classes to document body
 	 */
 	private applyTheme(): void {
+		document.body.classList.remove(...KNOWN_THEMES.map((t) => `theme-${t}`))
 		document.body.classList.add(`theme-${this.state.theme}`)
 		if (this.state.darkMode) {
 			document.body.classList.add('dark')
@@ -1290,7 +1306,8 @@ export class AppMessageBus extends MessageBusBase {
 
 	/**
 	 * Subscribe to live theme changes — the shell's `theme:update` broadcast, or a
-	 * later `auth:init.push` carrying a different `darkMode`.
+	 * later `auth:init.push` carrying a different `darkMode` or `theme`. So it also
+	 * fires on a Glass/Opaque switch, with `darkMode` unchanged.
 	 *
 	 * `applyTheme()` already flips the `body` classes, so this is for anything that
 	 * READ `darkMode` into its own state: an embedded editor's theme prop, a colour

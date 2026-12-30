@@ -7,10 +7,11 @@ import { createRoot } from 'react-dom/client'
 import { initReactI18next } from 'react-i18next'
 import { HashRouter } from 'react-router-dom'
 
-// CSS imports
+// CSS imports; `components.css` overrides the themes, so it comes after them
 import '@symbion/opalui/dist/opalui.css'
-import '@cloudillo/react/components.css'
 import '../.cache/themes.css'
+import '@cloudillo/fonts/fonts.css'
+import '@cloudillo/react/components.css'
 import './storybook.css'
 
 import { Page, Story } from './storybook.js'

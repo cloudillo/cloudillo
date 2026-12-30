@@ -19,6 +19,7 @@
 	"license": "MPL-2.0",
 	"devDependencies": {
 		"@cloudillo/core": "workspace:*",
+		"@cloudillo/fonts": "workspace:*",
 		"@cloudillo/react": "workspace:*",
 		"@cloudillo/types": "workspace:*",
 		"@symbion/opalui": "0.16.3",

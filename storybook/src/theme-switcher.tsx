@@ -6,7 +6,7 @@ import * as React from 'react'
 
 export function ThemeSwitcher() {
 	const [theme, setTheme] = React.useState(
-		() => localStorage.getItem('storybook-theme') || 'glass'
+		() => localStorage.getItem('storybook-theme') || 'opaque'
 	)
 	const [mode, setMode] = React.useState(() => localStorage.getItem('storybook-mode') || 'light')
 

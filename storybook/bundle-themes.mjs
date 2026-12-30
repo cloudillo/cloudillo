@@ -34,7 +34,7 @@ const glassProcessed = glassCSS
 	.replace('url(bg.jpg)', `url(data:image/jpeg;base64,${bgLightBase64})`)
 	.replace('url(bg-dark.jpg)', `url(data:image/jpeg;base64,${bgDarkBase64})`)
 
-// Remove @import statements (fonts will be loaded in HTML)
+// Remove @import statements (fonts come from `@cloudillo/fonts`, imported in src/index.tsx)
 const glassWithoutImport = glassProcessed.replace(/@import url\([^)]+\);/gm, '').trim()
 const opaqueWithoutImport = opaqueCSS.replace(/@import url\([^)]+\);/gm, '').trim()
 

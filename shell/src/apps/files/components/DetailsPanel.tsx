@@ -21,6 +21,7 @@ import {
 	MenuItem,
 	Panel,
 	Text,
+	useAuth,
 	VBox
 } from '@cloudillo/react'
 import * as React from 'react'
@@ -109,6 +110,7 @@ export function DetailsPanel({
 }: DetailsPanelProps) {
 	const { t } = useTranslation()
 	const contextIdTag = useCurrentContextIdTag()
+	const [auth] = useAuth()
 
 	// Which node holds this file and whose roles decide what we may do with it. Shared with the
 	// ShareDialog this panel opens - see useFileOwnerScope for why they must not derive it twice.
@@ -123,7 +125,12 @@ export function DetailsPanel({
 	// Same cross-owner exclusion as Visibility below: a placed row's file_id names a row on two
 	// nodes, so we do not offer a write we cannot route.
 	const canRename = canManage && !isCrossOwner
-	const canRestore = canRestoreOriginal(file, { remote: !!ownerScope })
+	const canRestore = canRestoreOriginal(file, {
+		remote: !!ownerScope,
+		host: contextIdTag,
+		authIdTag: auth?.idTag,
+		roles: scope.scopeRoles
+	})
 	// Who has access, shaped by the backend to our own level - the same list the bar's access
 	// popover shows. Copy/QR per link and "Used in N documents" live in ShareDialog only.
 	const { access, error: accessError } = useFileAccess(file, ownerScope)

@@ -13,7 +13,13 @@ import type { ApiClient, DocInfo, FileView } from '@cloudillo/core'
 import { fileIdFromResId, idTagFromResId } from '../message-bus/handlers/resId.js'
 import { isMissingError, isPermissionError } from '../utils.js'
 import { isSameDoc } from './feed/live-doc.js'
-import { canManageFile, canWrite, isCrossOwnerFile, resolveAccessLevel } from './files/utils.js'
+import {
+	canManageFile,
+	canSwapConvert,
+	canWrite,
+	isCrossOwnerFile,
+	resolveAccessLevel
+} from './files/utils.js'
 
 export interface RowResult {
 	row?: FileView
@@ -62,8 +68,9 @@ export interface ResolveDocInfoInput {
 	 *  `localRowIsTarget` judges the local row against (`isSameDoc` below), and — when no
 	 *  local row resolved — it decides whether the resId names somebody else's node. */
 	contextIdTag?: string
-	/** Roles held on the context whose node was asked for the local row */
-	contextRoles: string[]
+	/** Roles held on the context whose node was asked for the local row; undefined while they
+	 *  are not loaded */
+	contextRoles: string[] | undefined
 }
 
 /**
@@ -79,6 +86,7 @@ export function resolveDocInfo({
 	contextRoles
 }: ResolveDocInfoInput): DocInfo {
 	const fileId = fileIdFromResId(resId) ?? resId
+	const roles = contextRoles ?? []
 	// Local first: the row served by the active context is the one we can act on,
 	// and its name is the one this user chose. The origin is a display fallback.
 	const row = localRow ?? remoteRow
@@ -133,7 +141,7 @@ export function resolveDocInfo({
 		!!authIdTag &&
 		hasLocalRow &&
 		localRowIsTarget &&
-		(isMirrored || canManageFile(localRow as FileView, authIdTag, contextRoles))
+		(isMirrored || canManageFile(localRow as FileView, authIdTag, roles))
 
 	/*
 	 * NOT `canRename`. Rename is record authority and reaches a mirrored copy; posting is a
@@ -147,7 +155,25 @@ export function resolveDocInfo({
 		hasLocalRow &&
 		localRowIsTarget &&
 		!upstreamIdTag &&
-		canWrite(resolveAccessLevel(localRow as FileView, authIdTag, contextRoles))
+		canWrite(resolveAccessLevel(localRow as FileView, authIdTag, roles))
+
+	// The row served by the document's own node
+	const nodeRow = !resIdTag || resIdTag === contextIdTag ? localRow : remoteRow
+	// Undefined = cannot tell: on another node our roles are unknown, so only its tenant and the
+	// file's owner are certain
+	let canConvert: boolean | undefined
+	if (!authIdTag) {
+		canConvert = false
+	} else if (localRow && localRowIsTarget && !isMirrored) {
+		canConvert = canSwapConvert(localRow, { host: contextIdTag, authIdTag, roles })
+		// The roles may still turn out to include leader
+		if (!canConvert && !contextRoles && contextIdTag !== authIdTag) canConvert = undefined
+	} else if (nodeRow?.upstream) {
+		// The server refuses everyone on a mirrored row
+		canConvert = false
+	} else if (authIdTag === resIdTag || authIdTag === remoteRow?.owner?.idTag) {
+		canConvert = true
+	}
 
 	/*
 	 * Attribution, not authority. On a mirrored row `owner` is the LOCAL record holder: an
@@ -184,7 +210,8 @@ export function resolveDocInfo({
 		},
 		isCrossOwner,
 		canRename,
-		canPost
+		canPost,
+		canConvert
 	}
 }
 

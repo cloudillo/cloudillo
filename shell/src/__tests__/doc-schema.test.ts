@@ -19,6 +19,7 @@ import {
 } from '../doc-schema/choice.js'
 import { HOST_SCHEMAS_PREFIX } from '../doc-schema/host-schemas-store.js'
 import {
+	canUpgrade,
 	fetchHostDiff,
 	fetchHostDocSchemas,
 	homeDocSchema,
@@ -50,6 +51,24 @@ describe('isOutdated', () => {
 			false
 		)
 	})
+})
+
+test('canUpgrade asks more than write access only for a conversion by swap', () => {
+	const scope = { host: 'team.example', authIdTag: 'me.example', roles: ['contributor'] }
+	const old = (app: string, docSchema: number) => ({
+		contentType: `cloudillo/${app}`,
+		docSchema,
+		owner: { idTag: 'bob.example' },
+		accessLevel: 'write' as const
+	})
+	expect(canUpgrade(old('calcillo', 1), scope)).toBe(false)
+	expect(canUpgrade(old('calcillo', 1), { ...scope, roles: ['leader'] })).toBe(true)
+	// Already converted: a later migration would be in place
+	expect(canUpgrade(old('calcillo', 2), scope)).toBe(true)
+	expect(canUpgrade(old('quillo', 0), scope)).toBe(true)
+	expect(canUpgrade({ ...old('quillo', 0), accessLevel: 'read' }, scope)).toBe(false)
+	// No bundle here declares a schema for it
+	expect(canUpgrade(old('nosuchapp', 0), scope)).toBe(false)
 })
 
 describe('hostSchemaDiff', () => {

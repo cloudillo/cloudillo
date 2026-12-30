@@ -26,9 +26,13 @@ await mockCloudilloReact({ useApi: () => ({ api }), useToast: () => toast })
 mockI18n(true)
 
 const { applySchemaChoices, getSchemaChoice } = await import('../doc-schema/choice.js')
-const { forgetHostSchemas, rememberedHosts, rememberHostSchemas } = await import(
-	'../doc-schema/host-schemas-store.js'
-)
+const {
+	forgetHostSchemas,
+	hasNoOutdated,
+	rememberedHosts,
+	rememberHostSchemas,
+	rememberNoOutdated
+} = await import('../doc-schema/host-schemas-store.js')
 const { bundledManifests } = await import('../bundled-manifests.js')
 const { AppVersionSettings } = await import('../settings/app-versions.js')
 
@@ -73,9 +77,13 @@ it('lists the remembered hosts that run another version, but not our own node', 
 it('forgets the remembered hosts, and nothing else', () => {
 	rememberHostSchemas(HOST, schemas())
 	rememberHostSchemas('same.example', schemas())
+	rememberNoOutdated('counted.example', schemas(), [])
+	expect(rememberedHosts()).not.toContain('counted.example')
+	expect(hasNoOutdated('counted.example', schemas(), [])).toBe(true)
 	localStorage.setItem('other', '1')
 	forgetHostSchemas()
 	expect(rememberedHosts()).toEqual([])
+	expect(hasNoOutdated('counted.example', schemas(), [])).toBe(false)
 	expect(localStorage.getItem('other')).toBe('1')
 })
 

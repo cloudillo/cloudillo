@@ -97,7 +97,58 @@ p {
 }
 .files-list-header-lead {
 	display: block;
-	width: 32px;
+	width: 2.75rem;
+}
+/* The raised column is the list's card: no inset surface on top of it */
+.files-list {
+	--auto-bg: transparent;
+	--auto-bg-blur: none;
+}
+/* File rows: 56px; a preview fills the thumbnail box, a type icon sits centred in it */
+.files-list .c-list-item[data-file-id] {
+	min-height: 3.5rem;
+	& .c-button {
+		--btn-icon-size: 1rem;
+	}
+}
+@media (pointer: fine) {
+	.files-list .c-list-item[data-file-id] .c-button {
+		--btn-height: var(--size-sm);
+	}
+}
+.files-thumb {
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	& > .c-image,
+	& > .c-skeleton {
+		width: 100%;
+		height: 100%;
+		border-radius: 0.625rem;
+	}
+}
+/* The meta line is one line when it fits, and wraps between fields when it does not */
+.files-meta {
+	flex-wrap: wrap;
+	row-gap: 0.125rem;
+	white-space: nowrap;
+	& > * {
+		min-width: 0;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	/* OpalUI's zero basis would shrink the owner to nothing instead of wrapping it */
+	& > .fill {
+		flex: 0 1 auto;
+	}
+}
+/* No preview: the badges sit on the 32px type icon, not on the empty box around it */
+.files-list .c-badge-anchor:has(.files-thumb):not(:has(.files-thumb > :is(.c-image, .c-skeleton))) {
+	& > .c-badge-anchor-badge {
+		margin: 0.375rem;
+	}
 }
 .files-list-header .c-list-item {
 	min-height: 0;
@@ -110,12 +161,17 @@ p {
 		font-weight: 400;
 		color: inherit;
 	}
+	/* Labels start at the column's edge: no inline padding, the sort icon after the label */
 	& .c-button {
-		margin-inline-start: calc(-1 * var(--space-2));
+		flex-direction: row-reverse;
+		justify-content: flex-end;
+		padding-inline: 0;
 		color: inherit;
 	}
+	/* Right-aligned like its numbers, so here the icon comes first */
 	& .files-col-size .c-button {
-		margin-inline: 0 calc(-1 * var(--space-2));
+		flex-direction: row;
+		margin-inline-start: auto;
 	}
 }
 

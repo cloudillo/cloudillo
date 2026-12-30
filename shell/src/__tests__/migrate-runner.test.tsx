@@ -62,7 +62,7 @@ const file = (id: string, app = 'quillo', extra = {}) => ({
 /** The node writes our schema + `offset` */
 const schemas = (offset: number) =>
 	Object.fromEntries(
-		['quillo', 'pagillo'].map((app) => [
+		['quillo', 'pagillo', 'calcillo'].map((app) => [
 			`cloudillo/${app}`,
 			{ docSchema: (homeDocSchema(app, `cloudillo/${app}`) ?? Number.NaN) + offset }
 		])
@@ -178,6 +178,15 @@ describe('which bundle upgrades a document', () => {
 		]).done
 		expect(res.skipped).toEqual(['read', 'type', 'empty', 'remote'])
 		expect(frames).toHaveLength(0)
+	})
+
+	it("is none for another user's document that is converted by swap", async () => {
+		const old = (id: string, idTag: string) =>
+			file(id, 'calcillo', { docSchema: 1, owner: { idTag } })
+		const data = [old('theirs', 'other.example'), old('mine', 'me.example')]
+		const res = await run([{ data }]).done
+		expect(res).toMatchObject({ done: 1, skipped: ['theirs'] })
+		expect(regs()).toEqual([expect.objectContaining({ resId: `${HOST}:c-mine` })])
 	})
 
 	it('waits for a decision when the host differs', async () => {

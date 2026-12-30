@@ -75,23 +75,27 @@ describe('canRestoreOriginal', () => {
 		tags: ['pre-upgrade'],
 		accessLevel: 'write'
 	} as unknown as File
+	const own = { remote: false, host: 'me.tld', authIdTag: 'me.tld', roles: [] }
 	it('allows a writable kept original of the local node', () => {
-		expect(canRestoreOriginal(kept, { remote: false })).toBe(true)
+		expect(canRestoreOriginal(kept, own)).toBe(true)
+	})
+	it('refuses a plain writer', () => {
+		const writer = { ...own, host: 'team.tld', roles: ['contributor'] }
+		expect(canRestoreOriginal(kept, writer)).toBe(false)
+		expect(canRestoreOriginal(kept, { ...writer, roles: ['leader'] })).toBe(true)
 	})
 	it('refuses remote, mirrored and trashed rows', () => {
-		expect(canRestoreOriginal(kept, { remote: true })).toBe(false)
+		expect(canRestoreOriginal(kept, { ...own, remote: true })).toBe(false)
 		const mirrored = { ...kept, upstream: { idTag: 'other.tld' } } as File
-		expect(canRestoreOriginal(mirrored, { remote: false })).toBe(false)
-		expect(canRestoreOriginal({ ...kept, parentId: TRASH_FOLDER_ID }, { remote: false })).toBe(
-			false
-		)
+		expect(canRestoreOriginal(mirrored, own)).toBe(false)
+		expect(canRestoreOriginal({ ...kept, parentId: TRASH_FOLDER_ID }, own)).toBe(false)
 	})
 	it('refuses a file that is no original', () => {
-		expect(canRestoreOriginal({ ...kept, keptFor: undefined }, { remote: false })).toBe(false)
+		expect(canRestoreOriginal({ ...kept, keptFor: undefined }, own)).toBe(false)
 	})
 	it('refuses the discarded copy of a restore', () => {
 		for (const tags of [undefined, ['other']]) {
-			expect(canRestoreOriginal({ ...kept, tags }, { remote: false })).toBe(false)
+			expect(canRestoreOriginal({ ...kept, tags }, own)).toBe(false)
 		}
 	})
 })

@@ -279,6 +279,47 @@ describe('resolveDocInfo', () => {
 		expect(info.canRename).toBe(false)
 	})
 
+	describe('canConvert', () => {
+		const theirs = row({ owner: { idTag: OTHER }, accessLevel: 'write' })
+		const inCommunity = { resId: `${COMMUNITY}:f1~abc`, contextIdTag: COMMUNITY }
+
+		it('follows the rule on a local row', () => {
+			const may = (contextRoles: string[], localRow = theirs) =>
+				resolve({ ...inCommunity, contextRoles, localRow }).canConvert
+			expect(may(['contributor'])).toBe(false)
+			expect(may(['leader'])).toBe(true)
+			expect(may([], row({ owner: { idTag: ME } }))).toBe(true)
+			expect(resolve({ contextIdTag: ME, localRow: theirs }).canConvert).toBe(true)
+		})
+
+		it('is unknown on a local row while the roles are not loaded, except to its owner', () => {
+			const may = (localRow: FileView) =>
+				resolve({ ...inCommunity, contextRoles: undefined, localRow }).canConvert
+			expect(may(theirs)).toBeUndefined()
+			expect(may(row({ owner: { idTag: ME } }))).toBe(true)
+		})
+
+		it('is refused to everyone on a mirrored row of our own node', () => {
+			const localRow = row({ owner: { idTag: ME }, upstream: { idTag: OTHER } })
+			expect(resolve({ contextIdTag: ME, localRow }).canConvert).toBe(false)
+		})
+
+		it('is unknown for a row of another node, except to its tenant and owner', () => {
+			const remote = { ...inCommunity, contextIdTag: ME }
+			const own = row({ owner: { idTag: ME } })
+			expect(resolve({ ...remote, remoteRow: theirs }).canConvert).toBeUndefined()
+			expect(resolve({ ...remote, remoteRow: own }).canConvert).toBe(true)
+			const mirror = { ...own, upstream: { idTag: OTHER } }
+			expect(resolve({ ...remote, remoteRow: mirror }).canConvert).toBe(false)
+			expect(resolve({ ...remote, localRow: mirror }).canConvert).toBeUndefined()
+			expect(resolve({ contextIdTag: COMMUNITY }).canConvert).toBe(true)
+		})
+
+		it('is refused to a guest', () => {
+			expect(resolve({ authIdTag: undefined, remoteRow: theirs }).canConvert).toBe(false)
+		})
+	})
+
 	it('carries the owner chip fields through, narrowing the profile type', () => {
 		const info = resolve({
 			resId: `${OTHER}:f1~abc`,

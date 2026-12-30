@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { getFileUrl } from '@cloudillo/core'
+
 import type { File } from '../apps/files/types.js'
 import {
 	canManageFile,
 	canManageShares,
 	canReadShares,
+	canSwapConvert,
 	canWrite,
+	getThumbUrl,
 	getVisibilityDropdownOptions,
 	getVisibilityLabel,
 	hasAdminGrant,
@@ -96,6 +100,38 @@ describe('resolveAccessLevel', () => {
 	it('answers nothing about a mirrored row it was sent no level for', () => {
 		expect(resolveAccessLevel(file(ME, OTHER), ME, ['leader'])).toBeUndefined()
 		expect(resolveAccessLevel(file(TENANT, OTHER), ME, ['leader'])).toBeUndefined()
+	})
+})
+
+// Mirrors `require_can_convert` in the same file
+describe('canSwapConvert', () => {
+	const may = (
+		row: File,
+		roles: string[] = [],
+		host = TENANT,
+		authIdTag: string | undefined = ME
+	) => canSwapConvert(row, { host, authIdTag, roles })
+	const writable = (owner: string, upstream?: string): File => ({
+		...file(owner, upstream),
+		accessLevel: 'write'
+	})
+
+	it('allows the tenant, the owner and a leader', () => {
+		expect(may(writable(OTHER), [], ME)).toBe(true)
+		expect(may(writable(ME))).toBe(true)
+		expect(may(writable(OTHER), ['leader'])).toBe(true)
+	})
+
+	it('refuses other writers, an admin grantee included', () => {
+		expect(may(writable(OTHER), ['contributor'])).toBe(false)
+		expect(may(writable(OTHER), ['moderator'])).toBe(false)
+		expect(may({ ...file(OTHER), accessLevel: 'admin' })).toBe(false)
+	})
+
+	it('refuses a mirrored row, a reader and a guest', () => {
+		expect(may(writable(ME, OTHER), ['leader'], ME)).toBe(false)
+		expect(may({ ...file(ME), accessLevel: 'read' }, [], ME)).toBe(false)
+		expect(canSwapConvert(writable(OTHER), { host: TENANT, roles: ['leader'] })).toBe(false)
 	})
 })
 
@@ -550,6 +586,30 @@ describe('iconContentType', () => {
 		[undefined, undefined, undefined]
 	])('(%s, %s) → %s', (contentType, fileType, want) => {
 		expect(iconContentType(contentType, fileType)).toBe(want)
+	})
+})
+
+describe('getThumbUrl', () => {
+	const url = (over: Partial<File>, node: string | undefined = TENANT) =>
+		getThumbUrl({ ...file(), ...over }, node)
+	const image = { contentType: 'image/png' }
+
+	it('uses the variant, else the content of an image', () => {
+		expect(url({ variantId: 'b1' })).toBe(getFileUrl(TENANT, 'b1', 'vis.tn'))
+		expect(url(image)).toBe(getFileUrl(TENANT, 'f1', 'vis.tn'))
+	})
+
+	it.each<[string, Partial<File>]>([
+		['not an image, no variant', {}],
+		['pending', { ...image, status: 'pending' }],
+		['with a temporary id', { ...image, contentId: '@1' }],
+		['without content', { ...image, contentId: undefined }]
+	])('has none for a file %s', (_, over) => {
+		expect(url(over)).toBeUndefined()
+	})
+
+	it('has none without a node', () => {
+		expect(getThumbUrl({ ...file(), ...image }, undefined)).toBeUndefined()
 	})
 })
 

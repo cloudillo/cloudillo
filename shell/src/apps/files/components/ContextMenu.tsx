@@ -665,7 +665,12 @@ export function ContextMenu({
 			{/* Undo an upgrade, from the original it kept */}
 			{!isManagedView &&
 				isSingleSelect &&
-				canRestoreOriginal(file, { remote: !!isRemoteBrowsing }) && (
+				canRestoreOriginal(file, {
+					remote: !!isRemoteBrowsing,
+					host: activeContext?.idTag,
+					authIdTag: auth?.idTag,
+					roles: scopeRoles
+				}) && (
 					<Item
 						icon={<IcRestore />}
 						label={t('Restore original')}

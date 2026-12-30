@@ -18,6 +18,7 @@ import {
 	IcSortAsc,
 	IcSortDesc,
 	IcView,
+	Image,
 	InlineEditForm,
 	List,
 	ListItem,
@@ -46,6 +47,7 @@ import {
 	formatRelativeTime,
 	getDateForField,
 	getSmartTimestamp,
+	getThumbUrl,
 	getVisibilityIcon,
 	getVisibilityLabel,
 	iconContentType,
@@ -62,6 +64,8 @@ interface ItemCardProps {
 	isDirty?: boolean
 	/** In a format below the one its node writes */
 	outdated?: boolean
+	/** The node that serves the row; the active context by default */
+	nodeIdTag?: string
 	onClick?: (file: File, event: React.MouseEvent) => void
 	onDoubleClick?: (file: File) => void
 	onContextMenu?: (file: File, position: { x: number; y: number }) => void
@@ -108,6 +112,7 @@ export const ItemCard = React.memo(function ItemCard({
 	file,
 	isDirty,
 	outdated,
+	nodeIdTag,
 	onClick,
 	onDoubleClick,
 	onContextMenu,
@@ -215,6 +220,10 @@ export const ItemCard = React.memo(function ItemCard({
 		(!file.fileType || file.fileType === 'BLOB')
 	const smartTimestamp = getSmartTimestamp(file)
 	const isProcessing = isFileProcessing(file)
+	const thumbSrc = getThumbUrl(file, nodeIdTag ?? contextIdTag)
+	const typeIcon = (
+		<FileTypeIcon contentType={iconContentType(file.contentType, file.fileType)} size="md" />
+	)
 	const isBroken = !!file.brokenAt
 	const brokenSubtitle = !isBroken
 		? null
@@ -278,10 +287,19 @@ export const ItemCard = React.memo(function ItemCard({
 							) : undefined
 						}
 					>
-						<FileTypeIcon
-							contentType={iconContentType(file.contentType, file.fileType)}
-							size="md"
-						/>
+						<Text className="files-thumb">
+							{thumbSrc ? (
+								<Image
+									src={thumbSrc}
+									alt=""
+									aspect={1}
+									fit="cover"
+									fallback={typeIcon}
+								/>
+							) : (
+								typeIcon
+							)}
+						</Text>
 					</BadgeAnchor>
 				</BadgeAnchor>
 			}
@@ -300,7 +318,7 @@ export const ItemCard = React.memo(function ItemCard({
 			subtitle={
 				<VBox gap={1}>
 					{/* Meta line: the fields whose column does not show (`cols`) */}
-					<HBox gap={2} align="center">
+					<HBox gap={2} align="center" className="files-meta">
 						{cols < 1 && (
 							<Text>
 								{smartTimestamp.label && <Text>{t(smartTimestamp.label)} </Text>}

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { getFileUrl } from '@cloudillo/core'
 import {
 	Button,
 	FileTile,
@@ -37,6 +36,7 @@ import {
 import {
 	canWrite,
 	getSmartTimestamp,
+	getThumbUrl,
 	getVisibilityIcon,
 	getVisibilityLabel,
 	iconContentType,
@@ -53,6 +53,8 @@ interface ItemGridProps {
 	isDirty?: boolean
 	/** In a format below the one its node writes */
 	outdated?: boolean
+	/** The node that serves the row; the active context by default */
+	nodeIdTag?: string
 	onClick?: (file: File, event: React.MouseEvent) => void
 	onDoubleClick?: (file: File) => void
 	onContextMenu?: (file: File, position: { x: number; y: number }) => void
@@ -70,6 +72,7 @@ export const ItemGrid = React.memo(function ItemGrid({
 	file,
 	isDirty,
 	outdated,
+	nodeIdTag,
 	onClick,
 	onDoubleClick,
 	onContextMenu,
@@ -86,16 +89,8 @@ export const ItemGrid = React.memo(function ItemGrid({
 	const isFolder = file.fileType === 'FLDR'
 	const isRenaming = renameFileName !== undefined && file.id === renameFileId
 
-	// Check if file has a thumbnail/variant
-	const hasThumbnail = file.variantId && contextIdTag
-	const isImage = file.contentType?.startsWith('image/')
-	// A processing file's variants 404, so show the type icon plus a spinner badge
-	// instead of a broken thumbnail until FileIdGeneratorTask finalizes its id.
 	const isProcessing = isFileProcessing(file)
-	const thumbSrc =
-		!isProcessing && (hasThumbnail || isImage) && contextIdTag && file.contentId
-			? getFileUrl(contextIdTag, file.variantId || file.contentId, 'vis.tn')
-			: undefined
+	const thumbSrc = getThumbUrl(file, nodeIdTag ?? contextIdTag)
 
 	function handleClick(evt: React.MouseEvent) {
 		onClick?.(file, evt)

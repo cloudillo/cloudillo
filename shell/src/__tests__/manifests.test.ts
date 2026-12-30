@@ -95,6 +95,8 @@ test('calcillo writes schema 2 and still opens every older document', () => {
 	const ct = contentTypes.find(([, ct]) => ct.mimeType === 'cloudillo/calcillo')?.[1]
 	expect(ct?.docSchema).toBe(2)
 	expect(ct?.minDocSchema).toBe(0)
+	// Without it the upgrade is offered to those the server refuses
+	expect(ct?.swapBelow).toBe(2)
 })
 
 describe.each(contentTypes)('%s', (_label, ct, manifest) => {

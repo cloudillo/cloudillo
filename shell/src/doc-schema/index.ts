@@ -8,6 +8,13 @@ import * as React from 'react'
 
 import { appRequiresTrusted } from '../app-trust.js'
 import type { File } from '../apps/files/types.js'
+import {
+	type ConvertScope,
+	canSwapConvert,
+	canWrite,
+	resolveAccessLevel,
+	type ScopedFile
+} from '../apps/files/utils.js'
 import { bundledManifests } from '../bundled-manifests.js'
 import { idTagFromResId } from '../message-bus/handlers/resId.js'
 import { getSchemaChoice, isHostAppTrusted, type SchemaChoice } from './choice.js'
@@ -70,10 +77,13 @@ async function probeHost(idTag: string): Promise<HostAnswer> {
 	}
 }
 
+/** Every content type of the bundled apps */
+const bundledTypes = () => bundledManifests.flatMap((m) => m.contentTypes ?? [])
+
 /** `answer` with only what is compared: a host must not fill this device's storage */
 function knownSchemas(answer: DocSchemas): DocSchemas {
 	const known: DocSchemas = {}
-	for (const { mimeType, docSchema } of bundledManifests.flatMap((m) => m.contentTypes ?? [])) {
+	for (const { mimeType, docSchema } of bundledTypes()) {
 		const host = docSchema != null && Object.hasOwn(answer, mimeType) && answer[mimeType]
 		if (!host) continue
 		known[mimeType] = { docSchema: host.docSchema, minDocSchema: host.minDocSchema }
@@ -131,6 +141,20 @@ export function isOutdated(
 	if (file.keptFor) return false
 	const current = schemas?.[file.contentType]?.docSchema
 	return current != null && file.docSchema != null && file.docSchema < current
+}
+
+/** Whether the user may upgrade `file`: write access is enough for a migration in place, but not
+ *  for a conversion by swap. Never a type that no bundle here can upgrade. */
+export function canUpgrade(
+	file: ScopedFile & Pick<File, 'contentType' | 'docSchema'>,
+	scope: ConvertScope
+): boolean {
+	const type = bundledTypes().find((ct) => ct.mimeType === file.contentType)
+	if (type?.docSchema == null) return false
+	const { swapBelow } = type
+	return swapBelow != null && file.docSchema != null && file.docSchema < swapBelow
+		? canSwapConvert(file, scope)
+		: canWrite(resolveAccessLevel(file, scope.authIdTag, scope.roles))
 }
 
 /** `'unreported'`: the host answered, but without a content type our app declares a schema for */

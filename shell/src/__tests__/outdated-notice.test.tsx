@@ -32,24 +32,41 @@ const runMigrations = jest.fn<(opts: MigrateOptions) => Promise<MigrateResult>>(
 jest.unstable_mockModule('../doc-schema/migrate-runner.js', () => ({ runMigrations }))
 
 const { mergeResults, OutdatedNotice } = await import('../apps/files/components/OutdatedNotice.js')
+const { hasNoOutdated } = await import('../doc-schema/host-schemas-store.js')
 
 const onUpgraded = jest.fn()
 const onShowKept = jest.fn()
 
-async function open(accessLevels: string[], { showing = false, next = '' } = {}) {
+async function open(
+	accessLevels: string[],
+	{
+		showing = false,
+		seen = false,
+		next = '',
+		extra = [] as object[],
+		schemas = HOST_SCHEMAS,
+		roles = [] as string[] | undefined,
+		fail = false
+	} = {}
+) {
 	const data = accessLevels.map((accessLevel, i) => ({
 		fileId: `f${i}`,
 		id: `f${i}`,
 		contentType: 'cloudillo/quillo',
-		accessLevel
+		accessLevel,
+		...extra[i]
 	}))
-	const listPaginated = async () => ({ data, meta: { next } })
-	const notice = (restoreVersion: number) => (
+	const listPaginated = jest.fn(async () => {
+		if (fail) throw new Error('offline')
+		return { data, meta: { next } }
+	})
+	const notice = (restoreVersion: number, heldRoles = roles) => (
 		<OutdatedNotice
 			api={{ files: { listPaginated } } as unknown as ApiClient}
 			host={HOST}
-			hostSchemas={HOST_SCHEMAS}
-			roles={[]}
+			hostSchemas={schemas}
+			roles={heldRoles}
+			seen={seen}
 			showing={showing}
 			onShow={() => {}}
 			onShowKept={onShowKept}
@@ -65,7 +82,15 @@ async function open(accessLevels: string[], { showing = false, next = '' } = {})
 		view.rerender(notice(1))
 		await advance(0)
 	}
-	return { ...view, restored }
+	/** The roles held become `heldRoles`, which give `accessLevel` on every document */
+	async function rolesChanged(heldRoles: string[], accessLevel: string) {
+		for (const file of data) file.accessLevel = accessLevel
+		view.rerender(notice(0, heldRoles))
+		// Files renders again while the new count is on its way
+		view.rerender(notice(0, heldRoles))
+		await advance(0)
+	}
+	return { ...view, restored, rolesChanged, listPaginated }
 }
 const advance = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms))
 /** A `Button` fires `onClick` only after its press delay */
@@ -97,6 +122,7 @@ async function upgrade(res: Partial<MigrateResult>) {
 }
 
 beforeEach(() => {
+	localStorage.clear()
 	jest.useFakeTimers()
 	jest.clearAllMocks()
 	jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -114,8 +140,28 @@ describe('who sees the notice', () => {
 
 	it('a user who can write one of the documents', async () => {
 		await open(['read', 'write'], { next: 'c1' })
-		expect(screen.getByText('More than 2 documents use an old format')).toBeTruthy()
+		expect(screen.getByText('More than 1 documents use an old format')).toBeTruthy()
 		expect(screen.getByText('Upgrade all')).toBeTruthy()
+	})
+
+	/** Converted by swap, which its writers may not do */
+	const theirs = {
+		contentType: 'cloudillo/calcillo',
+		docSchema: 1,
+		owner: { idTag: 'other.example' }
+	}
+
+	it('not a writer who may upgrade none of the documents', async () => {
+		const { container } = await open(['write'], { extra: [theirs] })
+		expect(container.childElementCount).toBe(0)
+	})
+
+	it('counts only the documents the user may upgrade, unless all are listed', async () => {
+		const { unmount } = await open(['write', 'write'], { extra: [theirs] })
+		expect(screen.getByText('1 documents use an old format')).toBeTruthy()
+		unmount()
+		await open(['write', 'write'], { extra: [theirs], showing: true })
+		expect(screen.getByText('2 documents use an old format')).toBeTruthy()
 	})
 
 	it('a reader while the list shows only those documents, without the upgrade', async () => {
@@ -131,6 +177,81 @@ describe('the count', () => {
 		expect(screen.getByText('1 documents use an old format')).toBeTruthy()
 		await restored('write')
 		expect(screen.getByText('2 documents use an old format')).toBeTruthy()
+	})
+
+	/** The requests of a new visit */
+	async function visit(...args: Parameters<typeof open>) {
+		const { listPaginated, unmount } = await open(...args)
+		unmount()
+		return listPaginated.mock.calls.length
+	}
+
+	it('that finds nothing to upgrade is the last one until the schemas change', async () => {
+		expect(await visit(['read'])).toBe(1)
+		expect(await visit(['read'])).toBe(0)
+		const schemas = { 'cloudillo/quillo': { docSchema: 2 } }
+		expect(await visit(['read'], { schemas })).toBe(1)
+		expect(await visit(['read'], { schemas })).toBe(0)
+	})
+
+	it('is taken again after a day', async () => {
+		const day = 24 * 60 * 60 * 1000
+		const start = Date.now()
+		expect(await visit(['read'])).toBe(1)
+		jest.setSystemTime(start + day - 60_000)
+		expect(await visit(['read'])).toBe(0)
+		jest.setSystemTime(start + day + 60_000)
+		expect(await visit(['read'])).toBe(1)
+	})
+
+	it('is taken again when a role was gained, not when one was lost', async () => {
+		expect(await visit(['read'], { roles: ['follower'] })).toBe(1)
+		expect(await visit(['read'], { roles: ['follower', 'supporter'] })).toBe(1)
+		expect(await visit(['read'], { roles: ['supporter'] })).toBe(0)
+	})
+
+	it('is taken again when a role is gained while open', async () => {
+		const { rolesChanged, listPaginated } = await open(['read'], { roles: ['follower'] })
+		expect(hasNoOutdated(HOST, HOST_SCHEMAS, ['follower'])).toBe(true)
+		const gained = ['follower', 'contributor']
+		await rolesChanged(gained, 'write')
+		expect(listPaginated).toHaveBeenCalledTimes(2)
+		expect(screen.getByText('1 documents use an old format')).toBeTruthy()
+		expect(hasNoOutdated(HOST, HOST_SCHEMAS, gained)).toBe(false)
+	})
+
+	it('is taken again when it had a next page', async () => {
+		expect(await visit(['read'], { next: 'c1' })).toBe(1)
+		expect(await visit(['read'])).toBe(1)
+		expect(await visit(['read'])).toBe(0)
+	})
+
+	it('is taken on every visit while there is something to upgrade', async () => {
+		expect(await visit(['write'])).toBe(1)
+		expect(await visit(['write'])).toBe(1)
+	})
+
+	it.each([{ seen: true }, { showing: true }])(
+		'is taken in spite of the record: %j',
+		async (opts) => {
+			await visit([])
+			expect(await visit(['write'], opts)).toBe(1)
+			// It found one, so the record is gone
+			expect(await visit(['write'])).toBe(1)
+		}
+	)
+
+	it('records nothing when it failed', async () => {
+		jest.spyOn(console, 'warn').mockImplementation(() => {})
+		expect(await visit([], { fail: true })).toBe(1)
+		expect(await visit([])).toBe(1)
+	})
+
+	it('records nothing until the roles are loaded', async () => {
+		// Not `undefined`, which would select the default
+		const notLoaded = { roles: null as unknown as undefined }
+		expect(await visit(['read'], notLoaded)).toBe(1)
+		expect(await visit(['read'], notLoaded)).toBe(1)
 	})
 })
 

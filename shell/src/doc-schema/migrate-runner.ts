@@ -19,12 +19,18 @@ import { shellEmbedAppName } from '../app-name.js'
 import { appRequiresTrusted, appTrust, bundleIdentity } from '../app-trust.js'
 import { convertFileView } from '../apps/files/file-view.js'
 import type { File } from '../apps/files/types.js'
-import { canWrite, fileSrcIdTag, resolveAccessLevel } from '../apps/files/utils.js'
+import { fileSrcIdTag } from '../apps/files/utils.js'
 import { releaseClientIdsForWindow } from '../message-bus/handlers/crdt.js'
 import { getShellBus } from '../message-bus/shell-bus.js'
 import { embedRegistrationKey, registerShellEmbed, releaseShellEmbed } from '../shell-embed.js'
 import { getSchemaChoice } from './choice.js'
-import { fetchHostDocSchemas, homeDocSchema, hostSchemaDiff, needsHostTrust } from './index.js'
+import {
+	canUpgrade,
+	fetchHostDocSchemas,
+	homeDocSchema,
+	hostSchemaDiff,
+	needsHostTrust
+} from './index.js'
 
 /** More than the server's 120 s conversion lock plus the time to close the others' connections */
 const MIGRATE_TIMEOUT_MS = 180_000
@@ -62,7 +68,7 @@ export interface MigrateResult {
 	inUse: string[]
 	/** What the conversion could not carry over, per upgraded document; `file` is its name */
 	warnings: { file: string; lines: string[] }[]
-	/** Entry ids not attempted: not writable, or no bundle here may write them */
+	/** Entry ids not attempted: the user may not upgrade them, or no bundle here may write them */
 	skipped: string[]
 	/** Entry ids not attempted because the user has not chosen an app version for this host yet */
 	undecided: string[]
@@ -83,7 +89,7 @@ function migrateTarget(
 	opts: MigrateOptions,
 	homeSchemas: DocSchemas | undefined
 ): MigrateTarget {
-	const { contextIdTag, homeIdTag, hostSchemas } = opts
+	const { contextIdTag, homeIdTag, hostSchemas, authIdTag, scopeRoles } = opts
 	const app = shellEmbedAppName(file.contentType)
 	if (
 		!file.contentId ||
@@ -91,7 +97,7 @@ function migrateTarget(
 		// Not a format this node reports on: it cannot have judged the document outdated
 		hostSchemas[file.contentType] == null ||
 		fileSrcIdTag(file, { contextIdTag }) !== contextIdTag ||
-		!canWrite(resolveAccessLevel(file, opts.authIdTag, opts.scopeRoles))
+		!canUpgrade(file, { host: contextIdTag, authIdTag, roles: scopeRoles })
 	) {
 		return 'skipped'
 	}
@@ -207,7 +213,7 @@ async function* outdatedFiles({ api, signal, only }: MigrateOptions): AsyncGener
 }
 
 /**
- * Upgrades every outdated document of `contextIdTag` the user can write, or those in `only`. A
+ * Upgrades every outdated document of `contextIdTag` the user may upgrade, or those in `only`. A
  * failed document is recorded and the run goes on. Never rejects: when the list cannot be read to
  * the end, the documents in flight finish and `listError` is set.
  */

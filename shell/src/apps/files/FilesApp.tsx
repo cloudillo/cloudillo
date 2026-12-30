@@ -39,7 +39,8 @@ import {
 	useCtx,
 	useCurrentContextIdTag
 } from '../../context/index.js'
-import { fetchHostDocSchemas, isOutdated } from '../../doc-schema/index.js'
+import { forgetNoOutdated } from '../../doc-schema/host-schemas-store.js'
+import { canUpgrade, fetchHostDocSchemas, isOutdated } from '../../doc-schema/index.js'
 import { IcCloud } from '../../icons.js'
 import { usePorch } from '../../lib/porch.js'
 import { useLoaded } from '../../lib/use-loaded.js'
@@ -129,12 +130,12 @@ export function FilesApp() {
 		enterFolder
 	} = useFileNavigation()
 	// The node whose documents are on screen
-	const outdatedHost = (isRemoteBrowsing ? remoteOwner : contextIdTag) ?? undefined
+	const shownNode = (isRemoteBrowsing ? remoteOwner : contextIdTag) ?? undefined
 	const hostSchemas =
 		useLoaded(
-			outdatedHost ? () => fetchHostDocSchemas(outdatedHost) : null,
+			shownNode ? () => fetchHostDocSchemas(shownNode) : null,
 			'document schemas',
-			outdatedHost ?? '',
+			shownNode ?? '',
 			[]
 		) ?? undefined
 	const ctxRoles = useContextRolesFor(contextIdTag)
@@ -331,6 +332,19 @@ export function FilesApp() {
 		},
 		[fileListData]
 	)
+
+	const outdatedRoles = isRemoteBrowsing ? remoteRoles : ctxRoles
+	const outdatedSeen =
+		!!shownNode &&
+		files.some(
+			(f) =>
+				isOutdated(f, hostSchemas) &&
+				canUpgrade(f, {
+					host: shownNode,
+					authIdTag: auth?.idTag,
+					roles: outdatedRoles ?? []
+				})
+		)
 
 	// Multi-select state
 	const multiSelect = useMultiSelect({
@@ -995,6 +1009,7 @@ export function FilesApp() {
 				if (!api) return
 				if (!(await restoreOriginal(api, entryId, { confirm: dialog.confirm, toast, t })))
 					return
+				if (contextIdTag) forgetNoOutdated(contextIdTag)
 				setRestoreVersion((v) => v + 1)
 				// The row is the upgraded version now, and in the trash
 				if (multiSelect.isSelected(entryId)) multiSelect.clearSelection()
@@ -1236,13 +1251,14 @@ export function FilesApp() {
 										{t('Showing cached data — you appear to be offline')}
 									</Alert>
 								)}
-								{auth && viewMode === 'browse' && outdatedHost && (
+								{auth && viewMode === 'browse' && shownNode && (
 									<OutdatedNotice
-										key={outdatedHost}
+										key={shownNode}
 										api={isRemoteBrowsing ? remoteApi : api}
-										host={outdatedHost}
+										host={shownNode}
 										hostSchemas={hostSchemas}
-										roles={(isRemoteBrowsing ? remoteRoles : ctxRoles) ?? []}
+										roles={outdatedRoles}
+										seen={outdatedSeen}
 										showing={showOutdated}
 										onShow={(show) =>
 											setNodeList(
@@ -1377,6 +1393,7 @@ export function FilesApp() {
 												`${contextIdTag}:${file.contentId}`
 											)}
 											outdated={isOutdated(file, hostSchemas)}
+											nodeIdTag={shownNode}
 											onClick={onClickFile}
 											onDoubleClick={onDoubleClickFile}
 											onContextMenu={onContextMenuFile}
@@ -1407,6 +1424,7 @@ export function FilesApp() {
 													`${contextIdTag}:${file.contentId}`
 												)}
 												outdated={isOutdated(file, hostSchemas)}
+												nodeIdTag={shownNode}
 												onClick={onClickFile}
 												onDoubleClick={onDoubleClickFile}
 												onContextMenu={onContextMenuFile}

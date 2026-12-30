@@ -23,7 +23,7 @@ export function FormatTag({ kept }: { kept?: boolean }) {
 								'This is a document as it was before its upgrade. It can only be read; restore it to undo the upgrade.'
 							)
 						: t(
-								'This document uses an old format. It is upgraded when someone who can edit it opens it.'
+								'This document uses an old format. Someone who may upgrade it can do so by opening it.'
 							)}
 				</>
 			}

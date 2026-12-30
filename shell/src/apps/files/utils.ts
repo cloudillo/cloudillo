@@ -1,14 +1,19 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { effectiveContentType, type ShareEntry, type SharePermission } from '@cloudillo/core'
+import {
+	effectiveContentType,
+	getFileUrl,
+	type ShareEntry,
+	type SharePermission
+} from '@cloudillo/core'
 import { IcConnection, IcFollowers, IcPublic } from '@cloudillo/react'
 import dayjs from 'dayjs'
 import type { TFunction } from 'i18next'
 import type { IconType } from 'react-icons'
 
 import { IcDirect, IcFeed, IcVerified } from '../../icons.js'
-import { type File, type FileVisibility, TRASH_FOLDER_ID } from './types.js'
+import { type File, type FileVisibility, isFileProcessing, TRASH_FOLDER_ID } from './types.js'
 
 /**
  * Format a date/timestamp as a relative time string
@@ -54,6 +59,16 @@ export function formatRelativeTime(dateInput: string | number): string {
 export interface SmartTimestamp {
 	label: string // 'Edited', 'Opened', or ''
 	time: string // Relative time string
+}
+
+/**
+ * Thumbnail URL of a file that has one. None while it is processing: its variants 404 until
+ * FileIdGeneratorTask finalizes its id.
+ */
+export function getThumbUrl(file: File, nodeIdTag: string | undefined): string | undefined {
+	if (!nodeIdTag || !file.contentId || isFileProcessing(file)) return undefined
+	if (!file.variantId && !file.contentType?.startsWith('image/')) return undefined
+	return getFileUrl(nodeIdTag, file.variantId || file.contentId, 'vis.tn')
 }
 
 /**
@@ -413,6 +428,33 @@ export function canManageFile(
 	return canWrite(resolveAccessLevel(file, authIdTag, scopeRoles))
 }
 
+/** Who asks, and on which node: `host` serves the row, and `roles` are those held there */
+export interface ConvertScope {
+	host?: string
+	authIdTag?: string
+	roles: string[]
+}
+
+/**
+ * Whether the current user may convert a document by swap, or restore its original: the node's own
+ * tenant, the owner of the file, or a community leader.
+ *
+ * Mirrors `require_can_convert` (crates/cloudillo-core/src/file_access.rs). An `'admin'` access
+ * level is not enough, since a share can grant it. Not mirrored: a leader who cannot enter the
+ * file's room; the server refuses that one.
+ */
+export function canSwapConvert(
+	file: ScopedFile,
+	{ host, authIdTag, roles }: ConvertScope
+): boolean {
+	return (
+		!!authIdTag &&
+		isLocalRow(file) &&
+		canWrite(resolveAccessLevel(file, authIdTag, roles)) &&
+		(authIdTag === host || authIdTag === file.owner?.idTag || roles.includes('leader'))
+	)
+}
+
 /**
  * Check if the current user can create, change or revoke shares on a file.
  *
@@ -666,14 +708,17 @@ export function isKeptOriginal(file: Pick<File, 'keptFor' | 'tags'>): boolean {
 
 /**
  * Whether "Restore original" is offered for `file`, a kept original. `fileOps` writes to the local
- * node, so not for a row of a remote one (`remote`) or one mirrored from another owner.
+ * node, so not for a row of a remote one (`remote`). `canSwapConvert` already rejects a mirrored
+ * row.
  */
-export function canRestoreOriginal(file: File, { remote }: { remote: boolean }): boolean {
+export function canRestoreOriginal(
+	file: File,
+	{ remote, ...scope }: ConvertScope & { remote: boolean }
+): boolean {
 	return (
 		isKeptOriginal(file) &&
-		canWrite(file.accessLevel) &&
+		canSwapConvert(file, scope) &&
 		!remote &&
-		!isCrossOwnerFile(file.upstream?.idTag, false) &&
 		file.parentId !== TRASH_FOLDER_ID
 	)
 }

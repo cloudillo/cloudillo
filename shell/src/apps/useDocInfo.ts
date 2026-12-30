@@ -13,15 +13,14 @@
 
 import { type ApiClient, createApiClient, type DocInfo, type FileView } from '@cloudillo/core'
 import { useAuth } from '@cloudillo/react'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useSetAtom } from 'jotai'
 import * as React from 'react'
 
 import {
-	activeContextAtom,
-	contextRolesAtom,
 	fileViewUpdateAtom,
 	useApiContext,
 	useContextAwareApi,
+	useContextRolesFor,
 	useCurrentContextIdTag
 } from '../context/index.js'
 import { fileIdFromResId, idTagFromResId } from '../message-bus/handlers/resId.js'
@@ -55,8 +54,7 @@ export function useDocInfo(resId: string | undefined, appToken?: string): DocInf
 	const { api: contextApi } = useContextAwareApi()
 	const contextIdTag = useCurrentContextIdTag()
 	const [auth] = useAuth()
-	const [activeContext] = useAtom(activeContextAtom)
-	const contextRolesMap = useAtomValue(contextRolesAtom)
+	const contextRoles = useContextRolesFor(contextIdTag)
 	const [fileViewUpdate, setFileViewUpdate] = useAtom(fileViewUpdateAtom)
 	const setDocumentTitle = useSetAtom(documentTitleAtom)
 	const [info, setInfo] = React.useState<DocInfo | undefined>(undefined)
@@ -65,12 +63,6 @@ export function useDocInfo(resId: string | undefined, appToken?: string): DocInf
 	// render (and second fetch) a plain `setRetry(0)` would cost.
 	const [retry, setRetry] = React.useState<{ resId: string; n: number }>({ resId: '', n: 0 })
 	const retryCount = retry.resId === resId ? retry.n : 0
-
-	const contextRoles = React.useMemo(
-		() =>
-			activeContext?.roles ?? (contextIdTag ? (contextRolesMap.get(contextIdTag) ?? []) : []),
-		[activeContext?.roles, contextRolesMap, contextIdTag]
-	)
 
 	/**
 	 * The client the row is fetched with when there is no session.

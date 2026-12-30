@@ -99,11 +99,10 @@ jest.unstable_mockModule('@cloudillo/react', () => ({
 const apiContext = { getClientFor: () => null }
 
 jest.unstable_mockModule('../context/index.js', () => ({
-	activeContextAtom: atom<{ idTag: string; roles: string[] } | null>(null),
-	contextRolesAtom: atom(new Map<string, string[]>()),
 	fileViewUpdateAtom: atom<{ version: number; file: unknown } | undefined>(undefined),
 	useApiContext: () => apiContext,
 	useContextAwareApi: () => ({ api }),
+	useContextRolesFor: () => undefined,
 	useCurrentContextIdTag: () => ME
 }))
 

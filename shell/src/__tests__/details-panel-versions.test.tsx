@@ -52,7 +52,12 @@ const dialog = {
 
 // VersionsPanel's `instanceof FetchError` must see the same class the tests construct
 const { FetchError } = await mockRealCore()
-await mockCloudilloReact({ useToast: () => toast, useDialog: () => dialog })
+let auth = { idTag: 'me.tld' }
+await mockCloudilloReact({
+	useAuth: () => [auth],
+	useToast: () => toast,
+	useDialog: () => dialog
+})
 mockI18n()
 
 jest.unstable_mockModule('../context/index.js', () => ({
@@ -65,6 +70,7 @@ jest.unstable_mockModule('../apps/files/hooks/useFileOwnerScope.js', () => ({
 		upstreamIdTag: undefined,
 		scopedId: 'c1',
 		scopeIdTag: 'me.tld',
+		scopeRoles: [],
 		resolving: false,
 		canManageFile: false
 	})
@@ -160,12 +166,19 @@ afterEach(() => {
 describe('DetailsPanel kept original', () => {
 	const kept: File = { ...blob, fileType: 'CRDT', keptFor: 'c0', tags: ['pre-upgrade'] }
 
-	it('offers "Restore original" to a writer', async () => {
+	it('offers "Restore original" to the tenant', async () => {
 		const doRestoreOriginal = jest.fn()
 		await renderPanel(kept, { ...makeOps(), doRestoreOriginal } as ReturnType<typeof makeOps>)
 		await click('More actions')
 		await clickEl(screen.getByRole('menuitem', { name: 'Restore original' }))
 		expect(doRestoreOriginal).toHaveBeenCalledWith('e1')
+	})
+
+	it('does not offer it to another writer', async () => {
+		auth = { idTag: 'bob.tld' }
+		await renderPanel(kept)
+		auth = { idTag: 'me.tld' }
+		expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
 	})
 
 	it('does not offer it for a reader', async () => {

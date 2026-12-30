@@ -3323,7 +3323,7 @@
 	"Awaiting approval": "Jóváhagyásra vár",
 	"New post awaiting your approval": "Új bejegyzés vár a jóváhagyásodra",
 	"Old format": "Régi formátum",
-	"This document uses an old format. It is upgraded when someone who can edit it opens it.": "Ez a dokumentum régi formátumú. Frissül, amikor egy szerkesztésre jogosult felhasználó megnyitja.",
+	"This document uses an old format. Someone who may upgrade it can do so by opening it.": "Ez a dokumentum régi formátumú. Az frissítheti, aki jogosult rá, ha megnyitja.",
 	"Document formats": "Dokumentumformátumok",
 	"Document type": "Dokumentumtípus",
 	"Format version": "Formátumverzió",

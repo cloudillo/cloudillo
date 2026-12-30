@@ -20,10 +20,15 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+import {
+	forgetNoOutdated,
+	hasNoOutdated,
+	rememberNoOutdated
+} from '../../../doc-schema/host-schemas-store.js'
+import { canUpgrade } from '../../../doc-schema/index.js'
 import { type MigrateResult, runMigrations } from '../../../doc-schema/migrate-runner.js'
 import { convertFileView } from '../file-view.js'
 import type { File } from '../types.js'
-import { canWrite, resolveAccessLevel } from '../utils.js'
 
 export interface OutdatedNoticeProps {
 	/** Client of `host`, null while it is not ready */
@@ -32,8 +37,10 @@ export interface OutdatedNoticeProps {
 	host: string
 	/** What `host` supports; undefined while loading, or when it cannot tell */
 	hostSchemas: DocSchemas | undefined
-	/** Roles held on `host` */
-	roles: string[]
+	/** Roles held on `host`; undefined while they are not loaded */
+	roles: string[] | undefined
+	/** The list on screen has an outdated document the user may upgrade */
+	seen: boolean
 	/** The list shows only outdated documents */
 	showing: boolean
 	onShow: (show: boolean) => void
@@ -82,6 +89,7 @@ export function OutdatedNotice({
 	host,
 	hostSchemas,
 	roles,
+	seen,
 	showing,
 	onShow,
 	onShowKept,
@@ -93,7 +101,14 @@ export function OutdatedNotice({
 	const [auth] = useAuth()
 	const { api: homeApi } = useApi()
 	const homeIdTag = homeApi?.idTag
-	const [found, setFound] = React.useState<{ files: File[]; more: boolean }>()
+	const [found, setFound] = React.useState<{
+		files: File[]
+		more: boolean
+		/** What the count was made for */
+		schemas: DocSchemas
+		/** The access levels in `files` were judged for these roles */
+		rolesKey: string | undefined
+	}>()
 	const [countVersion, setCountVersion] = React.useState(0)
 	const [handled, setHandled] = React.useState<number>()
 	const [cancelling, setCancelling] = React.useState(false)
@@ -109,21 +124,51 @@ export function OutdatedNotice({
 	React.useEffect(() => () => runRef.current?.abort(), [])
 
 	const ready = !!api
+	const rolesKey = roles?.join()
+	// An earlier count found nothing to upgrade, and nothing on screen says otherwise
+	const skip = !showing && !seen && !!hostSchemas && hasNoOutdated(host, hostSchemas, roles)
 	React.useEffect(
 		function countOutdated() {
 			// A node without the endpoint also ignores `outdated` and would list every file
-			if (!api || !hostSchemas) return
+			if (!api || !hostSchemas || skip) return
 			let live = true
 			;(async () => {
 				const { data, meta } = await api.files.listPaginated({ outdated: true, limit: 100 })
-				if (live) setFound({ files: data.map(convertFileView), more: !!meta.next })
+				if (!live) return
+				setFound({
+					files: data.map(convertFileView),
+					more: !!meta.next,
+					schemas: hostSchemas,
+					rolesKey
+				})
 			})().catch((err) => console.warn('[Files] outdated count failed', err))
 			return () => {
 				live = false
 			}
 		},
-		// `ready`, not `api`: a renewed token is no reason to count again
-		[host, hostSchemas, ready, countVersion, restoreVersion]
+		// `ready`, not `api`: a renewed token is no reason to count again. Nor are `seen` and
+		// `showing`, unless they end a `skip`.
+		[host, hostSchemas, rolesKey, ready, skip, countVersion, restoreVersion]
+	)
+
+	// Only the first 100 documents are judged, so a user who can upgrade only later ones
+	// sees no notice. Ask the server for an upgradable count if that matters.
+	const files = found?.files ?? []
+	const scope = { host, authIdTag: auth?.idTag, roles: roles ?? [] }
+	const upgradable = files.filter((f) => canUpgrade(f, scope))
+	const nothing = upgradable.length === 0
+	// Until the roles are loaded, a leader looks like one who can upgrade nothing
+	const rolesKnown = !!roles || host === auth?.idTag
+	React.useEffect(
+		function recordOutcome() {
+			if (!found || found.schemas !== hostSchemas || !rolesKnown) return
+			// Counted for other roles: recording it for these would `skip` the new count
+			if (found.rolesKey !== rolesKey) return
+			// With a next page, later documents were not judged
+			if (nothing && !found.more) rememberNoOutdated(host, found.schemas, roles ?? [])
+			else forgetNoOutdated(host)
+		},
+		[host, hostSchemas, found, nothing, roles, rolesKey, rolesKnown]
 	)
 
 	/** Upgrades all the documents, or repeats the last run for those in `ids` */
@@ -142,7 +187,7 @@ export function OutdatedNotice({
 				homeIdTag,
 				hostSchemas,
 				authIdTag: auth?.idTag,
-				scopeRoles: roles,
+				scopeRoles: roles ?? [],
 				signal: run.signal,
 				force,
 				only: retried,
@@ -308,13 +353,10 @@ export function OutdatedNotice({
 		)
 	}
 
-	const count = found?.files.length ?? 0
-	// Only the first 100 documents are judged, so a user who can write only later ones
-	// sees no notice. Ask the server for a writable count if that matters.
-	const canUpgrade =
-		!!homeIdTag &&
-		!!found?.files.some((f) => canWrite(resolveAccessLevel(f, auth?.idTag, roles)))
-	if (!canUpgrade && !showing) return null
+	const mayUpgrade = !!homeIdTag && !nothing
+	if (!mayUpgrade && !showing) return null
+	// While `showing`, the list has every outdated document
+	const count = (showing ? files : upgradable).length
 
 	return (
 		<>
@@ -322,7 +364,7 @@ export function OutdatedNotice({
 				compact
 				actions={
 					<>
-						{canUpgrade && (
+						{mayUpgrade && (
 							<Button
 								size="sm"
 								color="primary"

@@ -36,15 +36,13 @@ export function isContextColor(v: unknown): v is ContextColor {
 	return (CONTEXT_COLORS as readonly unknown[]).includes(v)
 }
 
-/** The swatch to paint for a context key, or undefined for the default tint. Home (no entry) → 'neutral'. */
+/** The swatch to paint for a context key, or undefined for the default (Home: no tint, a community: the brand tint). */
 export function resolveContextColor(
 	colors: Record<string, string>,
-	key: string | undefined,
-	isHome: boolean
+	key: string | undefined
 ): ContextColor | undefined {
 	const color = key ? colors[key] : undefined
-	if (isContextColor(color)) return color
-	return isHome ? 'neutral' : undefined
+	return isContextColor(color) ? color : undefined
 }
 
 // vim: ts=4

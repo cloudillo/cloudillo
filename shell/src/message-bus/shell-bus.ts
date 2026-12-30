@@ -138,6 +138,7 @@ export interface AuthState {
  * Theme state from shell context
  */
 export interface ThemeState {
+	theme: 'glass' | 'opaque'
 	darkMode: boolean
 	/**
 	 * Resolved OpalUI `--color-neutral` seed (context color, dark damping baked in); empty if
@@ -150,8 +151,8 @@ export interface ThemeState {
  * The theme fields apps receive, picked explicitly so a new ThemeState field never reaches an
  * untrusted frame
  */
-export function themeFields(t: ThemeState): { darkMode: boolean; neutral: string } {
-	return { darkMode: t.darkMode, neutral: t.neutral }
+export function themeFields(t: ThemeState): ThemeState {
+	return { theme: t.theme, darkMode: t.darkMode, neutral: t.neutral }
 }
 
 /**
@@ -590,7 +591,6 @@ export class ShellMessageBus extends MessageBusBase {
 			authenticated: !!data.authenticated,
 			tnId: data.tnId,
 			roles: data.roles,
-			theme: 'glass',
 			...themeFields(this.getThemeState()),
 			appVisuals: getAppVisuals(),
 			language: this.getLanguage(),

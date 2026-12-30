@@ -269,8 +269,7 @@ export function ProfileContextMenu({
 				<>
 					<Divider />
 					<ContextColorPicker
-						noDefault={target.type === 'me'}
-						value={resolveContextColor(contextColors, colorKey, target.type === 'me')}
+						value={resolveContextColor(contextColors, colorKey)}
 						onChange={(color) => setContextColor(colorKey, color)}
 					/>
 				</>

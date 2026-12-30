@@ -16,11 +16,7 @@
 			/* localStorage may be unavailable */
 		}
 		const cl = document.body.classList
-		if (theme === 'opaque') {
-			cl.add('theme-opaque')
-		} else {
-			cl.add('theme-glass')
-		}
+		cl.add(theme === 'glass' ? 'theme-glass' : 'theme-opaque')
 		let dark
 		if (colors === 'dark') {
 			dark = true

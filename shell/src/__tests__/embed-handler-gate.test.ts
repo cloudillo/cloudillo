@@ -920,7 +920,11 @@ describe('the dispatch gate on an embed connection', () => {
 	const config = {
 		getAccessToken: async () => undefined,
 		getAuthState: () => null,
-		getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)' }),
+		getThemeState: () => ({
+			theme: 'opaque' as const,
+			darkMode: false,
+			neutral: 'lch(35 8 250)'
+		}),
 		getLanguage: () => 'en'
 	}
 

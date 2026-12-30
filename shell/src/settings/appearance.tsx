@@ -42,13 +42,9 @@ export function applyTheme(
 			document.body.classList.remove('theme-opaque')
 			document.body.classList.add('theme-glass')
 			break
-		case 'opaque':
+		default:
 			document.body.classList.remove('theme-glass')
 			document.body.classList.add('theme-opaque')
-			break
-		default:
-			document.body.classList.remove('theme-opaque')
-			document.body.classList.add('theme-glass')
 			break
 	}
 
@@ -181,7 +177,7 @@ export function AppearanceSettings() {
 				<RadioGroup
 					variant="card"
 					orientation="horizontal"
-					value={(settings['ui.theme'] as string) || 'glass'}
+					value={(settings['ui.theme'] as string) || 'opaque'}
 					onChange={(value) => onThemeChange('ui.theme', value)}
 					options={[
 						{ value: 'glass', label: t('Glass'), leading: <IcGlass /> },

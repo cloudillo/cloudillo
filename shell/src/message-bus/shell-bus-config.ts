@@ -113,6 +113,7 @@ export function createShellBusConfig({
 			}
 		},
 		getThemeState: () => ({
+			theme: document.body.classList.contains('theme-glass') ? 'glass' : 'opaque',
 			darkMode: document.body.classList.contains('dark'),
 			neutral: getComputedStyle(document.body).getPropertyValue('--color-neutral').trim()
 		}),

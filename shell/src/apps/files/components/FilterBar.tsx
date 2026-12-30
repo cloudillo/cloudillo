@@ -268,7 +268,7 @@ export function FilterBar({
 
 	// Collapsed: the active sheet filters as a scrolling row of removable chips
 	const activeRow = narrow && sheetCount > 0 && (
-		<Toolbar className="scroll" aria-label={t('Active filters')}>
+		<Toolbar className="filter-bar scroll" aria-label={t('Active filters')}>
 			{filters.recent && (
 				<RemovableChip label={t('Recent')} onRemove={() => setFilter({ recent: null })} />
 			)}
@@ -347,7 +347,7 @@ export function FilterBar({
 			<VBox gap={0} className="files-filters">
 				<Toolbar
 					ref={barRef}
-					className="flex-wrap"
+					className="filter-bar flex-wrap"
 					// Hides on scroll down on phones; the header sits above the scroll area, so it
 					// is sticky by construction. Reduced motion is handled in OpalUI c-toolbar.css.
 					autoHide={isMobile}

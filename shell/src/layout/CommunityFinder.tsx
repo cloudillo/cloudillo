@@ -187,7 +187,7 @@ function PinnedRow({ onDone }: { onDone: () => void }) {
 						name={entry.name}
 						hat={active ? activeContext?.hat : entry.hat}
 						active={active}
-						color={resolveContextColor(colors, entry.pinKey, entry.type === 'me')}
+						color={resolveContextColor(colors, entry.pinKey)}
 						aria-label={
 							entry.isPending ? t('{{name}} (setting up)', { name: label }) : label
 						}

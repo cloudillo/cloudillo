@@ -181,7 +181,7 @@ export function ContextBar() {
 				name={community.name}
 				hat={worn?.hat}
 				active={active}
-				color={resolveContextColor(colors, community.pinKey, false)}
+				color={resolveContextColor(colors, community.pinKey)}
 				aria-label={
 					community.isPending
 						? t('{{name}} (setting up)', { name: community.name })
@@ -231,7 +231,7 @@ export function ContextBar() {
 							profilePic={auth.profilePic}
 							unread={!!unreadCounts[auth.idTag ?? '']}
 							active={meActive}
-							color={resolveContextColor(colors, auth.idTag, true)}
+							color={resolveContextColor(colors, auth.idTag)}
 							aria-label={t('My profile')}
 							onClick={wrapClick(() => handleSwitch(auth.idTag!))}
 							{...getTriggerProps({

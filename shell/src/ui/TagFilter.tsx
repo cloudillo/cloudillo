@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { TagInfo } from '@cloudillo/core'
-import { HBox, IcTag, Popover, SearchInput, Tag, Text, VBox } from '@cloudillo/react'
+import { Button, HBox, IcTag, Popover, SearchInput, Tag, Text, VBox } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -68,16 +68,17 @@ export function TagFilter({ selected, onChange, source }: TagFilterProps) {
 			open={open}
 			onOpenChange={setOpen}
 			width="md"
+			className="c-tag-filter"
 			aria-label={t('Tags')}
 			trigger={
-				<Tag color="accent" icon={<IcTag />} caret>
+				<Tag color={selected.length > 0 ? 'primary' : undefined} icon={<IcTag />} caret>
 					{label}
 				</Tag>
 			}
 		>
 			<VBox gap={2} className="p-2">
 				{selected.length > 0 && (
-					<HBox gap={1} wrap>
+					<HBox gap={2} align="center" wrap>
 						{selected.map((tag) => (
 							<Tag
 								key={tag}
@@ -88,6 +89,14 @@ export function TagFilter({ selected, onChange, source }: TagFilterProps) {
 								#{tag}
 							</Tag>
 						))}
+						<Button
+							variant="ghost"
+							size="xs"
+							className="c-tag-filter-clear"
+							onClick={() => onChange([])}
+						>
+							{t('Clear all')}
+						</Button>
 					</HBox>
 				)}
 				<SearchInput
@@ -97,7 +106,7 @@ export function TagFilter({ selected, onChange, source }: TagFilterProps) {
 					onSearch={setPrefix}
 				/>
 				{cloud.length > 0 ? (
-					<HBox gap={1} wrap>
+					<HBox gap={2} wrap>
 						{cloud.map((info) => (
 							<Tag
 								key={info.tag}

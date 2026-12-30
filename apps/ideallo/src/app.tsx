@@ -9,6 +9,7 @@
 import * as React from 'react'
 
 import '@symbion/opalui'
+import '@symbion/opalui/themes/opaque.css'
 import '@symbion/opalui/themes/glass.css'
 // The @font-face rules behind the PropertyBar's font picker. Ideallo runs in a sandboxed iframe,
 // so it cannot rely on the shell having loaded them - see prezillo's app.tsx, which does the same.

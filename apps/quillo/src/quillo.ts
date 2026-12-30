@@ -29,7 +29,7 @@ import { registerSafeTableBlots } from './blots/SafeTableBlots.js'
 import './quillo.css'
 
 import '@symbion/opalui'
-//import '@symbion/opalui/themes/opaque.css'
+import '@symbion/opalui/themes/opaque.css'
 import '@symbion/opalui/themes/glass.css'
 // The DocBar's stylesheet — after the theme, before Quill's, so Quill keeps
 // winning on the editor chrome it owns.

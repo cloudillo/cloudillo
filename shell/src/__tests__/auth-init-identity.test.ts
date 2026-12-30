@@ -83,7 +83,12 @@ function createBus({ pending = new Map(), authState, connection, embeds = new Ma
 			markInitialized: () => {}
 		}),
 		getAuthState: () => authState ?? undefined,
-		getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)' }),
+		getThemeState: () => ({
+			// Not `opaque`: that is also the app-side default
+			theme: 'glass' as const,
+			darkMode: false,
+			neutral: 'lch(35 8 250)'
+		}),
 		getLanguage: () => 'en',
 		getAccessToken: async (resId: string) => {
 			getAccessTokenCalls.push(resId)
@@ -247,7 +252,11 @@ describe('auth:init.res identity — relayed embed', () => {
 
 		await bus.init('_embed:n1')
 
-		expect(bus.responses[0].data).toMatchObject({ darkMode: false, neutral: 'lch(35 8 250)' })
+		expect(bus.responses[0].data).toMatchObject({
+			theme: 'glass',
+			darkMode: false,
+			neutral: 'lch(35 8 250)'
+		})
 	})
 
 	it('always sends the key, so an app cannot read a missing flag as false', async () => {
@@ -321,6 +330,8 @@ describe('auth:init.res — the embed flag', () => {
 			resId: '@user.example.com:file-a',
 			embed: false
 		})
+		// This branch builds its reply apart from the relayed one
+		expect(bus.responses[0].data).toMatchObject({ theme: 'glass' })
 	})
 })
 

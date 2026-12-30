@@ -17,14 +17,11 @@ export interface ContextColorPickerProps {
 	/** The stored swatch; undefined = the default tint */
 	value: ContextColor | undefined
 	onChange: (color: ContextColor | undefined) => void
-	/** Leave out "Default" (home, whose default is a palette swatch) */
-	noDefault?: boolean
 }
 
 /** A swatch row for the chip menu: "Default" first, then the palette. Stays open on pick, so the frame previews live. */
-export function ContextColorPicker({ value, onChange, noDefault }: ContextColorPickerProps) {
+export function ContextColorPicker({ value, onChange }: ContextColorPickerProps) {
 	const { t } = useTranslation()
-	const options = noDefault ? CONTEXT_COLORS : OPTIONS
 
 	// Left/Right rove between the radios; Up/Down stay with the surrounding menu.
 	function handleKeyDown(evt: React.KeyboardEvent<HTMLDivElement>) {
@@ -44,7 +41,7 @@ export function ContextColorPicker({ value, onChange, noDefault }: ContextColorP
 			className="c-ctx-colors"
 			onKeyDown={handleKeyDown}
 		>
-			{options.map((color) => {
+			{OPTIONS.map((color) => {
 				const label = t(color ? CONTEXT_COLOR_LABELS[color] : 'Default')
 				const checked = color === value
 				return (

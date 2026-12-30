@@ -46,8 +46,8 @@ export function AppShell({ header, sidebar, sidebarPinned, inert, children }: Ap
 	const community = active?.type === 'community'
 	// Home is keyed by the user's own idTag; a community only by its pin (unpinned → default).
 	const ctxColor = community
-		? resolveContextColor(colors, activePinKey(favorites, active, partners), false)
-		: auth?.idTag && resolveContextColor(colors, auth.idTag, true)
+		? resolveContextColor(colors, activePinKey(favorites, active, partners))
+		: auth?.idTag && resolveContextColor(colors, auth.idTag)
 
 	// On :root like AppFrame's `data-app-frame`: app-shell.css combines the two below md into
 	// mobile doc mode (no dock, slim header) and tints the rail in a community context.

@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next'
 import { FAB } from './components/FAB.js'
 
 import '@symbion/opalui'
+import '@symbion/opalui/themes/opaque.css'
 import '@symbion/opalui/themes/glass.css'
 import '@cloudillo/fonts/fonts.css'
 import '@cloudillo/react/components.css'

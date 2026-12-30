@@ -14,38 +14,105 @@
 	--c-error: var(--col-error);
 }
 
-/* Cloudillo brand hues (logo: #008cb6 → h236, #e98a54 → h53); OpalUI keeps its own defaults.
-   Selectors mirror opalui color.css + themes/*.css so source order wins. Warning moves to
-   h90 so accent ≠ warning. */
+/* Cloudillo colours. OpalUI pins the lightness of `--col-primary`, `--col-accent` and
+   `--col-success`, so the theme blocks below set those besides the seeds; the primary seed is only
+   there, to override OpalUI's own theme blocks. The shell retints `--color-neutral` per context
+   (ui/app-shell.css) and hands it to the apps. Warning sits at h90 so accent ≠ warning. Selectors
+   mirror opalui color.css + themes/*.css so source order wins. */
 body {
-	--color-primary: lch(35 60 236);
-	--color-accent: lch(35 60 53);
+	--color-accent: lch(49.5 55 56);
+	--color-neutral: lch(32 10 228);
 	--color-warning: lch(35 50 90);
+	/* The view surface, behind a view's bar, rail and raised content. Shared with iframe apps,
+	   which paint their DocBar with it. */
+	--col-plate: var(--col-canvas);
+	/* New-content dot. Never text: about 5:1 on white, but only 3.5:1 on the active rail tile */
+	--col-unread: lch(48 75 45);
 }
 body.dark {
-	--color-primary: lch(68 60 236);
-	--color-accent: lch(68 60 53);
+	--col-unread: lch(60 96 48);
+	--color-accent: lch(68 55 61);
 }
-
-/* The view surface: one step below inset, behind a view's bar,
-   rail and raised content. Shared with iframe apps, which paint their DocBar with it. */
-body {
-	--col-plate: lch(from var(--col-inset) calc(l - 5) c h);
+:root body {
+	--border-radius-lg: 0.75rem;
+	/* Page titles use the UI font (the glass theme sets Oswald) */
+	--font-display: inherit;
 }
-body.theme-opaque.light {
-	--color-primary: lch(45 60 236);
+body.theme-opaque.light,
+body.theme-glass.light {
+	--color-primary: lch(44 31 229);
+	--col-primary: var(--color-primary);
+	--col-accent: var(--color-accent);
+	--col-on-accent: #fff;
+	--color-success: lch(47 33 158);
+	--col-success: var(--color-success);
+	--col-canvas: lch(from var(--color-neutral) 97.3 calc(c * 0.16) h);
+	--col-surface: var(--col-canvas);
+	--col-frame: #fff;
+	--col-raised: #fff;
+	--col-overlay: #fff;
+	--col-inset: lch(from var(--color-neutral) 94.4 calc(c * 0.25) h);
+	--col-container-low: lch(from var(--color-neutral) 96 calc(c * 0.2) h);
+	--col-container: lch(from var(--color-neutral) 94.4 calc(c * 0.25) h);
+	--col-container-high: lch(from var(--color-neutral) 92.4 calc(c * 0.35) h);
+	--col-container-primary: lch(92.6 8.8 223);
+	--col-selected: lch(92.6 8.8 223);
+	--col-on-selected: lch(34 27 234);
+	--col-outline: lch(from var(--color-neutral) 92.4 calc(c * 0.35) h);
+	--col-on-surface: lch(9.3 0 0);
+	--col-on-container-low: lch(9.3 0 0);
+	--col-on-container: lch(9.3 0 0);
+	--col-on-container-high: lch(from var(--color-neutral) 32 calc(c * 1) h);
+	--col-txt-muted: lch(from var(--color-neutral) 45 calc(c * 1.05) h);
+	/* OpalUI's emphasis levels are paler than this text */
+	--col-em-surface: var(--col-on-surface);
+	--col-em-container-low: var(--col-on-container-low);
+	--col-em-container: var(--col-on-container);
+	--col-search: #fff;
+	--col-hover: lch(93.4 9.9 233);
+	--col-primary-hover: lch(34 27 234);
+	--col-tile-active: lch(from var(--color-neutral) 86.5 calc(c * 0.53) h);
 }
 body.theme-opaque.dark,
-body.theme-glass.light,
 body.theme-glass.dark {
-	--color-primary: lch(68 50 236);
+	--color-primary: lch(73 37.5 224);
+	--col-primary: var(--color-primary);
+	--col-accent: var(--color-accent);
+	--color-success: lch(70 39 158);
+	--col-success: var(--color-success);
+	--col-canvas: lch(from var(--color-neutral) 10 calc(c * 0.65) h);
+	--col-surface: var(--col-canvas);
+	--col-frame: lch(from var(--color-neutral) 7.4 calc(c * 0.75) h);
+	--col-raised: lch(from var(--color-neutral) 13.3 calc(c * 0.85) h);
+	--col-overlay: lch(from var(--color-neutral) 17 calc(c * 0.85) h);
+	--col-inset: lch(from var(--color-neutral) 7.4 calc(c * 0.75) h);
+	--col-container-primary: lch(20.7 16 224);
+	--col-selected: lch(20.7 16 224);
+	--col-on-selected: lch(73 37.5 224);
+	--col-outline: lch(from var(--color-neutral) 21.5 calc(c * 0.95) h);
+	--col-on-surface: lch(from var(--color-neutral) 93.4 calc(c * 0.5) h);
+	--col-on-container-low: lch(from var(--color-neutral) 93.4 calc(c * 0.5) h);
+	--col-on-container: lch(from var(--color-neutral) 93.4 calc(c * 0.5) h);
+	--col-on-container-high: lch(from var(--color-neutral) 74.8 calc(c * 1.15) h);
+	--col-txt-muted: lch(from var(--color-neutral) 64.4 calc(c * 1.3) h);
+	--col-em-surface: var(--col-on-surface);
+	--col-em-container-low: var(--col-on-container-low);
+	--col-em-container: var(--col-on-container);
+	--col-search: var(--col-inset);
+	--col-hover: lch(21.5 14 240);
+	--col-primary-hover: lch(82 28.5 223);
+	--col-tile-active: var(--col-selected);
 }
 
-/* UI text gets the variable Roboto, so every weight really renders. Selectors mirror
-   themes/*.css, as above. Documents set their own family and keep the static Roboto. */
+/* UI text gets the variable Cloudillo UI, so every weight really renders. Selectors mirror
+   themes/*.css, as above. Documents set their own family. */
 body.theme-opaque,
 body.theme-glass {
-	font-family: 'Roboto UI', 'Roboto', sans-serif;
+	font-family: 'Cloudillo UI', 'Roboto', sans-serif;
+}
+/* The opaque theme sets Oswald on every heading */
+body.theme-opaque :is(h1, h2, h3, h4, h5, h6) {
+	font-family: inherit;
 }
 
 /* ==========================================================================
@@ -268,12 +335,14 @@ body.theme-glass {
 }
 
 .c-list-item.interactive:not(.selected):hover {
-	background: var(--col-frost);
+	background: var(--col-hover);
 }
 
 .c-list-item.selected {
 	background: var(--col-selected);
 	color: var(--col-on-selected);
+	/* Hover has nearly the same background */
+	box-shadow: inset 3px 0 0 var(--col-primary);
 }
 
 .c-list-item.disabled {
@@ -307,7 +376,7 @@ body.theme-glass {
 	background: none;
 	color: inherit;
 	font: inherit;
-	font-weight: 500;
+	font-size: var(--text-sm);
 	text-align: start;
 	text-decoration: none;
 	overflow: hidden;
@@ -1130,6 +1199,14 @@ body.theme-glass {
 	min-width: 0;
 }
 
+/* The control centres on its label; with a description, on the label's line */
+.c-choice > input {
+	margin-top: 0;
+}
+.c-choice:not(:has(.c-choice-description)) {
+	align-items: center;
+}
+
 /* Unbreakable strings (idTags, URLs, file names) wrap inside flex-sized parts (COMP-2) */
 .c-empty-state > *,
 .c-disclosure > summary,
@@ -1148,6 +1225,51 @@ body.theme-glass {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.c-tag.interactive:not(.pressed, .c-ctx-chip) {
+	background-color: var(--col-inset);
+
+	&:hover {
+		background-color: var(--col-hover);
+	}
+}
+
+/* OpalUI lightens a neutral tag's text in dark for a translucent tint; the opaque theme's fill is
+   solid and as light as that text */
+body.dark
+	.c-tag:not(
+		.primary,
+		.secondary,
+		.accent,
+		.error,
+		.warning,
+		.success,
+		.interactive,
+		.mention,
+		.c-ctx-chip
+	) {
+	border-color: transparent;
+	background-color: var(--col-container-high);
+}
+
+/* Filter bars (`Toolbar className="filter-bar"`): larger chips, and a solid active filter */
+.c-toolbar.filter-bar .c-tag {
+	height: var(--size-sm);
+	padding-inline: 0.625rem;
+	border-radius: var(--radius-full);
+	font-size: var(--text-sm);
+	font-weight: 500;
+
+	&.interactive:is(.pressed, .primary) {
+		border-color: transparent;
+		background-color: var(--col-primary);
+		color: var(--col-on-primary);
+
+		&:hover {
+			background-color: var(--col-primary-hover);
+		}
+	}
 }
 
 /* `<Tag onClick onRemove>`'s label: a bare button, the chip keeps its look */
@@ -1315,7 +1437,7 @@ body.theme-glass {
    ========================================================================== */
 
 .c-fcd {
-	--fcd-rail-w: 17.5rem; /* fixed filter rail width */
+	--fcd-rail-w: 15rem; /* fixed filter rail width */
 	--fcd-details-width: 22.25rem; /* 356px — docked / overlay details panel */
 	--fcd-content-floor: 36rem; /* below this, details overlays instead of docking */
 	--fcd-content-max: 48rem; /* width="form", the default */
@@ -2651,6 +2773,22 @@ dialog.c-modal.c-bottom-sheet-modal {
 	}
 }
 
+/* The page bar: taller than an app's DocBar, with a page title and outlined icon buttons */
+@media (width >= 72rem) {
+	.c-fcd-bar .c-docbar {
+		min-height: 4.5rem;
+		padding: var(--space-2) var(--space-3);
+	}
+}
+.c-fcd-bar .c-docbar-title {
+	font-size: var(--text-xl);
+}
+.c-fcd-bar .c-docbar-actions > .c-button.ghost:not(.xs, .sm) {
+	--btn-icon-size: 1rem;
+	border: 1px solid currentColor;
+	border-radius: 0.75rem;
+}
+
 .c-docbar {
 	display: flex;
 	align-items: center;
@@ -3891,6 +4029,60 @@ dialog.c-modal.c-spotlight {
 /* A long label must not squash the nav icon. */
 .c-nav-item > svg {
 	flex-shrink: 0;
+}
+
+/* Rail items: compact on a mouse, a full target on touch */
+.c-nav.vertical .c-nav-list {
+	gap: 2px;
+}
+.c-nav.vertical .c-nav-list .c-nav-item {
+	min-height: var(--size-md);
+	padding-block: 0;
+	border-radius: var(--radius-control);
+	font-size: var(--text-sm);
+	font-weight: 500;
+
+	& > svg {
+		width: 1rem;
+		height: 1rem;
+	}
+	&:hover:not([disabled], [aria-current], .active) {
+		background: var(--col-hover);
+	}
+}
+@media (pointer: coarse) {
+	.c-nav.vertical .c-nav-list .c-nav-item {
+		min-height: var(--min-touch-target, 44px);
+	}
+}
+
+.c-button {
+	font-size: var(--text-sm);
+}
+.c-button.primary:not(.soft, .ghost, .active) {
+	font-weight: 600;
+
+	&:hover:not([disabled], [aria-disabled='true']) {
+		--col-bg: var(--col-primary-hover);
+	}
+}
+/* `:where`: the sizes (.xs, .sm, .lg, .xl) keep their own font size */
+.c-button:where(.primary:not(.soft, .ghost)) {
+	font-size: var(--text-base);
+}
+
+.c-badge.dot.accent {
+	background-color: var(--col-unread);
+}
+
+.c-input:has(> input[type='search']) {
+	border-radius: 0.75rem;
+	background: var(--col-search);
+
+	& > input::placeholder {
+		color: var(--col-txt-muted);
+		opacity: 1;
+	}
 }
 
 /* Trailing hint on a Nav.Item: keeps its width up to half the row, the label truncates first.

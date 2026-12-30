@@ -191,7 +191,7 @@ body,
 }
 
 .pagillo-sec-row:hover {
-	background: var(--col-frost);
+	background: var(--col-hover);
 }
 
 .pagillo-sec-row[data-current] {

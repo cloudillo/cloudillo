@@ -65,7 +65,11 @@ function createBus(pending: Map<string, PendingRegistration>) {
 			markInitialized: () => {}
 		}),
 		getAuthState: () => ({ idTag: '@user.example.com', tnId: 1, roles: [] }),
-		getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)' }),
+		getThemeState: () => ({
+			theme: 'opaque' as const,
+			darkMode: false,
+			neutral: 'lch(35 8 250)'
+		}),
 		getLanguage: () => 'en',
 		getAccessToken,
 		sendTokenUpdate,

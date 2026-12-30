@@ -10,6 +10,7 @@
 
 import './i18n.js'
 
+import '@symbion/opalui/themes/opaque.css'
 import '@symbion/opalui/themes/glass.css'
 import '@cloudillo/fonts/fonts.css'
 import '@cloudillo/react/components.css'

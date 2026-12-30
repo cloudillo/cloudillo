@@ -741,10 +741,10 @@ body,
 
 /* ── Suggestion menus (slash, wiki-link, tag) ── */
 
-/* `.bn-root` sets its own family; `components.css` L42 is the UI stack this repeats. */
+/* `.bn-root` sets its own family; `components.css` has the UI stack this repeats. */
 .notillo-editor .bn-suggestion-menu {
 	overscroll-behavior: contain;
-	font-family: 'Roboto UI', 'Roboto', sans-serif;
+	font-family: 'Cloudillo UI', 'Roboto', sans-serif;
 }
 
 .notillo-editor .bn-mantine .bn-suggestion-menu-label {

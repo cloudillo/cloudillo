@@ -23,7 +23,7 @@ function fakeWindow() {
 const config = {
 	getAccessToken: async () => undefined,
 	getAuthState: () => null,
-	getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)' }),
+	getThemeState: () => ({ theme: 'opaque' as const, darkMode: false, neutral: 'lch(35 8 250)' }),
 	getLanguage: () => 'en'
 }
 
@@ -53,7 +53,12 @@ describe('broadcastThemeUpdate', () => {
 	it('sends only the picked theme fields, plus the UI language', () => {
 		const bus = new ShellMessageBus({
 			...config,
-			getThemeState: () => ({ darkMode: false, neutral: 'lch(35 8 250)', extra: 1 })
+			getThemeState: () => ({
+				theme: 'glass',
+				darkMode: false,
+				neutral: 'lch(35 8 250)',
+				extra: 1
+			})
 		})
 		const { win, posts } = fakeWindow()
 		bus.preRegisterApp(win, { appName: 'thirdparty' })
@@ -61,6 +66,7 @@ describe('broadcastThemeUpdate', () => {
 		bus.broadcastThemeUpdate()
 		expect(posts).toHaveLength(1)
 		expect((posts[0].message as { payload: unknown }).payload).toEqual({
+			theme: 'glass',
 			darkMode: false,
 			neutral: 'lch(35 8 250)',
 			language: 'en'

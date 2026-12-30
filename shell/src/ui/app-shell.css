@@ -110,6 +110,14 @@
 	}
 }
 
+.c-nav.nav-top .c-button:not(.xs, .sm) {
+	--btn-icon-size: 1.25rem;
+}
+/* The user menu's avatar fits inside its 36px button */
+.c-nav.nav-top .c-button .c-avatar {
+	--avatar-size: 2rem;
+}
+
 /* Minimum tap target for the sign-in button, which loses its label below sm
    (the label span carries `sm-hide`) and shrinks to the icon alone. */
 .c-signin-button {
@@ -170,6 +178,10 @@
 		flex: 1 1 0;
 		min-width: 4.5rem;
 		max-width: 6rem;
+	}
+	/* The 24px avatar takes the app icons' 28px box, so the labels line up */
+	.c-ctx-toggle .c-avatar {
+		margin-block: 0.125rem;
 	}
 	.c-ctx-toggle .c-nav-label {
 		max-width: 100%;
@@ -247,28 +259,20 @@
 	}
 }
 
-/* Active destination (rail + dock): a 3px primary pill and a semibold label, so the
-   state is not carried by colour alone. Left edge on the rail, under the icon on the dock. */
+/* Active destination: a semibold label, so the state is not carried by colour alone, plus a
+   filled icon tile on the rail or a 3px primary pill under the icon on the dock. */
 :is(.c-sidebar-apps, .c-nav.nav-bottom) .c-nav-link.active {
 	position: relative;
 
 	.c-nav-label {
 		font-weight: 600;
 	}
-	&::before {
-		content: '';
-		position: absolute;
-		border-radius: var(--radius-full);
-		background: var(--col-primary);
-	}
-}
-.c-sidebar-apps .c-nav-link.active::before {
-	left: 0;
-	top: 25%;
-	bottom: 25%;
-	width: 3px;
 }
 .c-nav.nav-bottom .c-nav-link.active::before {
+	content: '';
+	position: absolute;
+	border-radius: var(--radius-full);
+	background: var(--col-primary);
 	left: 50%;
 	bottom: 0;
 	width: 1rem;
@@ -447,8 +451,28 @@
 	}
 }
 
+/* ── Tag filter popover (TagFilter) ───────────────────────────────────── */
+
+.c-tag-filter {
+	border: 1px solid var(--col-outline);
+
+	& .c-tag {
+		height: var(--size-xs);
+		border-radius: var(--radius-full);
+		padding-inline: 0.625rem;
+		font-size: var(--text-sm);
+	}
+}
+.c-button.ghost.c-tag-filter-clear {
+	color: var(--col-error);
+}
+
 /* ── Hand (HandChip, hand-fly.ts) ─────────────────────────────────────── */
 
+/* No text baseline under the icon, which would lift it off the chip's centre */
+.c-hand-chip-icon {
+	display: inline-flex;
+}
 .c-hand-chip-dormant {
 	opacity: 0.6;
 }
@@ -615,7 +639,7 @@
 }
 
 /* A community context tints the frame — rail and header as one piece
-   (AppShell `data-community`). */
+   (AppShell `data-community`), so one without a color still differs from Home. */
 :root[data-community] :is(.c-sidebar.left, .c-nav.nav-top) {
 	--col-bg: var(--col-container-secondary);
 }
@@ -673,14 +697,14 @@
 }
 
 /* Context wash: OpalUI derives every surface, text and outline color from the
-   `--color-neutral` seed, so retinting it follows the active swatch. No swatch → the
-   neutral one (8 @ 250), quieter than OpalUI's own 20. `:root body` beats OpalUI's `body`.
+   `--color-neutral` seed, so retinting it follows the active swatch. No swatch → the brand
+   neutral, `lch(32 10 228)` after the wash (chroma 8 in dark). `:root body` beats plain `body`.
    `--ctx-wash` damps the seed below the rail's swatch chroma: a whole-UI tint reads much
    stronger than the same chroma on the rail alone. */
 :root body {
 	--ctx-wash: 0.6;
 	--color-neutral: lch(
-		35 calc(var(--ctx-c, 8) * var(--ctx-c-mul) * var(--ctx-wash)) var(--ctx-h, 250)
+		32 calc(var(--ctx-c, 16.7) * var(--ctx-c-mul) * var(--ctx-wash)) var(--ctx-h, 228)
 	);
 }
 
@@ -691,6 +715,13 @@
 }
 :root[data-ctx-color] .c-nav.nav-bottom .c-nav-island {
 	--col-frame: var(--ctx-bg);
+}
+
+/* Primary and muted text are too faint on a tinted frame */
+:root:is([data-community], [data-ctx-color])
+	:is(.c-sidebar.left, .c-nav.nav-top, .c-nav.nav-bottom .c-nav-island) {
+	--col-primary: var(--col-on-selected);
+	--col-txt-muted: var(--col-on-container-high);
 }
 
 /* Below lg: no rail at all. */
@@ -722,13 +753,31 @@
 .c-sidebar-context-tools .c-nav-link {
 	flex-direction: column;
 	justify-content: center;
-	gap: 0.25rem;
+	gap: 0.125rem;
 	/* Sizes the react-icons (context tools) from 16px to 24px; app icons are
 	   `AppIcon` SVGs sized below. `.c-badge` sets its own font-size. */
 	font-size: 1.5rem;
 	min-height: 3.75rem;
-	padding: 0.375rem 0.25rem;
+	padding: 0.25rem;
 	width: 100%;
+}
+
+/* The icon tile, filled on the active app */
+.c-sidebar-apps .c-nav-link > .c-badge-anchor {
+	display: grid;
+	place-items: center;
+	width: 2.5rem;
+	height: 2.5rem;
+	border-radius: 0.625rem;
+}
+/* On the 32px glyph's corner, not the tile's */
+.c-sidebar-apps .c-badge-anchor-badge.top-end {
+	top: 0.25rem;
+	inset-inline-end: 0.25rem;
+}
+.c-sidebar-apps .c-nav-link.active > .c-badge-anchor {
+	background: var(--col-tile-active);
+	--app-icon-surface: var(--col-tile-active);
 }
 
 /* rail AppIcons and the "Other" glyph */
@@ -856,7 +905,7 @@
 }
 
 /* Fine pointers: the hover ⋯ floats over the row end instead of reserving a column.
-   Opaque over the time/indicators beneath it: container, + frost on hover, selected colour. */
+   Opaque over the time/indicators beneath it: container, hover or selected colour. */
 @media (pointer: fine) {
 	.inbox-list .c-list-item-actions {
 		position: absolute;
@@ -868,7 +917,7 @@
 	}
 
 	.inbox-list .c-list-item.interactive:not(.selected):hover .c-list-item-actions {
-		background: linear-gradient(var(--col-frost), var(--col-frost)), var(--col-container);
+		background: var(--col-hover);
 	}
 
 	.inbox-list .c-list-item.selected .c-list-item-actions {

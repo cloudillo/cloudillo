@@ -166,7 +166,7 @@ export function FeedFilterBar({
 	)
 
 	const activeRow = narrow && !lockReason && sheetCount > 0 && (
-		<Toolbar className="scroll" aria-label={t('Active filters')}>
+		<Toolbar className="filter-bar scroll" aria-label={t('Active filters')}>
 			{starred && (
 				<RemovableChip
 					label={t('Starred')}
@@ -210,7 +210,7 @@ export function FeedFilterBar({
 			<VBox gap={0}>
 				<Toolbar
 					ref={barRef}
-					className="flex-wrap"
+					className="filter-bar flex-wrap"
 					autoHide={isMobile}
 					aria-label={t('Filters')}
 				>

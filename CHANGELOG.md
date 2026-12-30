@@ -20,6 +20,8 @@ Every release has a **Security** section: security fixes and hardening in the we
   `createLivePresence()`, throttled live previews; `dropRepeats()` and `deleteItems()`,
   which remove repeated or matching array items.
 - `@cloudillo/react`: `useDocEditor()` and `useSelectionEdit()` hooks for the canvas apps.
+- `@cloudillo/react`: `useBusDocInfo()`, what the shell tells about the open document; `useCloudillo()` also
+  returns the `theme`.
 - `@cloudillo/canvas-tools`: `refitHeight()`, `isPresenceBox()`, `isSize()`, the `PresenceBox` type
   and `MAX_PRESENCE_BOXES`.
 - `@cloudillo/canvas-text`: `measureRichTextHeight()`, `useTextMeasureRev()` and
@@ -60,6 +62,8 @@ Every release has a **Security** section: security fixes and hardening in the we
 - `@cloudillo/canvas-text`: `RichTextDisplay` has a `visibleLines` prop, and `deltaToLines()` is exported.
 - Pagillo: the layout engine can be restarted without a reload, and a font that failed to load is
   retried, automatically or with a button.
+- Files: the list view shows thumbnails.
+- The tag filter has a "Clear all" button.
 
 ### Changed
 - Prezillo: the properties panel of a selected object starts with its name, visibility and
@@ -81,6 +85,12 @@ Every release has a **Security** section: security fixes and hardening in the we
 - `@cloudillo/react`: `useFileImage()` keeps the loaded picture until a new size has loaded.
 - Ideallo: several selected objects can no longer be resized or rotated together; they get an
   outline without handles.
+- Opaque is the default theme for users who have not chosen one, with new colours and a new UI font.
+  Glass stays available in the settings.
+- Open apps follow a switch between Glass and Opaque without a reload.
+- `@cloudillo/core`: an app that gets an unknown theme from the shell uses Opaque.
+- Files looks for old-format documents only until all are upgraded. It looks again at most a day later,
+  and when a document format or the user's roles change.
 
 ### Fixed
 - Undo restores the whole text after the server has echoed an edit; it could restore only a part.
@@ -104,10 +114,14 @@ Every release has a **Security** section: security fixes and hardening in the we
 - Prezillo: transparent images are compressed in the PDF.
 - `@cloudillo/fonts`: `loadFontFaces()` notices unloaded fonts in Brave too, so the first export after
   opening a document no longer places text for the wrong font.
+- Calcillo's Upgrade, and "Upgrade all" and "Restore original" in Files, are offered only to those who
+  may use them. The old-format notice no longer stays for documents the user cannot upgrade.
 
 ### Removed
 - `@cloudillo/canvas-text`: `RichTextEditor` no longer has `onHeightChange` and no longer grows by
   itself. Pass the height to show as `height`; `measureRichTextHeight()` gives what the text needs.
+- `@cloudillo/fonts`: the `Roboto UI` family and its woff2 files. Use `Cloudillo UI`, a renamed
+  IBM Plex Sans build, for UI text. The static `Roboto` stays.
 
 ## [0.8.23] - 2026-12-15
 

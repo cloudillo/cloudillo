@@ -4,7 +4,7 @@ Curated open-source font collection for [Cloudillo](https://cloudillo.org) and o
 
 Each face is a single static TTF built from the full upstream `google/fonts` file (no subsetting), used by browser CSS, text layout and PDF export alike. Serve them precompressed (brotli/gzip); the Cloudillo shell build does.
 
-The one exception is `Roboto UI`, a variable woff2 pair (upright and italic, `wght` 100–900, `wdth` pinned to its default, no subsetting) so on-screen UI text gets every weight. It is for UI text only: it is not a selectable font and has no metrics, and documents keep the static `Roboto` that layout and PDF export measure. Building it needs Python `fonttools` and `brotli`; without them the downloader warns and carries on, and `Roboto UI` falls back to `Roboto` in a font stack that names both.
+The one exception is `Cloudillo UI`, a variable woff2 pair (upright and italic, `wght` 100–700, `wdth` pinned to its default, no subsetting) so on-screen UI text gets every weight. It is a modified IBM Plex Sans under the OFL, renamed because that license reserves the name "Plex". It is for UI text only: it is not a selectable font and has no metrics, and documents keep the static fonts that layout and PDF export measure. Building it needs Python `fonttools` and `brotli`; without them the downloader warns and carries on, and UI text falls back to the next family in the stack (`Roboto` in Cloudillo).
 
 The package ships with fonts pre-downloaded under `fonts/`. A `postinstall` step re-runs the downloader (idempotent — skips fonts already present).
 

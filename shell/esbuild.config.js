@@ -41,9 +41,9 @@ function copyFonts() {
 	cpSync(fontsSource, fontsDest, { recursive: true })
 	console.log('Fonts copied to dist/fonts/')
 
-	if (!existsSync(join(fontsDest, 'roboto', 'RobotoUI-Variable.woff2'))) {
+	if (!existsSync(join(fontsDest, 'cloudillo-ui', 'CloudilloUI-Variable.woff2'))) {
 		console.warn(
-			'Roboto UI woff2 missing, so the UI falls back to static Roboto: run `pnpm download` in libs/fonts (needs Python fonttools and brotli)'
+			'Cloudillo UI woff2 missing, so the UI falls back to static Roboto: run `pnpm download` in libs/fonts (needs Python fonttools and brotli)'
 		)
 	}
 }

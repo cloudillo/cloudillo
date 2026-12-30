@@ -38,20 +38,20 @@
 	src: url('/fonts/roboto/Roboto-BoldItalic.ttf') format('truetype');
 }
 
-/* Roboto UI: variable, for on-screen UI text only. Documents use the static Roboto above. */
+/* Cloudillo UI: variable, for on-screen UI text only. Not a document font. */
 @font-face {
-	font-family: 'Roboto UI';
+	font-family: 'Cloudillo UI';
 	font-style: normal;
-	font-weight: 100 900;
+	font-weight: 100 700;
 	font-display: swap;
-	src: url('/fonts/roboto/RobotoUI-Variable.woff2') format('woff2');
+	src: url('/fonts/cloudillo-ui/CloudilloUI-Variable.woff2') format('woff2');
 }
 @font-face {
-	font-family: 'Roboto UI';
+	font-family: 'Cloudillo UI';
 	font-style: italic;
-	font-weight: 100 900;
+	font-weight: 100 700;
 	font-display: swap;
-	src: url('/fonts/roboto/RobotoUI-VariableItalic.woff2') format('woff2');
+	src: url('/fonts/cloudillo-ui/CloudilloUI-VariableItalic.woff2') format('woff2');
 }
 
 /* Open Sans */

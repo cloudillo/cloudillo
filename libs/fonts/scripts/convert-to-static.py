@@ -18,7 +18,7 @@ Examples:
     python3 convert-to-static.py Roboto-Variable.ttf Roboto-Regular.ttf 400
     python3 convert-to-static.py Roboto-Variable.ttf Roboto-Bold.ttf 700
     python3 convert-to-static.py Roboto-Variable.ttf Roboto-Italic.ttf 400 italic
-    python3 convert-to-static.py Roboto-Variable.ttf RobotoUI-Variable.woff2 variable
+    python3 convert-to-static.py IBMPlexSans-Variable.ttf CloudilloUI-Variable.woff2 variable
 """
 
 import sys
@@ -108,8 +108,27 @@ def convert_variable_to_static(input_path, output_path, weight=400, italic=False
         return False
 
 
+# Family, unique ID, full, PostScript, typographic, compatible, WWS and variations names
+RENAMED_IDS = (1, 3, 4, 6, 16, 18, 21, 25)
+
+
+def rename_reserved(font):
+    """The OFL reserves "Plex" for unmodified fonts. Copyright, trademark and licence stay."""
+    for rec in font['name'].names:
+        # From 256 on: the font's own names, such as the PostScript names of its instances
+        if rec.nameID not in RENAMED_IDS and rec.nameID < 256:
+            continue
+        text = rec.toUnicode().replace('IBMPlexSans', 'CloudilloUI')
+        # PostScript names (6) allow no spaces
+        if rec.nameID != 6:
+            text = text.replace('IBM Plex Sans', 'Cloudillo UI')
+        if 'plex' in text.lower():
+            raise ValueError(f"name record {rec.nameID} keeps the reserved name: {text}")
+        rec.string = text
+
+
 def convert_variable_to_woff2(input_path, output_path):
-    """Save a variable font as woff2, keeping `wght` and pinning every other axis to its default."""
+    """Save a variable IBM Plex Sans as woff2, renamed: `wght` stays, other axes get their default."""
     font = TTFont(input_path, recalcTimestamp=False)
     axis_limits = {
         axis.axisTag: axis.defaultValue
@@ -118,6 +137,7 @@ def convert_variable_to_woff2(input_path, output_path):
     }
     print(f"  Pinning axes: {axis_limits}")
     instancer.instantiateVariableFont(font, axis_limits, inplace=True)
+    rename_reserved(font)
     font.flavor = 'woff2'
     font.save(output_path)
     font.close()

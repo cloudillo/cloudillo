@@ -4,7 +4,8 @@
  * Font Download Script
  * Downloads the full (non-subset) upstream TTFs from github.com/google/fonts and makes them static
  * with fonttools. The same TTFs serve browser CSS (precompressed by the build), typeset and PDF.
- * Roboto also gets a variable woff2 for on-screen UI text only (`UI_FONT`, family `Roboto UI`).
+ * IBM Plex Sans comes as a variable woff2, for on-screen UI text only (`UI_FONT`), renamed to
+ * `Cloudillo UI`: the OFL reserves the name "Plex", and this build is modified.
  *
  * Usage:
  *   node download-fonts.js          # Download missing fonts
@@ -226,20 +227,24 @@ async function convertVariableToStatic(inputTTF, outputTTF, weight, isItalic) {
 
 // Not in FONT_SPECS: these files stay out of the TTF count, metrics, typeset and PDF
 const UI_FONT = {
-	family: 'Roboto',
-	dir: 'roboto',
-	files: { normal: 'RobotoUI-Variable.woff2', italic: 'RobotoUI-VariableItalic.woff2' },
+	// The upstream name, for the download and the license
+	family: 'IBM Plex Sans',
+	dir: 'cloudillo-ui',
+	files: {
+		normal: 'CloudilloUI-Variable.woff2',
+		italic: 'CloudilloUI-VariableItalic.woff2'
+	},
 	// Of the upstream variable TTFs at `UPSTREAM_REV`: a bump of that must update these.
 	sha256: {
-		normal: 'd7598e12c5dbef095ff8272cfc55da0250bd07fbdecbac8a530b9b277872a134',
-		italic: '9725a847af6b460ffca162ae66d20dad48b01876137947180b42d7dcd7887182'
+		normal: '3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3',
+		italic: '0b94c5e981993764db32bf9c610ecc60cbd34ad77ec2f10ba03c64ab75124d8e'
 	}
 }
 
 /**
  * Build the UI font's missing woff2 files (all of them with `force`, overwriting in place).
  * Never fails the run: postinstall must survive a missing brotli or no network, and without these
- * files `Roboto UI` falls back to the static Roboto.
+ * files UI text falls back to the static Roboto.
  */
 async function ensureUiFont(force) {
 	const fontDir = join(FONTS_DIR, UI_FONT.dir)
@@ -441,19 +446,18 @@ async function main() {
 	console.log(`Force re-download: ${force}`)
 	console.log('')
 
-	// Only the UI font is woff2: drop leftovers from older installs so they don't ship
-	const uiFiles = Object.values(UI_FONT.files)
+	// Only the UI font is woff2, in its own dir: drop leftovers from older installs so they don't ship
 	for (const spec of FONT_SPECS) {
 		const dir = join(FONTS_DIR, spec.dir)
 		if (!existsSync(dir)) continue
 		for (const file of readdirSync(dir)) {
-			if (file.endsWith('.woff2') && !uiFiles.includes(file)) unlinkSync(join(dir, file))
+			if (file.endsWith('.woff2')) unlinkSync(join(dir, file))
 		}
 	}
 
 	// Licenses don't need fonttools, so existing installs get them without re-downloading TTFs
 	// Best effort: an offline install must not fail on a missing license file
-	for (const spec of FONT_SPECS) {
+	for (const spec of [...FONT_SPECS, UI_FONT]) {
 		await ensureLicense(spec).catch((e) =>
 			console.warn(`  license for ${spec.family}: ${e.message}`)
 		)

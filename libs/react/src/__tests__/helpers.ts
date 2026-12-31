@@ -28,11 +28,14 @@ export function trustedClick(target: Element) {
 export async function coreSubmodules() {
 	return {
 		...(await import('../../../core/lib/close-codes.js')),
+		...(await import('../../../core/lib/format.js')),
 		...(await import('../../../core/lib/urls.js')),
 		...(await import('../../../core/lib/utils.js')),
 		...(await import('../../../core/lib/api-registry.js')),
 		...(await import('../../../core/lib/file-utils.js')),
 		...(await import('../../../core/lib/presence.js')),
+		...(await import('../../../core/lib/sync-state.js')),
+		...(await import('../../../core/lib/unsaved-guard.js')),
 		...(await import('../../../core/lib/app-visuals.js')),
 		decodeBadges: (await import('../../../core/lib/api-types.js')).decodeBadges,
 		decodePartners: (await import('../../../core/lib/api-types.js')).decodePartners,

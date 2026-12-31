@@ -31,7 +31,7 @@ const fetchErr = (httpStatus: number, apiErrorCode?: string) =>
 
 const OFFLINE = 'You appear to be offline. Check your connection and try again.'
 const UNREACHABLE = "Couldn't reach the server. Check your connection and try again."
-const QUOTA = 'Not enough storage space.'
+const QUOTA = 'Storage is full. Free up some space and try again.'
 const RATE = 'Too many requests. Wait a moment and try again.'
 const REMOTE = "Couldn't reach the other server. Try again later."
 const INVALID = 'Some of the information is not valid.'
@@ -87,6 +87,15 @@ describe('friendlyError', () => {
 		expect(friendlyError(t, new PermissionError('x'))).toBe(FORBIDDEN)
 		expect(friendlyError(t, new NotFoundError('x'))).toBe(GONE)
 		expect(friendlyError(t, new ValidationError('x'))).toBe(INVALID)
+	})
+
+	it.each([
+		[4401, SESSION],
+		[4403, FORBIDDEN],
+		[4404, GONE],
+		[4414, QUOTA]
+	])('tells why the RTDB server closed the link (%d)', (closeCode, msg) => {
+		expect(friendlyError(t, new AuthError('x', { closeCode }))).toBe(msg)
 	})
 
 	it('falls back to a generic sentence', () => {

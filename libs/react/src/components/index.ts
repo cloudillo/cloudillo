@@ -150,10 +150,18 @@ export type {
 	DocBarMenuProps,
 	DocBarPresenceProps,
 	DocBarProps,
-	DocBarTitleProps
+	DocBarTitleProps,
+	SyncIndicatorProps,
+	SyncIndicatorState
 } from './DocBar/index.js'
 // DocBar Components
-export { DocBar, DocBarMenu, DocBarPresence, DocBarTitle } from './DocBar/index.js'
+export {
+	DocBar,
+	DocBarMenu,
+	DocBarPresence,
+	DocBarTitle,
+	SyncIndicator
+} from './DocBar/index.js'
 export type {
 	DocumentEmbedIframeProps,
 	DocumentEmbedIframeRef,

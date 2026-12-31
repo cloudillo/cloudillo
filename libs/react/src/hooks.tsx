@@ -10,6 +10,8 @@ import { useLocation } from 'react-router-dom'
 import type { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 
+export { useOnline } from './online.js'
+
 // useAuth() //
 ///////////////
 export interface AuthState {

@@ -7,7 +7,7 @@
  * Log the raw error with `errorMessage()` from `@cloudillo/core`.
  */
 
-import { FetchError } from '@cloudillo/core'
+import { CLOSE_DENIED, CLOSE_NOT_FOUND, CLOSE_QUOTA, FetchError } from '@cloudillo/core'
 import {
 	AuthError,
 	ConnectionError,
@@ -26,7 +26,7 @@ import { type TFunction, useLibTranslation } from './i18n.js'
  *  i18n scanner sees it. */
 export function friendlyError(t: TFunction, err: unknown): string {
 	const rateLimited = () => t('Too many requests. Wait a moment and try again.')
-	const quota = () => t('Not enough storage space.')
+	const quota = () => t('Storage is full. Free up some space and try again.')
 	const invalid = () => t('Some of the information is not valid.')
 	const unauthorized = () => t('Your session has expired. Sign in again.')
 	const forbidden = () => t("You don't have permission to do this.")
@@ -77,7 +77,18 @@ export function friendlyError(t: TFunction, err: unknown): string {
 			return t('Something went wrong on the server. Try again later.')
 		}
 	}
-	if (err instanceof AuthError) return unauthorized()
+	if (err instanceof AuthError) {
+		// The RTDB client reports every terminal close as an `AuthError`
+		switch ((err.details as { closeCode?: number } | undefined)?.closeCode) {
+			case CLOSE_QUOTA:
+				return quota()
+			case CLOSE_DENIED:
+				return forbidden()
+			case CLOSE_NOT_FOUND:
+				return notFound()
+		}
+		return unauthorized()
+	}
 	if (err instanceof PermissionError) return forbidden()
 	if (err instanceof NotFoundError) return notFound()
 	if (err instanceof ValidationError) return invalid()

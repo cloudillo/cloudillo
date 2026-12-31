@@ -8,8 +8,10 @@
 import {
 	appSandbox,
 	type EmbedRelayHandle,
+	type EmbedUnsavedNotify,
 	type EmbedViewLayoutPayload,
 	type EmbedViewReportPayload,
+	getAppBus,
 	setupEmbedRelay
 } from '@cloudillo/core'
 import * as React from 'react'
@@ -71,6 +73,10 @@ export const DocumentEmbedIframe = React.memo(
 		onViewReportRef.current = onViewReport
 		const onExitRef = React.useRef(onExit)
 		onExitRef.current = onExit
+		// Was active since `src` was loaded: before that it cannot hold edits of the user
+		const usedRef = React.useRef(false)
+		// The embed reports only changes, so a report from before the activation counts after it
+		const unsavedRef = React.useRef(false)
 
 		React.useImperativeHandle(
 			ref,
@@ -120,13 +126,25 @@ export const DocumentEmbedIframe = React.memo(
 							onExitRef.current?.()
 							return
 						}
+						if (type === 'embed:unsaved.notify') {
+							const { unsaved } = payload as EmbedUnsavedNotify['payload']
+							unsavedRef.current = unsaved
+							if (!unsaved || usedRef.current) {
+								getAppBus().setUnsaved(iframeRef, unsaved)
+							}
+							return
+						}
 						if (type === 'embed:view.report' && payload) {
 							onViewReportRef.current?.(payload as EmbedViewReportPayload)
 						}
 					}
 				})
 				relayRef.current = relay
-				cleanupRef.current = relay.cleanup
+				cleanupRef.current = () => {
+					relay.cleanup()
+					unsavedRef.current = false
+					getAppBus().setUnsaved(iframeRef, false)
+				}
 			}
 		}, [])
 
@@ -141,6 +159,22 @@ export const DocumentEmbedIframe = React.memo(
 			}
 		}, [])
 
+		// Another `src` unloads the document that reported
+		React.useEffect(
+			() => () => {
+				usedRef.current = false
+				unsavedRef.current = false
+				getAppBus().setUnsaved(iframeRef, false)
+			},
+			[src]
+		)
+		// On `src` too: the cleanup above runs first
+		React.useEffect(() => {
+			if (!active) return
+			usedRef.current = true
+			getAppBus().setUnsaved(iframeRef, unsavedRef.current)
+		}, [active, src])
+
 		return (
 			<iframe
 				ref={setIframeRef}
@@ -153,7 +187,12 @@ export const DocumentEmbedIframe = React.memo(
 				// Inactive: the embed's container is its single tab stop
 				tabIndex={active ? undefined : -1}
 				style={{ pointerEvents: active ? 'auto' : 'none' }}
-				onLoad={onLoad}
+				onLoad={() => {
+					// A reload of the frame dropped the edits too
+					unsavedRef.current = false
+					getAppBus().setUnsaved(iframeRef, false)
+					onLoad?.()
+				}}
 			/>
 		)
 	})

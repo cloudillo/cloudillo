@@ -18,9 +18,17 @@ export type {
 	DocBarMenuProps,
 	DocBarPresenceProps,
 	DocBarProps,
-	DocBarTitleProps
+	DocBarTitleProps,
+	SyncIndicatorProps,
+	SyncIndicatorState
 } from './components/DocBar/index.js'
-export { DocBar, DocBarMenu, DocBarPresence, DocBarTitle } from './components/DocBar/index.js'
+export {
+	DocBar,
+	DocBarMenu,
+	DocBarPresence,
+	DocBarTitle,
+	SyncIndicator
+} from './components/DocBar/index.js'
 export type {
 	MenuDividerProps,
 	MenuHeaderProps,

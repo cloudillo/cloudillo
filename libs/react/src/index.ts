@@ -18,7 +18,8 @@ export {
 	type LibTransProps,
 	N_,
 	type TFunction,
-	useLibTranslation
+	useLibTranslation,
+	withLibHu
 } from './i18n.js'
 export * from './icons.js'
 export * from './presence.js'

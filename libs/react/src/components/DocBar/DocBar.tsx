@@ -33,6 +33,8 @@ export interface DocBarProps extends React.HTMLAttributes<HTMLElement> {
 	titleActions?: React.ReactNode
 	/** Path segments between the title and `sub` — see `DocBarTitleProps.crumbs`. */
 	crumbs?: React.ReactNode
+	/** Whether everything is saved, right after the title — a `SyncIndicator`. */
+	status?: React.ReactNode
 	/** Rendered before the title — e.g. notillo's mobile sidebar toggle. */
 	start?: React.ReactNode
 	/**
@@ -76,6 +78,7 @@ export function DocBar({
 	sub,
 	titleActions,
 	crumbs,
+	status,
 	start,
 	subActions,
 	presence,
@@ -105,6 +108,7 @@ export function DocBar({
 					crumbs={crumbs}
 					compact={isCompact}
 				/>
+				{status}
 				{subActions && <div className="c-docbar-actions">{subActions}</div>}
 				<DocBarPresence users={presence} max={maxAvatars ?? (isCompact ? 2 : 4)} />
 				{children && <div className="c-docbar-actions">{children}</div>}

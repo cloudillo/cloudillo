@@ -10,17 +10,35 @@
  * directly instead.
  */
 
-import { type DocInfo, docRef, getAppBus, type PresenceEntry, parseAppHash } from '@cloudillo/core'
+import {
+	closeCodeError,
+	type DocInfo,
+	docRef,
+	formatBytes,
+	getAppBus,
+	type PresenceEntry,
+	parseAppHash,
+	type SyncSource,
+	type SyncState
+} from '@cloudillo/core'
+import { docSync } from '@cloudillo/crdt'
 import * as React from 'react'
 import type { Awareness } from 'y-protocols/awareness'
 import type { WebsocketProvider } from 'y-websocket'
 
 import { Button } from './components/Button/Button.js'
 import { DocBarUserClickContext } from './components/DocBar/DocBarPresence.js'
-import { DocBar, type DocBarSubItem } from './components/DocBar/index.js'
+import {
+	DocBar,
+	type DocBarSubItem,
+	SyncIndicator,
+	type SyncIndicatorState
+} from './components/DocBar/index.js'
+import { TimeFormat } from './components/TimeFormat/TimeFormat.js'
 import { useToast } from './components/Toast/index.js'
 import { useLibTranslation } from './i18n.js'
 import { IcLink, IcShare } from './icons.js'
+import { useOnline } from './online.js'
 import { useDocPresence, usePresenceContext } from './presence.js'
 
 // Re-exported here so an app can type an `AppDocBar` `sub` object without
@@ -137,86 +155,165 @@ export function useDocBar(): UseDocBarReturn {
 	}
 }
 
-/** What the bar says about the connection; none while all is well. */
-type ConnectionNote = 'offline' | 'reconnecting' | 'synced'
+/** How long a phase lasts before the bar puts it into words */
+const NOTE_AFTER_MS = { down: 3000, saving: 5000 }
 
-/**
- * A non-Yjs connection the bar can report on — `RtdbClient` satisfies it structurally.
- * `onConnectionChange` fires on transitions only and returns an unsubscribe.
- */
-export type ConnectionSource = {
-	isConnected(): boolean
-	onConnectionChange(cb: (connected: boolean) => void): () => void
-}
-
-function isConnectionSource(src: WebsocketProvider | ConnectionSource): src is ConnectionSource {
-	return typeof (src as ConnectionSource).onConnectionChange === 'function'
+export interface SyncIndicatorInfo {
+	state: SyncIndicatorState
+	text?: string
+	/** `text` warns that the edits may be lost */
+	atRisk: boolean
+	sync: SyncState
 }
 
 /**
- * Connection state off a y-websocket provider or a `ConnectionSource`: "Offline" at once when
- * the browser is offline, "Reconnecting…" after 3 s down otherwise, then a brief "Synced" — only
- * after a note was shown, so a blip nobody saw stays silent. A provider counts as synced on its
- * `sync` event; a `ConnectionSource` has none, so reconnecting (after its queue flush) counts.
- * Exported for tests (`@internal`).
+ * What the bar shows about saving: "Offline" at once when the browser is offline, "Reconnecting…"
+ * after 3 s down, "Saving…" once an edit has waited 5 s, and no text otherwise. A link that the
+ * server closed for good says why, at once. `undefined` without a source.
  */
-export function useConnectionNote(
-	source?: WebsocketProvider | ConnectionSource | null
-): ConnectionNote | undefined {
-	const [note, setNote] = React.useState<ConnectionNote>()
+export function useSyncIndicator(given?: SyncSource | null): SyncIndicatorInfo | undefined {
+	const { t } = useLibTranslation()
+	// An app may bundle an `RtdbClient` from before it was a `SyncSource`
+	const source = typeof given?.getSyncState === 'function' ? given : undefined
+	const subscribe = React.useCallback(
+		(cb: () => void) => source?.onSyncChange(cb) ?? (() => {}),
+		[source]
+	)
+	const sync = React.useSyncExternalStore(subscribe, () => source?.getSyncState())
+	const online = useOnline()
+
+	const phase = !sync
+		? undefined
+		: !sync.connected && sync.closeCode !== undefined
+			? 'closed'
+			: !online
+				? 'offline'
+				: !sync.connected
+					? 'down'
+					: sync.pending
+						? 'saving'
+						: 'synced'
+	// The phase that has lasted long enough to be put into words
+	const [noted, setNoted] = React.useState<'down' | 'saving'>()
+	// By the oldest edit's age: steady typing is always pending, though each edit is saved soon
+	const since = phase === 'saving' ? sync?.pendingSince : undefined
 	React.useEffect(() => {
-		setNote(undefined)
-		const src = source
-		if (!src) return
-		let timer: ReturnType<typeof setTimeout> | undefined
-		let shown = false
-		const show = (n: ConnectionNote | undefined, ms = 0) => {
-			clearTimeout(timer)
-			timer = setTimeout(() => {
-				if (n === 'offline' || n === 'reconnecting') shown = true
-				setNote(n)
-			}, ms)
+		const left =
+			since === undefined ? undefined : Math.max(0, since + NOTE_AFTER_MS.saving - Date.now())
+		// "Offline" turns into "Reconnecting…" without a pause that would look like all is well
+		setNoted((prev) =>
+			phase === 'offline' ? 'down' : prev === phase && !left ? prev : undefined
+		)
+		if (phase !== 'down' && phase !== 'saving') return
+		const timer = setTimeout(() => setNoted(phase), left ?? NOTE_AFTER_MS[phase])
+		return () => clearTimeout(timer)
+	}, [phase, since])
+
+	if (!sync) return undefined
+	if (phase === 'closed') {
+		const title = t(closeCodeError(sync.closeCode).title)
+		return {
+			state: 'unsynced',
+			text: sync.lost ? `${title} · ${t('some changes may not be saved')}` : title,
+			// Anything typed from now on is lost
+			atRisk: true,
+			sync
 		}
-		const isUp = isConnectionSource(src) ? () => src.isConnected() : () => src.wsconnected
-		const onStatus = () => {
-			if (isUp()) clearTimeout(timer)
-			else show(navigator.onLine ? 'reconnecting' : 'offline', navigator.onLine ? 3000 : 0)
-		}
-		const onSynced = () => {
-			if (shown) {
-				shown = false
-				setNote('synced')
-				show(undefined, 2000)
-			} else show(undefined)
-		}
-		let unsubscribe: () => void
-		if (isConnectionSource(src)) {
-			unsubscribe = src.onConnectionChange((connected) => {
-				if (connected) onSynced()
-				else onStatus()
-			})
-		} else {
-			const onSync = (synced: boolean) => {
-				if (synced && src.wsconnected) onSynced()
-			}
-			src.on('status', onStatus)
-			src.on('sync', onSync)
-			unsubscribe = () => {
-				src.off('status', onStatus)
-				src.off('sync', onSync)
+	}
+	const trouble =
+		phase === 'offline'
+			? 'offline'
+			: phase === 'down' && noted === 'down'
+				? 'reconnecting'
+				: undefined
+	if (!trouble) {
+		// A later successful write proves nothing about the lost one, so this stays
+		if (sync.lost && !sync.pending) {
+			return {
+				state: 'unsynced',
+				text: t('Some changes may not be saved'),
+				atRisk: true,
+				sync
 			}
 		}
-		onStatus()
-		window.addEventListener('online', onStatus)
-		window.addEventListener('offline', onStatus)
-		return () => {
-			clearTimeout(timer)
-			unsubscribe()
-			window.removeEventListener('online', onStatus)
-			window.removeEventListener('offline', onStatus)
+		// A short drop looks as if the link were up
+		return {
+			state: sync.pending ? 'saving' : 'synced',
+			text: phase === 'saving' && noted === 'saving' ? t('Saving…') : undefined,
+			atRisk: false,
+			sync
 		}
-	}, [source])
-	return note
+	}
+	const unsafe = sync.pending && !sync.safeOnDevice
+	const text = trouble === 'offline' ? t('Offline') : t('Reconnecting…')
+	const suffix = unsafe
+		? t("keep this tab open, changes aren't saved yet")
+		: sync.lost
+			? t('some changes may not be saved')
+			: sync.pending && t('unsynced changes')
+	return {
+		state: trouble,
+		text: suffix ? `${text} · ${suffix}` : text,
+		atRisk: unsafe || !!sync.lost,
+		sync
+	}
+}
+
+/** The popover's rows. Mounted when it opens, so the time is counted from then. */
+function SyncDetails({
+	state,
+	sync,
+	size
+}: Pick<SyncIndicatorInfo, 'state' | 'sync'> & Pick<DocInfo, 'size'>) {
+	const { t } = useLibTranslation()
+	const { connected, pending, safeOnDevice, lost, closeCode } = sync
+	const lastSyncedAt = connected && !pending && !lost ? Date.now() : sync.lastSyncedAt
+	return (
+		<div className="c-vbox g-1">
+			<strong>
+				{state === 'offline'
+					? t('Offline')
+					: connected
+						? t('Connected')
+						: closeCode !== undefined
+							? t(closeCodeError(closeCode).title)
+							: t('Reconnecting…')}
+			</strong>
+			{lost && (
+				<span>
+					{t(
+						'Some changes could not be saved. Your latest changes may be missing. Reopen the document to check.'
+					)}
+				</span>
+			)}
+			{(pending || !lost) && (
+				<span>
+					{!pending
+						? t('All changes are saved on the server.')
+						: connected && state !== 'offline'
+							? t('Saving changes to the server…')
+							: safeOnDevice
+								? t('Unsynced changes are saved on this device.')
+								: t("Changes aren't saved yet. Keep this tab open.")}
+				</span>
+			)}
+			{lastSyncedAt !== undefined && (
+				<span className="text-muted small">
+					{t('Last synced:')} <TimeFormat time={lastSyncedAt} />
+				</span>
+			)}
+			{size !== undefined && (
+				<>
+					<span className="text-muted small">
+						{t('Size:')} ~{formatBytes(size)}
+					</span>
+					<span className="text-muted small">
+						{t('Approximate, updated after editing')}
+					</span>
+				</>
+			)}
+		</div>
+	)
 }
 
 export interface AppDocBarProps {
@@ -226,13 +323,13 @@ export interface AppDocBarProps {
 	 * RTDB apps feed the same slot without a prop. With neither, it renders empty.
 	 */
 	awareness?: Awareness | null
-	/** CRDT provider: when given, the bar shows the connection state (offline, reconnecting). */
+	/** CRDT provider from `openYDoc`: when given, the bar shows whether the edits are saved. */
 	provider?: WebsocketProvider | null
 	/**
-	 * A non-Yjs connection (an `RtdbClient`) whose state the bar shows the same way.
+	 * A non-Yjs document (an `RtdbClient`) whose state the bar shows the same way.
 	 * `provider` wins when both are given.
 	 */
-	connection?: ConnectionSource | null
+	connection?: SyncSource | null
 	className?: string
 	/** Unsaved changes: rendered as the leading `*` the tab title also uses. */
 	dirty?: boolean
@@ -279,7 +376,7 @@ export function AppDocBar({
 	const provided = usePresenceContext()
 	const own = useDocPresence(hidden || provided ? undefined : awareness)
 	const { users } = provided ?? own
-	const note = useConnectionNote(hidden ? undefined : (provider ?? connection))
+	const indicator = useSyncIndicator(provider ? docSync(provider) : connection)
 
 	if (hidden) return null
 
@@ -330,6 +427,21 @@ export function AppDocBar({
 						/>
 					)
 				}
+				status={
+					indicator && (
+						<SyncIndicator
+							state={indicator.state}
+							text={indicator.text}
+							atRisk={indicator.atRisk}
+						>
+							<SyncDetails
+								state={indicator.state}
+								sync={indicator.sync}
+								size={info?.size}
+							/>
+						</SyncIndicator>
+					)
+				}
 				start={start}
 				subActions={subActions}
 				presence={users}
@@ -361,18 +473,6 @@ export function AppDocBar({
 					getAppBus().access !== 'comment' && (
 						<span className="c-tag small">{t('View only')}</span>
 					)}
-				{note && (
-					<span role="status" className="text-muted small">
-						{note === 'offline'
-							? // An RTDB queue lives in memory: nothing is saved on the device.
-								provider
-								? t('Offline · changes saved on this device')
-								: t('Offline · changes will sync when you reconnect')
-							: note === 'reconnecting'
-								? t('Reconnecting…')
-								: t('Synced')}
-					</span>
-				)}
 				{/* An embedded document never gets here — `hidden` returned above. A
 			    document that has not resolved yet has nothing to post, and a
 			    share-link guest has no feed to post it to: the click would only

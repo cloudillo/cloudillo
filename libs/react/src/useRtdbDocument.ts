@@ -155,11 +155,11 @@ export function useRtdbDocument(
 				setConnected(true)
 				setLoading(false)
 			} catch (err) {
+				// The cleanup ends a running connect with an error
+				if (unmounted) return
 				console.error(`[${appName}] Initialization error:`, err)
-				if (!unmounted) {
-					setError(err as Error)
-					setLoading(false)
-				}
+				setError(err as Error)
+				setLoading(false)
 			}
 		})()
 

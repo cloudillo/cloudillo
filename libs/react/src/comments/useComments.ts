@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { getMetaDbId } from '@cloudillo/core'
+import { getMetaDbId, type SyncSource } from '@cloudillo/core'
 import { increment, RtdbClient } from '@cloudillo/rtdb'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -36,6 +36,8 @@ function canComment(access: string): boolean {
 
 export interface UseCommentsReturn {
 	connected: boolean
+	/** Whether the comments are saved. Absent until the client has connected. */
+	sync: SyncSource | undefined
 	subscribeThreads: (scope: string, callback: (threads: CommentThread[]) => void) => () => void
 	subscribeComments: (threadId: string, callback: (comments: Comment[]) => void) => () => void
 	createThread: (
@@ -51,13 +53,13 @@ export interface UseCommentsReturn {
 
 export function useComments(options: UseCommentsOptions): UseCommentsReturn {
 	const { fileId, serverUrl, getToken, refreshToken, idTag, displayName, access } = options
-	const clientRef = useRef<RtdbClient | null>(null)
-	const connectingRef = useRef<Promise<RtdbClient> | null>(null)
+	/** The current connection, from the start of its connect; `ready` settles with that */
+	const connRef = useRef<{ client: RtdbClient; ready: Promise<RtdbClient> } | null>(null)
 	const getTokenRef = useRef(getToken)
 	getTokenRef.current = getToken
 	const refreshTokenRef = useRef(refreshToken)
 	refreshTokenRef.current = refreshToken
-	const [connected, setConnected] = useState(false)
+	const [sync, setSync] = useState<SyncSource | undefined>()
 
 	// Lazy connection: connect on first use
 	const ensureClient = useCallback(async (): Promise<RtdbClient> => {
@@ -66,62 +68,56 @@ export function useComments(options: UseCommentsOptions): UseCommentsReturn {
 		// Connecting anyway builds a client pointed at nothing; the effect below reconnects once
 		// the real URL lands, so refusing here costs nothing.
 		if (!serverUrl) throw new Error('serverUrl not ready')
-		if (clientRef.current) return clientRef.current
-		if (connectingRef.current) return connectingRef.current
+		if (connRef.current) return connRef.current.ready
 
-		const promise = (async () => {
-			const metaDbId = getMetaDbId(fileId)
-			const client = new RtdbClient({
-				dbId: metaDbId,
-				auth: {
-					getToken: () => getTokenRef.current(),
-					// Installed unconditionally: the client is built once on first use, so
-					// a conditional spread would snapshot "no refresher" and never pick up
-					// one supplied on a later render. With none registered a 4401 burns
-					// MAX_TOKEN_REFRESH_ATTEMPTS on no-op refreshes before the
-					// subscriptions fail.
-					refreshToken: () => refreshTokenRef.current?.() ?? Promise.resolve(undefined)
-				},
-				serverUrl,
-				options: {
-					enableCache: true,
-					reconnect: true,
-					reconnectDelay: 1000,
-					maxReconnectDelay: 30000
-				}
-			})
+		const client = new RtdbClient({
+			dbId: getMetaDbId(fileId),
+			auth: {
+				getToken: () => getTokenRef.current(),
+				// Unconditional: the client is built once, so a conditional spread would miss a
+				// refresher supplied on a later render. With none, a 4401 burns
+				// MAX_TOKEN_REFRESH_ATTEMPTS on no-op refreshes before the subscriptions fail.
+				refreshToken: () => refreshTokenRef.current?.() ?? Promise.resolve(undefined)
+			},
+			serverUrl,
+			options: {
+				enableCache: true,
+				reconnect: true,
+				reconnectDelay: 1000,
+				maxReconnectDelay: 30000
+			}
+		})
+		const isCurrent = () => connRef.current?.client === client
 
-			await client.connect()
-			await client.createIndex('t', 'sc')
-			await client.createIndex('c', 't')
+		const ready = (async () => {
+			try {
+				await client.connect()
+				await client.createIndex('t', 'sc')
+				await client.createIndex('c', 't')
+				// The cleanup below came in between
+				if (!isCurrent()) throw new Error('Comments closed')
+			} catch (err) {
+				// Dropped here: it would go on reconnecting
+				if (isCurrent()) connRef.current = null
+				client.disconnect().catch(console.error)
+				throw err
+			}
 
-			clientRef.current = client
-			connectingRef.current = null
-			setConnected(true)
+			setSync(client)
 			return client
 		})()
 
-		connectingRef.current = promise
-		promise.catch(() => {
-			connectingRef.current = null
-		})
-		return promise
+		connRef.current = { client, ready }
+		return ready
 	}, [fileId, serverUrl])
 
 	// Cleanup on unmount or connection param change
 	useEffect(() => {
 		return () => {
-			const pending = connectingRef.current
-			if (clientRef.current) {
-				clientRef.current.disconnect().catch(console.error)
-				clientRef.current = null
-				connectingRef.current = null
-				setConnected(false)
-			} else if (pending) {
-				// Connection was in-flight — disconnect once it resolves
-				pending.then((c) => c.disconnect().catch(console.error)).catch(() => {})
-				connectingRef.current = null
-			}
+			// Also while it is still connecting: that then rejects `ready`
+			connRef.current?.client.disconnect().catch(console.error)
+			connRef.current = null
+			setSync(undefined)
 		}
 	}, [fileId, serverUrl])
 
@@ -147,7 +143,9 @@ export function useComments(options: UseCommentsOptions): UseCommentsReturn {
 							callback(threads)
 						})
 				})
-				.catch(console.error)
+				.catch((err) => {
+					if (!cancelled) console.error(err)
+				})
 
 			return () => {
 				cancelled = true
@@ -179,7 +177,9 @@ export function useComments(options: UseCommentsOptions): UseCommentsReturn {
 							callback(comments)
 						})
 				})
-				.catch(console.error)
+				.catch((err) => {
+					if (!cancelled) console.error(err)
+				})
 
 			return () => {
 				cancelled = true
@@ -306,7 +306,8 @@ export function useComments(options: UseCommentsOptions): UseCommentsReturn {
 	)
 
 	return {
-		connected,
+		connected: sync !== undefined,
+		sync,
 		subscribeThreads,
 		subscribeComments,
 		createThread,

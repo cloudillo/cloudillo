@@ -1,10 +1,33 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { Button, DocBar, Fcd, List, ListItem, PageHeader } from '@cloudillo/react'
+import {
+	Button,
+	DocBar,
+	Fcd,
+	List,
+	ListItem,
+	PageHeader,
+	SyncIndicator,
+	type SyncIndicatorProps
+} from '@cloudillo/react'
 import * as React from 'react'
 
 import { Story, Variant } from './storybook.js'
+
+const SYNC_STATES: SyncIndicatorProps[] = [
+	{ state: 'synced' },
+	{ state: 'saving' },
+	{ state: 'saving', text: 'Saving…' },
+	{ state: 'reconnecting', text: 'Reconnecting…' },
+	{ state: 'offline', text: 'Offline · unsynced changes' },
+	{
+		state: 'offline',
+		text: "Offline · keep this tab open, changes aren't saved yet",
+		atRisk: true
+	},
+	{ state: 'unsynced', text: '3 unsynced documents' }
+]
 
 export function FcdStory() {
 	const [showFilter, setShowFilter] = React.useState(false)
@@ -100,6 +123,19 @@ export function FcdStory() {
 							</div>
 						</Fcd.Details>
 					</Fcd.Container>
+				</div>
+			</Variant>
+
+			<Variant name="DocBar status (SyncIndicator)">
+				<div className="c-vbox g-2">
+					{SYNC_STATES.map((props) => (
+						<DocBar
+							key={`${props.state} ${props.text ?? ''}`}
+							title="Notes"
+							state="ready"
+							status={<SyncIndicator {...props}>Details go here</SyncIndicator>}
+						/>
+					))}
 				</div>
 			</Variant>
 

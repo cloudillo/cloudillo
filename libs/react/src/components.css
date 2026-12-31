@@ -2918,6 +2918,26 @@ dialog.c-modal.c-bottom-sheet-modal {
 	flex-shrink: 0;
 }
 
+/* The sync indicator: an icon, and text on trouble. The text yields before the icon does. */
+.c-docbar-sync {
+	display: flex;
+	align-items: center;
+	min-width: var(--size-sm);
+}
+
+.c-docbar-sync > .c-button {
+	--btn-icon-size: 1.25rem;
+	flex-shrink: 0;
+}
+
+.c-docbar-sync-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-sm);
+}
+
 .c-docbar-actions {
 	flex-shrink: 0;
 	display: flex;
@@ -2968,6 +2988,9 @@ dialog.c-modal.c-bottom-sheet-modal {
 	.c-docbar-actions .c-link {
 		--docbar-action-size: 2.75rem;
 	}
+	.c-docbar-sync > .c-button {
+		--btn-height: 2.75rem;
+	}
 }
 
 /* The overflow menu's popper. `.c-popper` supplies the surface; the padding and
@@ -2981,6 +3004,20 @@ dialog.c-modal.c-bottom-sheet-modal {
 @media (width < 48rem) {
 	.c-docbar-owner .name {
 		display: none;
+	}
+
+	/* Hidden from sight only, so the live region still speaks */
+	.c-docbar-sync:not(.at-risk) > .c-docbar-sync-text {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+
+	/* The whole warning, on more lines */
+	.c-docbar-sync.at-risk > .c-docbar-sync-text {
+		white-space: normal;
+		font-size: var(--text-xs);
 	}
 
 	/* The document name yields first — the sub-item is what you are looking at.

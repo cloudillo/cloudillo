@@ -12,16 +12,19 @@ import libHu from './i18n/hu/translation.json'
 const nonEmpty = (bundle: Record<string, string>) =>
 	Object.fromEntries(Object.entries(bundle).filter(([, v]) => v))
 
-/**
- * Init the app's i18next instance: English keys, Hungarian resources, Cloudillo separators.
- * The library's own bundle is merged under the app's, so non-empty app entries win.
- */
+/** The library's Hungarian bundle with `hu` on top: its non-empty entries win */
+export const withLibHu = (hu: Record<string, string>): Record<string, string> => ({
+	...libHu,
+	...nonEmpty(hu)
+})
+
+/** Init the app's i18next instance: English keys, Hungarian resources, Cloudillo separators. */
 export function initAppI18n(hu: Record<string, string>): typeof i18n {
 	i18n.use(initReactI18next)
 		.init({
 			resources: {
 				en: { translation: {} },
-				hu: { translation: { ...libHu, ...nonEmpty(hu) } }
+				hu: { translation: withLibHu(hu) }
 			},
 			fallbackLng: 'en',
 			keySeparator: '@',

@@ -64,6 +64,32 @@ Every release has a **Security** section: security fixes and hardening in the we
   retried, automatically or with a button.
 - Files: the list view shows thumbnails.
 - The tag filter has a "Clear all" button.
+- Document apps and the shell's Files, Feed, Messages and Rooms pages show an icon that tells whether
+  everything is saved on the server, with details in a popover. It also warns when a change may have
+  been lost with the connection or was refused by the server.
+- Files, Feed, Messages and Rooms list the documents that hold unsynced edits on this device. Edits that
+  can no longer be synced can be discarded there.
+- Leaving a document whose edits are not saved anywhere yet asks first, also inside the shell, and also
+  when the edits are in an embedded document.
+- `@cloudillo/core`: the `SyncState` and `SyncSource` types, and `nextSyncState()`.
+  `SyncState.pendingSince` tells when the oldest unsaved edit was made, and `SyncState.closeCode` why the
+  server closed the link for good.
+- `@cloudillo/crdt`: `docSync()`, whether the server has every edit of a document. `@cloudillo/rtdb`:
+  `RtdbClient` has `getSyncState()`, `onSyncChange()`, `markWriteLost()` and `setUnsent()`.
+- `@cloudillo/react`: `SyncIndicator`, `useSyncIndicator()`, a `status` prop on `DocBar`, and `useOnline()`.
+- `@cloudillo/core`: `guardUnsaved()`, the leave guard that `openYDoc()` and `RtdbClient` start by
+  themselves, and `setUnsaved()` of the app bus, with which anything else can report unsaved edits.
+  `joinSync()` makes one sync state of two, such as a document and its comments.
+- `@cloudillo/react`: `withLibHu()` puts an app's Hungarian texts on top of the library's.
+- Files: a bar in the sidebar shows how much storage is used, and a banner warns when it is almost full
+  or full. In a community, those who can create content see them.
+- Settings > Files: a Storage panel shows what the storage is used for, with a button to empty the trash.
+  In a community, only its leaders see it.
+- Files shows the approximate size of live documents, and so do the details of the saved icon in the
+  document apps.
+- `@cloudillo/core`: `api.profile.storage()` with the `StorageUsage` type, `formatBytes()`,
+  `formatFileSize()`, `isLiveDoc()`, and an optional `size` in `DocInfo`.
+- `@cloudillo/core`: `CLOSE_QUOTA` (4414), the close code of the server when the storage is full.
 
 ### Changed
 - Prezillo: the properties panel of a selected object starts with its name, visibility and
@@ -91,6 +117,16 @@ Every release has a **Security** section: security fixes and hardening in the we
 - `@cloudillo/core`: an app that gets an unknown theme from the shell uses Opaque.
 - Files looks for old-format documents only until all are upgraded. It looks again at most a day later,
   and when a document format or the user's roles change.
+- `@cloudillo/react`: the `connection` prop of `AppDocBar` takes a `SyncSource`, and `provider` must come
+  from `openYDoc()`.
+- `@cloudillo/core`: `crdtCacheAppend()` tells whether the shell stored the update, and takes a `mark`
+  that makes the shell count this edit as unsynced. `crdtCacheRead()` returns the `marks` of the cache, and
+  `crdtCacheConfirm()` removes those of the edits that the server has.
+- `@cloudillo/core`: `setTitle()` without `dirty` keeps the unsaved flag.
+- Files: the "Has unsynced local edits" badge updates without a reload.
+- The storage notification shows the used and the total storage, and opens the Storage panel.
+- When the storage is full, uploading or duplicating a file, creating a document or restoring a version as
+  a copy says so and tells to free up space.
 
 ### Fixed
 - Undo restores the whole text after the server has echoed an edit; it could restore only a part.
@@ -116,10 +152,17 @@ Every release has a **Security** section: security fixes and hardening in the we
   opening a document no longer places text for the wrong font.
 - Calcillo's Upgrade, and "Upgrade all" and "Restore original" in Files, are offered only to those who
   may use them. The old-format notice no longer stays for documents the user cannot upgrade.
+- Documents no longer say "Changes saved on this device" when the local cache did not store them.
+- An upload refused because the storage is full no longer says "File is too large for this server."
+- `@cloudillo/rtdb`: `disconnect()` also ends a connect that is still running or has failed; the client went
+  on trying to connect.
+- Notillo: comments work after switching to another document while they were still connecting.
 
 ### Removed
 - `@cloudillo/canvas-text`: `RichTextEditor` no longer has `onHeightChange` and no longer grows by
   itself. Pass the height to show as `height`; `measureRichTextHeight()` gives what the text needs.
+- `@cloudillo/react`: `useConnectionNote()`, replaced by `useSyncIndicator()`, and `ConnectionSource`. Use
+  `SyncSource` from `@cloudillo/core`.
 - `@cloudillo/fonts`: the `Roboto UI` family and its woff2 files. Use `Cloudillo UI`, a renamed
   IBM Plex Sans build, for UI text. The static `Roboto` stays.
 

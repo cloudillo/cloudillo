@@ -2450,7 +2450,7 @@ export function IdealloApp() {
 		<div className="ideallo-app" data-tool={ideallo.activeTool} tabIndex={0}>
 			{/* Outside every read-only guard below: a viewer still needs the
 			    document's name, the roster, and export. */}
-			<AppDocBar awareness={ideallo.awareness}>
+			<AppDocBar awareness={ideallo.awareness} provider={ideallo.provider}>
 				<DocBarMenu>
 					<MenuItem
 						icon={<IcExport />}

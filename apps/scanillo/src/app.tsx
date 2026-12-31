@@ -487,6 +487,7 @@ const ANNOTATION_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6'
 const DEFAULT_STROKE_WIDTH = 0.005
 
 function PageDetail({
+	client,
 	page,
 	pageIndex,
 	totalPages,
@@ -499,6 +500,7 @@ function PageDetail({
 	onMove,
 	onUpdateAnnotations
 }: {
+	client: RtdbClient | undefined
 	page: ScanPage
 	pageIndex: number
 	totalPages: number
@@ -655,7 +657,7 @@ function PageDetail({
 			{/* The detail view is reached by an early return, not rendered on top of
 			    the grid, so it needs its own bar — without it the document name
 			    disappears while a page is open. */}
-			<AppDocBar />
+			<AppDocBar connection={client} />
 			<div className="page-detail-header">
 				<button className="c-button icon" onClick={onBack}>
 					<IcBack />
@@ -1637,6 +1639,8 @@ export function ScanilloApp() {
 	function handleUpdateAnnotations(pageId: string, annotations: Annotation[]) {
 		updatePage(pageId, { annotations }).catch((err) => {
 			console.error('[Scanillo] Annotation save error:', err)
+			// The page view keeps the annotation
+			scanillo.client?.markWriteLost()
 			toast.error(friendlyError(t, err))
 		})
 	}
@@ -1734,6 +1738,7 @@ export function ScanilloApp() {
 			return (
 				<div className="scanillo-app c-vbox w-100 h-100">
 					<PageDetail
+						client={scanillo.client}
 						page={selectedPage}
 						pageIndex={selectedPageIndex}
 						totalPages={pages.length}
@@ -1761,7 +1766,7 @@ export function ScanilloApp() {
 			<div className="scanillo-app c-vbox w-100 h-100">
 				{/* Only the page grid gets the bar. The camera, crop and filter views
 				    are reached by early returns above, and are full-screen by design. */}
-				<AppDocBar>
+				<AppDocBar connection={scanillo.client}>
 					<DocBarMenu>
 						<MenuItem
 							icon={<IcPdf />}

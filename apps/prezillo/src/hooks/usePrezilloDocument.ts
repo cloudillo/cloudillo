@@ -139,6 +139,9 @@ export interface UsePrezilloDocumentResult {
 	stackedHighlightIds: Set<ObjectId>
 	setStackedHighlightIds: React.Dispatch<React.SetStateAction<Set<ObjectId>>>
 
+	/** The CRDT provider, for the document bar's sync indicator */
+	provider: ReturnType<typeof useCloudilloEditor>['provider']
+
 	// Awareness/presence
 	awareness: Awareness | null
 	/** Throttled publishing of our own `editing` preview; null while there is no provider */
@@ -721,6 +724,8 @@ export function usePrezilloDocument(): UsePrezilloDocumentResult {
 		// Stacked object highlighting (for sticky movement visual feedback)
 		stackedHighlightIds,
 		setStackedHighlightIds,
+
+		provider: cloudillo.provider,
 
 		// Awareness/presence
 		awareness,

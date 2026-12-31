@@ -2078,7 +2078,7 @@ export function PrezilloApp() {
 		<EditProvider value={prezillo.edit}>
 			{/* Outside the read-only guard below: a viewer still needs the
 			    document's name, the roster, and export. */}
-			<AppDocBar awareness={prezillo.awareness}>
+			<AppDocBar awareness={prezillo.awareness} provider={prezillo.provider}>
 				<DocBarMenu>
 					<MenuItem
 						icon={<IcExport />}

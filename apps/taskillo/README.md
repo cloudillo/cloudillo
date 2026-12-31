@@ -148,7 +148,7 @@ const deleteTask = async (id) => {
 
 Simple React components defined as functions in app.tsx:
 
-- **Header**: Shows connection status and task counts
+- **Header**: Shows the task counts (the sync state is in `AppDocBar`)
 - **FilterBar**: All/Active/Completed filter buttons
 - **TaskInput**: Form to create new tasks
 - **TaskList**: Renders list of tasks

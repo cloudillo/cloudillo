@@ -12,7 +12,6 @@ import {
 } from '@cloudillo/core'
 import type { CommentThread } from '@cloudillo/react'
 import {
-	AppDocBar,
 	Button,
 	DialogContainer,
 	DocBarMenu,
@@ -75,6 +74,7 @@ import { useNotillo } from './hooks/useNotillo.js'
 import { usePageBlocks } from './hooks/usePageBlocks.js'
 import { useTags } from './hooks/useTags.js'
 import { IcCheckReferences, IcProperties } from './icons.js'
+import { NotilloDocBar } from './NotilloDocBar.js'
 import { DocSettingsDialog } from './pages/DocSettingsDialog.js'
 import { PagePropertiesPanel } from './pages/PagePropertiesPanel.js'
 import { PageSidebar } from './pages/PageSidebar.js'
@@ -1223,8 +1223,9 @@ export function NotilloApp() {
 			{/* `c-vbox h-100` with the container as the flex child: without it the
 			    filter and details panes lose their height. */}
 			<div className="c-vbox h-100">
-				<AppDocBar
-					connection={notillo.client}
+				<NotilloDocBar
+					client={notillo.client}
+					commentsSync={comments.sync}
 					start={
 						<Button
 							variant="link"
@@ -1375,7 +1376,7 @@ export function NotilloApp() {
 							</>
 						)}
 					</DocBarMenu>
-				</AppDocBar>
+				</NotilloDocBar>
 				<Fcd.Container className="pt-2 g-2 flex-fill">
 					{!viewEmbed && (
 						<Fcd.Filter isVisible={showFilter} hide={() => setShowFilter(false)}>

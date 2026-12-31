@@ -140,6 +140,9 @@ export interface UseIdealloDocumentResult {
 	undo: () => ObjectId[] | null
 	redo: () => ObjectId[] | null
 
+	/** The CRDT provider, for the document bar's sync indicator */
+	provider: ReturnType<typeof useCloudilloEditor>['provider']
+
 	// Awareness/presence
 	awareness: Awareness | null
 	/** Throttled publishing of our own cursor and previews; null while there is no provider */
@@ -349,6 +352,8 @@ export function useIdealloDocument(): UseIdealloDocumentResult {
 		followUp: docEditor.followUp,
 		undo: docEditor.undo,
 		redo: docEditor.redo,
+
+		provider: cloudillo.provider,
 
 		// Awareness/presence
 		awareness,

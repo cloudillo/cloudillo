@@ -102,7 +102,8 @@ TaskilloApp
 │   └── Statistics calculation
 │
 └── UI Components
-    ├── Header (connection status, search, stats)
+    ├── AppDocBar (document name, sync state)
+    ├── Header (task counts)
     ├── FilterBar (filter buttons, sort dropdown)
     ├── TaskInput (new task form)
     ├── TaskList (task list container)

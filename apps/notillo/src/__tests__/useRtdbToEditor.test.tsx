@@ -134,6 +134,7 @@ function makeClient() {
 	let listener: ((snapshot: unknown) => void) | undefined
 
 	const client = {
+		setUnsent: () => {},
 		collection: () => ({
 			where: () => ({
 				onSnapshot: (cb: (snapshot: unknown) => void) => {

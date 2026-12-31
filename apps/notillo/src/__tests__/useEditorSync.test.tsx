@@ -97,7 +97,15 @@ function makeClient(fail?: Error) {
 	const settle = () => (fail ? Promise.reject(fail) : Promise.resolve())
 	const updates: Array<{ id: string; patch: Record<string, unknown> }> = []
 	const sets: string[] = []
+	const markWriteLost = jest.fn()
+	/** The last `setUnsent()`, and how many writes were sent by then */
+	const unsent = { value: false, sent: 0 }
 	const client = {
+		markWriteLost,
+		setUnsent: (value: boolean) => {
+			unsent.value = value
+			unsent.sent = updates.length
+		},
 		collection: () => ({
 			doc: (id: string) => ({
 				set: (data: unknown) => {
@@ -113,7 +121,7 @@ function makeClient(fail?: Error) {
 			})
 		})
 	} as unknown as RtdbClient
-	return { client, updates, sets }
+	return { client, updates, sets, markWriteLost, unsent }
 }
 
 function render(
@@ -244,10 +252,34 @@ describe('useDocumentSync content debounce', () => {
 		expect(updates).toHaveLength(1)
 	})
 
+	it('reports typing as unsent until it is written', async () => {
+		const { editor, type } = makeEditor([textBlock(BLOCK_ID, '')])
+		const { client, unsent } = makeClient()
+		const view = render(editor, client)
+
+		type(BLOCK_ID, 'hello')
+		expect(unsent.value).toBe(true)
+		await act(async () => {
+			jest.advanceTimersByTime(400)
+		})
+		// After the write, so that nothing looks saved in between
+		expect(unsent).toEqual({ value: false, sent: 1 })
+
+		type(BLOCK_ID, 'hello!')
+		expect(unsent.value).toBe(true)
+		type(BLOCK_ID, 'hello')
+		expect(unsent).toEqual({ value: false, sent: 1 })
+
+		type(BLOCK_ID, 'bye')
+		expect(unsent.value).toBe(true)
+		view.unmount()
+		expect(unsent).toEqual({ value: false, sent: 2 })
+	})
+
 	it('reports a rejected write to onWriteError', async () => {
 		const err = new Error('Not connected')
 		const { editor, type } = makeEditor([textBlock(BLOCK_ID, '')])
-		const { client, updates } = makeClient(err)
+		const { client, updates, markWriteLost } = makeClient(err)
 		const onWriteError = jest.fn()
 		const logged = jest.spyOn(console, 'error').mockImplementation(() => {})
 		const view = render(editor, client, onWriteError)
@@ -259,6 +291,7 @@ describe('useDocumentSync content debounce', () => {
 
 		expect(updates).toHaveLength(1)
 		expect(onWriteError).toHaveBeenCalledWith(err)
+		expect(markWriteLost).toHaveBeenCalledTimes(1)
 		expect(logged).toHaveBeenCalledWith(err)
 
 		logged.mockRestore()

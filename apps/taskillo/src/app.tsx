@@ -190,15 +190,13 @@ function useTasks(client: RtdbClient | undefined, fileId: string, _idTag: string
 /**
  * Component: Header
  *
- * Displays app title, task statistics, and connection status
+ * Displays task statistics
  */
 function Header({
-	connected,
 	totalCount,
 	activeCount,
 	completedCount
 }: {
-	connected: boolean
 	totalCount: number
 	activeCount: number
 	completedCount: number
@@ -210,11 +208,6 @@ function Header({
 				<span title="Total tasks">{totalCount} total</span>
 				<span title="Active tasks">{activeCount} active</span>
 				<span title="Completed tasks">{completedCount} done</span>
-			</div>
-
-			<div className={`connection-status ${connected ? 'connected' : 'disconnected'}`}>
-				<div className="status-indicator" />
-				<span>{connected ? 'Connected' : 'Disconnected'}</span>
 			</div>
 		</Panel>
 	)
@@ -566,10 +559,9 @@ export function TaskilloApp() {
 	return (
 		<PresenceProvider source={presence}>
 			<div className="taskillo-app c-vbox w-100 h-100">
-				<AppDocBar />
+				<AppDocBar connection={taskillo.client} />
 
 				<Header
-					connected={taskillo.connected}
 					totalCount={tasks.totalCount}
 					activeCount={tasks.activeCount}
 					completedCount={tasks.completedCount}

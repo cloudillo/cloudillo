@@ -6,7 +6,7 @@
 
 - [ ] App loads without errors
 - [ ] "Connecting to Taskillo..." message appears briefly
-- [ ] Connection status indicator shows "Connected" (green)
+- [ ] The sync icon in the document bar says "All changes saved"
 - [ ] No errors in browser console
 - [ ] App title "Taskillo" displays correctly
 
@@ -89,11 +89,13 @@
 
 ### Connection Status
 
-- [ ] Status indicator is visible
-- [ ] Shows "Connected" when online
-- [ ] Shows "Disconnected" when offline
-- [ ] Status updates when connection changes
-- [ ] Indicator pulses smoothly
+The document bar's icon shows the sync state:
+
+- [ ] Says "All changes saved" when everything is synced
+- [ ] Shows "Offline" at once when the browser is offline
+- [ ] Shows "Reconnecting…" after 3 s without a link to the server
+- [ ] Goes back to "All changes saved" once the link is up again
+- [ ] A click opens the details
 
 ### Error Handling
 

@@ -229,6 +229,8 @@ export function useDocumentSync(
 
 		function onFail(err: unknown) {
 			console.error(err)
+			// The editor keeps the text
+			client!.markWriteLost()
 			onWriteErrorRef.current?.(err)
 		}
 
@@ -261,6 +263,11 @@ export function useDocumentSync(
 
 		function sendDelete(blockId: string) {
 			client!.collection('b').doc(blockId).delete().catch(onFail)
+		}
+
+		// Typing waits for its debounce, and must not look saved meanwhile. Always after the send.
+		function reportUnsent() {
+			client!.setUnsent(pendingDebounces.current.size > 0)
 		}
 
 		function clearBlockDebounce(blockId: string) {
@@ -393,7 +400,10 @@ export function useDocumentSync(
 					sendUpdate(blockId, result.patch)
 				}
 				pendingDebounces.current.set(blockId, {
-					timer: setTimeout(() => commit(true), DEBOUNCE_MS),
+					timer: setTimeout(() => {
+						commit(true)
+						reportUnsent()
+					}, DEBOUNCE_MS),
 					commit
 				})
 			} else {
@@ -452,6 +462,7 @@ export function useDocumentSync(
 
 			// Update blockIdList for any future reference
 			blockIdList.current = collectOrderedIds(editor.document)
+			reportUnsent()
 		}, false)
 
 		// Flush rather than discard: teardown runs on unmount and on every page switch,
@@ -474,6 +485,7 @@ export function useDocumentSync(
 				}
 			}
 			pendingDebounces.current.clear()
+			reportUnsent()
 		}
 
 		// The React teardown below covers unmount and page switch, but not the browser

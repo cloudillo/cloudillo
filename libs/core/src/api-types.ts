@@ -310,6 +310,22 @@ export const tIdpStatusResponse = T.struct({
 })
 export type IdpStatusResponse = T.TypeOf<typeof tIdpStatusResponse>
 
+// GET /api/me/storage, in bytes; 403 for callers who cannot create content in the active tenant
+export const tStorageUsage = T.struct({
+	used: T.number,
+	quota: T.number,
+	// Only for the owner and community leaders
+	breakdown: T.optional(
+		T.struct({
+			files: T.number,
+			documents: T.number,
+			versions: T.number,
+			trash: T.number
+		})
+	)
+})
+export type StorageUsage = T.TypeOf<typeof tStorageUsage>
+
 // Returned by POST /api/me/idp/resend
 export const tResendActivationResponse = T.struct({
 	expiresAt: T.string
@@ -767,7 +783,9 @@ export const tFileView = T.struct({
 	preset: T.optional(T.string),
 	contentType: T.string,
 	fileName: T.string,
-	size: T.optional(T.number), // Bytes of the `orig` variant; absent for folders and live docs
+	// Bytes: a blob's `orig` variant, or a live doc's last measured size (approximate); absent for
+	// folders. For live docs older servers send none, or the size of a preview image
+	size: T.optional(T.number),
 	fileType: T.optional(T.string), // 'BLOB', 'CRDT', 'RTDB', 'FLDR'
 	docSchema: T.optional(T.nullable(T.number)), // Document schema; absent = not CRDT, or not read yet
 	keptFor: T.optional(T.string), // Read-only file kept by a conversion of this document: its original (tag `pre-upgrade`), or the discarded copy of a restore

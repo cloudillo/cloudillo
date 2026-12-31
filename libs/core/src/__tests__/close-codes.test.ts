@@ -4,6 +4,7 @@
 import {
 	CLOSE_DENIED,
 	CLOSE_NOT_FOUND,
+	CLOSE_QUOTA,
 	CLOSE_REPLACED,
 	CLOSE_TOO_LARGE,
 	CLOSE_UNAUTHORIZED,
@@ -16,10 +17,11 @@ import {
 
 describe('closeCodeError', () => {
 	it.each([
-		[CLOSE_UNAUTHORIZED, 'You no longer have access', true],
+		[CLOSE_UNAUTHORIZED, 'Your session has expired', true],
 		[CLOSE_DENIED, 'You no longer have access', true],
 		[CLOSE_NOT_FOUND, 'Document not found', true],
 		[CLOSE_TOO_LARGE, 'Document too large to sync', false],
+		[CLOSE_QUOTA, 'Storage is full', true],
 		[CLOSE_UPDATE_REFUSED, "Couldn't save your changes", false],
 		[CLOSE_UPDATE_UNSENT, "Couldn't save your changes", true],
 		[CLOSE_REPLACED, 'Document was replaced', true],

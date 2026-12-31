@@ -805,6 +805,9 @@ export class ApiClient {
 		/** GET /me/idp-status - Live IDP identity status for the active tenant. */
 		idpStatus: () => this.request('GET', '/me/idp-status', Types.tIdpStatusResponse),
 
+		/** GET /me/storage - Storage use and quota of the active tenant, in bytes. */
+		storage: () => this.request('GET', '/me/storage', Types.tStorageUsage),
+
 		/** GET /me/summary - Per-caller counts; `since` keys (e.g. `feed`) are ISO watermarks. */
 		summary: (opts?: { since?: Record<string, string> }) =>
 			this.request('GET', '/me/summary', tMeSummary, {

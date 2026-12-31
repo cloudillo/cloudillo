@@ -14,6 +14,7 @@ export {
 	CLOSE_IN_USE,
 	CLOSE_LOCK_BUSY,
 	CLOSE_NOT_FOUND,
+	CLOSE_QUOTA,
 	CLOSE_REPLACED,
 	CLOSE_TOO_LARGE,
 	CLOSE_UNAUTHORIZED,
@@ -28,6 +29,7 @@ export * from './embed-render.js'
 export * from './embed-view.js'
 export * from './file-type.js'
 export * from './file-utils.js'
+export * from './format.js'
 export * from './iframe-sandbox.js'
 export * from './import-text.js'
 export * from './jwt.js'
@@ -38,7 +40,9 @@ export * from './read-capped.js'
 export * from './search.js'
 export * from './site.js'
 export * from './site-islands.js'
+export * from './sync-state.js'
 export * from './tile-sources.js'
+export * from './unsaved-guard.js'
 export * from './urls.js'
 export * from './utils.js'
 

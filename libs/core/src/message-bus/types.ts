@@ -672,7 +672,9 @@ export const tDocInfo = T.struct({
 	canPost: T.optional(T.boolean),
 	/** The viewer may convert this document by swap, which needs more than write access. Absent:
 	 *  the shell cannot tell, or is older; the server decides then. */
-	canConvert: T.optional(T.boolean)
+	canConvert: T.optional(T.boolean),
+	/** Approximate size in bytes, measured some time after an edit. Absent: not known. */
+	size: T.optional(T.number)
 })
 export type DocInfo = T.TypeOf<typeof tDocInfo>
 
@@ -864,6 +866,17 @@ export const tEmbedViewExit = msg('embed:view.exit', {
 	payload: T.struct({})
 })
 export type EmbedViewExit = T.TypeOf<typeof tEmbedViewExit>
+
+/**
+ * Embedded app tells its host whether it, or an embed in it, holds edits that exist nowhere else
+ * Direction: app -> host app (notification, consumed by the host's relay, never forwarded)
+ */
+export const tEmbedUnsavedNotify = msg('embed:unsaved.notify', {
+	payload: T.struct({
+		unsaved: T.boolean
+	})
+})
+export type EmbedUnsavedNotify = T.TypeOf<typeof tEmbedUnsavedNotify>
 
 /**
  * A host app tore down an embed's relay: the shell may drop that embed's stored token
@@ -1147,7 +1160,10 @@ export const tCrdtCacheAppendReq = msg('crdt:cache.append.req', {
 		update: T.unknown, // Uint8Array (structured clone)
 		clientId: T.number,
 		clock: T.number,
+		/** Of apps that send no `mark`: the edit was made without a connection */
 		offline: T.optional(T.boolean),
+		/** Own edit, unsynced until `crdt:cache.confirm.req` names this `<epoch>:sent:<own id>` */
+		mark: T.optional(T.string),
 		/** Epoch (`m.epoch`) of the caller's document; absent = `none` */
 		epoch: T.optional(T.string)
 	})
@@ -1170,6 +1186,18 @@ export const tCrdtCacheReadReq = msg('crdt:cache.read.req', {
 export type CrdtCacheReadReq = T.TypeOf<typeof tCrdtCacheReadReq>
 
 /**
+ * The answer to a read: an array, as older apps expect, with properties that `postMessage` keeps.
+ * `dirty`: the cache holds edits the server may not have. `marks`: what to confirm once the server
+ * has these updates; empty when some could not be read. An older shell sends neither.
+ * `refused`: this app may not use the cache, so it should not try; the other two are missing then.
+ */
+export type CrdtCacheData = Uint8Array[] & {
+	dirty?: boolean
+	marks?: string[]
+	refused?: boolean
+}
+
+/**
  * App compacts the cache for a document
  * Direction: app -> shell
  */
@@ -1179,7 +1207,8 @@ export const tCrdtCacheCompactReq = msg('crdt:cache.compact.req', {
 	payload: T.struct({
 		docId: T.string,
 		state: T.unknown, // Uint8Array (structured clone)
-		clearDirty: T.optional(T.boolean), // Clear dirty flag after post-sync recompact
+		/** Of apps that know no marks: clear the flag that `offline` appends have set */
+		clearDirty: T.optional(T.boolean),
 		/** Epoch (`m.epoch`) of the caller's document; absent = `none` */
 		epoch: T.optional(T.string),
 		/** The first compact after this tab's server sync: a cold open reads this epoch from now on */
@@ -1202,6 +1231,21 @@ export const tCrdtCacheDropReq = msg('crdt:cache.drop.req', {
 	})
 })
 export type CrdtCacheDropReq = T.TypeOf<typeof tCrdtCacheDropReq>
+
+/**
+ * The server has the edits with these marks
+ * Direction: app -> shell
+ */
+export const tCrdtCacheConfirmReq = msg('crdt:cache.confirm.req', {
+	...tRelayed,
+	id: T.number,
+	payload: T.struct({
+		docId: T.string,
+		/** Appended by this app, or got from a read */
+		marks: T.array(T.string)
+	})
+})
+export type CrdtCacheConfirmReq = T.TypeOf<typeof tCrdtCacheConfirmReq>
 
 /**
  * Generic CRDT cache response
@@ -1659,6 +1703,7 @@ export const tCloudilloMessage = T.taggedUnion('type')({
 	'embed:view.layout': tEmbedViewLayout,
 	'embed:view.set': tEmbedViewSet,
 	'embed:view.exit': tEmbedViewExit,
+	'embed:unsaved.notify': tEmbedUnsavedNotify,
 	'embed:close.notify': tEmbedCloseNotify,
 	'embed:render.req': tEmbedRenderReq,
 	'embed:render.res': tEmbedRenderRes,
@@ -1679,6 +1724,7 @@ export const tCloudilloMessage = T.taggedUnion('type')({
 	'crdt:cache.read.req': tCrdtCacheReadReq,
 	'crdt:cache.compact.req': tCrdtCacheCompactReq,
 	'crdt:cache.drop.req': tCrdtCacheDropReq,
+	'crdt:cache.confirm.req': tCrdtCacheConfirmReq,
 	'crdt:cache.res': tCrdtCacheRes,
 
 	// Sensor messages

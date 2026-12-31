@@ -57,6 +57,7 @@ const BROADCAST_TYPES = new Set(['theme:update'])
  * - `share:create.req` — mints a share link from the host connection, i.e. hands
  *   out access to the host document.
  * - `app:title.push` — the browser tab is showing the host document, not this.
+ * - `embed:unsaved.notify` — for the host app, which includes it in its own unsaved flag.
  * - `camera:*` / `sensor:compass.sub` — device capture for an iframe the user
  *   never focused; no embeddable document type needs either.
  * - `import:complete.notify` — acknowledges an import the shell delivered to the
@@ -83,6 +84,7 @@ const RELAY_UP_TYPES = new Set([
 	'crdt:cache.append.req',
 	'crdt:cache.compact.req',
 	'crdt:cache.drop.req',
+	'crdt:cache.confirm.req',
 	'doc:pick.req',
 	'media:pick.req'
 ])

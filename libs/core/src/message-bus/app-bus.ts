@@ -37,6 +37,7 @@ import {
 	type CameraPreviewFrame,
 	type CloudilloMessage,
 	type CropAspect,
+	type CrdtCacheData,
 	type DocInfo,
 	type DocInfoPush,
 	type DocInfoRes,
@@ -578,6 +579,8 @@ export class AppMessageBus extends MessageBusBase {
 	private lastDocInfo: DocInfo | undefined
 	private docInfoCallbacks = new Set<(info: DocInfo) => void>()
 	private identityCallbacks = new Set<() => void>()
+	/** What reported unsaved edits — see {@link setUnsaved} */
+	private unsavedKeys = new Set<object>()
 	/** Access level the shell granted, before {@link accessCap} */
 	private grantedAccess: AppState['access'] = 'read'
 	/** App-imposed ceiling on {@link grantedAccess} — see {@link capAccess} */
@@ -1252,7 +1255,8 @@ export class AppMessageBus extends MessageBusBase {
 	 * `*` while there are unsaved changes.
 	 *
 	 * @param title - Override title, or `undefined` to keep the file name
-	 * @param opts.dirty - Whether the document has unsaved changes
+	 * @param opts.dirty - Whether the document has unsaved changes. Left out, the flag stays; it is
+	 * also set while anything else reports unsaved edits (`setUnsaved()`).
 	 *
 	 * @example
 	 * bus.setTitle(undefined, { dirty: true })  // keep file name, mark unsaved
@@ -1260,11 +1264,44 @@ export class AppMessageBus extends MessageBusBase {
 	 */
 	setTitle(title?: string, opts?: { dirty?: boolean }): void {
 		this.log('Setting title:', title, opts)
+		if (opts?.dirty !== undefined) this.setUnsaved(this, opts.dirty)
+		this.pushTitle(title)
+	}
+
+	private pushTitle(title?: string): void {
 		this.sendToShell({
 			cloudillo: true,
 			v: PROTOCOL_VERSION,
 			type: 'app:title.push',
-			payload: { ...(title !== undefined ? { title } : {}), dirty: opts?.dirty }
+			payload: {
+				...(title !== undefined ? { title } : {}),
+				dirty: this.unsavedKeys.size > 0
+			}
+		})
+	}
+
+	/**
+	 * Tell whether `key`, any object, holds edits that exist nowhere else. While at least one does,
+	 * the shell asks before the user leaves. An embed tells its host app instead, which includes it
+	 * in its own flag, as the shell takes no `setTitle()` from an embed.
+	 */
+	setUnsaved(key: object, unsaved: boolean): void {
+		// Nobody can leave a headless document; in the shell's own window there is nobody to tell
+		if (this.headless || window.parent === window) return
+		const before = this.unsavedKeys.size > 0
+		if (unsaved) this.unsavedKeys.add(key)
+		else this.unsavedKeys.delete(key)
+		const now = this.unsavedKeys.size > 0
+		if (now === before) return
+		if (!this.isEmbed) {
+			this.pushTitle()
+			return
+		}
+		this.sendToShell({
+			cloudillo: true,
+			v: PROTOCOL_VERSION,
+			type: 'embed:unsaved.notify',
+			payload: { unsaved: now }
 		})
 	}
 
@@ -1478,7 +1515,10 @@ export class AppMessageBus extends MessageBusBase {
 
 	/**
 	 * Append a CRDT update to the shell cache and update the clock.
-	 * `epoch` is the document's `m.epoch`.
+	 * `epoch` is the document's `m.epoch`. Resolves true only if the shell wrote it: not without
+	 * a database, and an older shell does not tell. `mark`: the shell counts the update as unsynced
+	 * until `crdtCacheConfirm` names this; `<epoch>:sent:<id>`, with an `id` of its own. `offline`
+	 * is what older shells use instead.
 	 */
 	async crdtCacheAppend(
 		docId: string,
@@ -1486,9 +1526,10 @@ export class AppMessageBus extends MessageBusBase {
 		clientId: number,
 		clock: number,
 		offline: boolean,
-		epoch?: string
-	): Promise<void> {
-		await this.sendRequest<void>((id) => {
+		epoch?: string,
+		mark?: string
+	): Promise<boolean> {
+		const written = await this.sendRequest<boolean | undefined>((id) => {
 			this.sendToShell(
 				this.createRequestWithPayload('crdt:cache.append.req', id, {
 					docId,
@@ -1496,18 +1537,20 @@ export class AppMessageBus extends MessageBusBase {
 					clientId,
 					clock,
 					offline,
-					epoch
+					epoch,
+					mark
 				})
 			)
 		})
+		return written === true
 	}
 
 	/**
 	 * Read cached CRDT state for a document: that of `epoch`, or without one that of the epoch
 	 * a tab synced last.
 	 */
-	async crdtCacheRead(docId: string, epoch?: string): Promise<Uint8Array[]> {
-		const data = await this.sendRequest<Uint8Array[]>((id) => {
+	async crdtCacheRead(docId: string, epoch?: string): Promise<CrdtCacheData> {
+		const data = await this.sendRequest<CrdtCacheData>((id) => {
 			this.sendToShell(
 				this.createRequestWithPayload('crdt:cache.read.req', id, { docId, epoch })
 			)
@@ -1518,6 +1561,7 @@ export class AppMessageBus extends MessageBusBase {
 	/**
 	 * Compact the CRDT cache for a document. `epoch` as in `crdtCacheAppend`; `synced` = the
 	 * first compact after this tab's server sync, from which on a cold open reads this epoch.
+	 * `clearDirty` clears the flag of `offline` appends, for shells that know no marks.
 	 */
 	async crdtCacheCompact(
 		docId: string,
@@ -1547,6 +1591,15 @@ export class AppMessageBus extends MessageBusBase {
 		await this.sendRequest<void>((id) => {
 			this.sendToShell(
 				this.createRequestWithPayload('crdt:cache.drop.req', id, { docId, epoch })
+			)
+		})
+	}
+
+	/** The server has the edits with these `marks`, from `crdtCacheAppend` or `crdtCacheRead`. */
+	async crdtCacheConfirm(docId: string, marks: string[]): Promise<void> {
+		await this.sendRequest<void>((id) => {
+			this.sendToShell(
+				this.createRequestWithPayload('crdt:cache.confirm.req', id, { docId, marks })
 			)
 		})
 	}

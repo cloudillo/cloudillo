@@ -230,6 +230,17 @@ describe('setupEmbedRelay upward allowlist', () => {
 		expect(h.notifications).toEqual([['embed:view.exit', {}]])
 	})
 
+	it("delivers only its own child's embed:unsaved.notify, and never relays it", () => {
+		const payload = { unsaved: true }
+		h.fromChild(childMessage('embed:unsaved.notify', { relayed: true, payload }))
+		expect(h.notifications).toEqual([])
+
+		h.fromChild(childMessage('embed:unsaved.notify', { payload }))
+		h.fromChild(childMessage('embed:unsaved.notify', { payload: { unsaved: 'yes' } }))
+		expect(h.notifications).toEqual([['embed:unsaved.notify', payload]])
+		expect(h.forwarded).toEqual([])
+	})
+
 	it('drops a malformed view report', () => {
 		h.fromChild(childMessage('embed:view.report', { payload: { kind: 'fixed' } }))
 

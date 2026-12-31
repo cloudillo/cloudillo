@@ -18,6 +18,7 @@ import {
 	connectAndOpen,
 	installMockWebSocket,
 	type MockWebSocket,
+	nextSocket,
 	restoreWebSocket
 } from './mocks/websocket.mock'
 
@@ -48,15 +49,6 @@ function createManager(
 		debug: false,
 		maxQueuedWriteAgeMs: overrides.maxQueuedWriteAgeMs
 	})
-}
-
-/** Advance until the manager has built socket number `count + 1`, and return it. */
-async function nextSocket(count: number): Promise<MockWebSocket> {
-	for (let i = 0; i < 100 && sockets.length === count; i++) {
-		await jest.advanceTimersByTimeAsync(50)
-	}
-	expect(sockets).toHaveLength(count + 1)
-	return sockets[count]
 }
 
 function txIds(socket: MockWebSocket): unknown[] {
@@ -93,7 +85,7 @@ describe('reconnect write queue', () => {
 		const fresh = track(ws.send(TX))
 		await jest.advanceTimersByTimeAsync(15_000)
 
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateOpen()
 		await jest.advanceTimersByTimeAsync(0)
 		expect(stale.error).toBeInstanceOf(ConnectionError)
@@ -128,7 +120,7 @@ describe('reconnect write queue', () => {
 		expect(txIds(s1)).toEqual([])
 
 		s1.simulateClose()
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateOpen()
 		const ids = txIds(s2)
 		expect(ids).toHaveLength(1)
@@ -144,7 +136,7 @@ describe('reconnect write queue', () => {
 		s1.simulateClose()
 
 		const write = track(ws.send(TX))
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		// What a browser does for a failed attempt: `error`, then `close`.
 		s2.simulateError()
 		s2.simulateClose()
@@ -152,7 +144,7 @@ describe('reconnect write queue', () => {
 		expect(write.settled).toBe(false)
 		expect(ws.getPendingWriteCount()).toBe(1)
 
-		const s3 = await nextSocket(2)
+		const s3 = await nextSocket(sockets, 2)
 		s3.simulateOpen()
 		expect(txIds(s2)).toEqual([])
 		const ids = txIds(s3)
@@ -169,7 +161,7 @@ describe('reconnect write queue', () => {
 		s1.simulateClose()
 
 		// Attempt 1 (100ms) fails: a second timer or a double backoff would show below
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateError()
 		s2.simulateClose()
 		await jest.advanceTimersByTimeAsync(199)
@@ -199,7 +191,7 @@ describe('reconnect write queue', () => {
 		s1.simulateClose()
 		expect(await write).toBeInstanceOf(ConnectionError)
 
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateOpen()
 		expect(txIds(s2)).toEqual([])
 		expect(ws.getPendingWriteCount()).toBe(0)
@@ -216,7 +208,7 @@ describe('reconnect write queue', () => {
 		expect(sockets).toHaveLength(1)
 
 		await jest.advanceTimersByTimeAsync(15_000)
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateOpen()
 		expect(txIds(s2)).toHaveLength(1)
 
@@ -300,7 +292,7 @@ describe('RtdbClient.pendingWrites / onConnectionChange', () => {
 
 	async function connectClient(client: RtdbClient): Promise<MockWebSocket> {
 		const connecting = client.connect()
-		const socket = await nextSocket(sockets.length)
+		const socket = await nextSocket(sockets, sockets.length)
 		socket.simulateOpen()
 		await connecting
 		return socket
@@ -314,7 +306,7 @@ describe('RtdbClient.pendingWrites / onConnectionChange', () => {
 		const a = client.batch().commit()
 		expect(client.pendingWrites()).toBe(1)
 
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateOpen()
 		const b = client.batch().commit()
 		const createIndex = client.createIndex('posts', 'title').catch(() => {})
@@ -343,13 +335,13 @@ describe('RtdbClient.pendingWrites / onConnectionChange', () => {
 		expect(events).toEqual([true])
 
 		s1.simulateClose()
-		const s2 = await nextSocket(1)
+		const s2 = await nextSocket(sockets, 1)
 		s2.simulateError()
 		s2.simulateClose()
 		await jest.advanceTimersByTimeAsync(0)
 		expect(events).toEqual([true, false])
 
-		const s3 = await nextSocket(2)
+		const s3 = await nextSocket(sockets, 2)
 		s3.simulateOpen()
 		expect(events).toEqual([true, false, true])
 
@@ -357,6 +349,25 @@ describe('RtdbClient.pendingWrites / onConnectionChange', () => {
 		s3.simulateClose()
 		await client.disconnect()
 		expect(events).toEqual([true, false, true])
+	})
+
+	it('ends a running connect on disconnect(), and can connect again at once', async () => {
+		const client = createClient()
+		const first = client.connect().catch((error) => error)
+		await nextSocket(sockets, 0)
+		void client.disconnect()
+		const second = client.connect()
+		expect(await first).toBeInstanceOf(Error)
+
+		const s2 = await nextSocket(sockets, 1)
+		// The timeout of the first connect must not close the socket of the second
+		await jest.advanceTimersByTimeAsync(9_000)
+		s2.simulateOpen()
+		await second
+		await jest.advanceTimersByTimeAsync(5_000)
+		expect(client.isConnected()).toBe(true)
+		expect(sockets).toHaveLength(2)
+		await client.disconnect()
 	})
 })
 

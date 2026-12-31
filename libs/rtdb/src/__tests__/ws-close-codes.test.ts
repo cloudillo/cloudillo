@@ -132,20 +132,24 @@ describe('server close on an open socket', () => {
 		await manager.disconnect()
 	})
 
-	it('4403: terminal — no refresh, no reconnect, subscription gets an AuthError', async () => {
-		const refreshToken = jest.fn(async () => 'fresh-token')
-		const { manager, errors } = await setup(refreshToken)
+	it.each([4403, 4414])(
+		'%d: terminal — no refresh, no reconnect, subscription gets an AuthError with the code',
+		async (code) => {
+			const refreshToken = jest.fn(async () => 'fresh-token')
+			const { manager, errors } = await setup(refreshToken)
 
-		sockets[0].closeWith(4403)
-		await jest.advanceTimersByTimeAsync(60_000)
+			sockets[0].closeWith(code)
+			await jest.advanceTimersByTimeAsync(60_000)
 
-		expect(refreshToken).not.toHaveBeenCalled()
-		expect(sockets).toHaveLength(1)
-		expect(errors).toHaveLength(1)
-		expect(errors[0]).toBeInstanceOf(AuthError)
+			expect(refreshToken).not.toHaveBeenCalled()
+			expect(sockets).toHaveLength(1)
+			expect(errors).toHaveLength(1)
+			expect(errors[0]).toBeInstanceOf(AuthError)
+			expect(errors[0]).toMatchObject({ details: { closeCode: code } })
 
-		await manager.disconnect()
-	})
+			await manager.disconnect()
+		}
+	)
 
 	it('4500: reconnects without a refresh', async () => {
 		const refreshToken = jest.fn(async () => 'fresh-token')

@@ -1,6 +1,14 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import {
+	getAppBus,
+	guardUnsaved,
+	nextSyncState,
+	type SyncSource,
+	type SyncState
+} from '@cloudillo/core'
+
 import { CollectionReference } from './collection.js'
 import { DocumentReference } from './document.js'
 import { RtdbPresence, type RtdbPresenceOptions } from './presence.js'
@@ -83,10 +91,15 @@ export class WriteBatch {
 	}
 }
 
-export class RtdbClient {
+export class RtdbClient implements SyncSource {
 	private ws: WebSocketManager
 	private connected = false
 	private presenceFeed: RtdbPresence | null = null
+	private syncState: SyncState = { connected: false, pending: false, safeOnDevice: false }
+	private syncListeners = new Set<() => void>()
+	/** See `setUnsent()` */
+	private unsentSince?: number
+	private stopGuard?: () => void
 
 	constructor(private options: RtdbClientOptions) {
 		const defaultOptions = {
@@ -110,18 +123,26 @@ export class RtdbClient {
 			mergedOptions,
 			options.auth.refreshToken
 		)
+		// Never unsubscribed: the manager lives and dies with this client
+		this.ws.onConnectionChange(() => this.refreshSync())
+		this.ws.onWritesChange = () => this.refreshSync()
 	}
 
 	async connect(): Promise<void> {
 		if (this.connected) return
+
+		// Here, so that no opener can forget it. Outside a browser there is no tab to guard.
+		if (typeof window !== 'undefined') this.stopGuard ??= guardUnsaved(getAppBus(), this)
 
 		await this.ws.connect()
 		this.connected = true
 	}
 
 	async disconnect(): Promise<void> {
-		if (!this.connected) return
-
+		// Also while `connected` is false: during the first connect, and after it has failed, the
+		// socket still opens or retries
+		this.stopGuard?.()
+		this.stopGuard = undefined
 		this.presenceFeed?.close()
 		this.presenceFeed = null
 		await this.ws.disconnect()
@@ -197,6 +218,60 @@ export class RtdbClient {
 	/** Writes (`transaction` requests) queued or in flight without an answer yet. */
 	pendingWrites(): number {
 		return this.ws.getPendingWriteCount()
+	}
+
+	/**
+	 * Whether the writes are saved on the server; the same object until something changes.
+	 * `safeOnDevice` is always false: queued writes live in memory only.
+	 */
+	getSyncState(): SyncState {
+		return this.syncState
+	}
+
+	/** Listen to changes of `getSyncState()`. Returns the unsubscribe. */
+	onSyncChange(cb: () => void): () => void {
+		this.syncListeners.add(cb)
+		return () => {
+			this.syncListeners.delete(cb)
+		}
+	}
+
+	/**
+	 * Report a write the server refused as lost, for a caller that keeps showing the edit: the
+	 * sync state must not say it is saved. Stays set, like `SyncState.lost`.
+	 */
+	markWriteLost(): void {
+		this.ws.markWriteLost()
+	}
+
+	/**
+	 * Report that the caller holds back writes, such as debounced typing: the sync state is pending
+	 * until `false`, to be reported only after they are sent, or it looks saved in between.
+	 */
+	setUnsent(unsent: boolean): void {
+		this.unsentSince = unsent ? (this.unsentSince ?? Date.now()) : undefined
+		this.refreshSync()
+	}
+
+	private refreshSync(): void {
+		const { unsentSince } = this
+		const sentSince = this.ws.getPendingWriteSince()
+		const next = nextSyncState(this.syncState, {
+			// Not `this.isConnected()`: its flag is set only after `connect()` resolves, which is
+			// after the connection event, and never when a retry succeeds after a failed connect
+			connected: this.ws.isConnected(),
+			pending: this.pendingWrites() > 0 || unsentSince !== undefined,
+			pendingSince:
+				unsentSince !== undefined && sentSince !== undefined
+					? Math.min(unsentSince, sentSince)
+					: (unsentSince ?? sentSince),
+			safeOnDevice: false,
+			lost: this.ws.hasLostWrites() || undefined,
+			closeCode: this.ws.getCloseCode()
+		})
+		if (next === this.syncState) return
+		this.syncState = next
+		for (const cb of [...this.syncListeners]) cb()
 	}
 
 	getActiveSubscriptions(): number {

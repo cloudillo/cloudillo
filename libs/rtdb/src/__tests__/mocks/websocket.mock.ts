@@ -10,7 +10,7 @@
  * constants `send()` compares against, the connect-then-open dance — is here.
  */
 
-import { jest } from '@jest/globals'
+import { expect, jest } from '@jest/globals'
 
 import type { WebSocketManager } from '../../websocket'
 
@@ -114,6 +114,15 @@ export function installMockWebSocket<T extends MockWebSocket = MockWebSocket>(
 
 export function restoreWebSocket(): void {
 	setGlobal('WebSocket', originalWebSocket)
+}
+
+/** Advance until the manager has built socket number `count + 1`, and return it. */
+export async function nextSocket<T extends MockWebSocket>(sockets: T[], count: number): Promise<T> {
+	for (let i = 0; i < 100 && sockets.length === count; i++) {
+		await jest.advanceTimersByTimeAsync(50)
+	}
+	expect(sockets).toHaveLength(count + 1)
+	return sockets[count]
 }
 
 /** Connect a manager and open the socket it builds, returning that socket. */

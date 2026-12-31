@@ -59,6 +59,8 @@ interface PendingRequest {
 	reject: (reason: Error) => void
 	/** The frame's `type`; `getPendingWriteCount` counts the `transaction` ones. */
 	type: string
+	/** ms; when `send` was called */
+	at: number
 	/** The 30s timer. Unset while a `transaction` frame waits in `messageQueue`: writes
 	 *  time from the wire, so a queued write survives an outage of any length. */
 	timeout?: ReturnType<typeof setTimeout>
@@ -111,6 +113,8 @@ export class WebSocketManager {
 	private connected = false
 	private connecting = false
 	private connectPromise: Promise<void> | null = null
+	/** Rejects the connect whose socket is still opening; does nothing once it has settled */
+	private abortConnect?: () => void
 	private connectionId = 0
 	private errorNotified = false
 	private reconnectAttempts = 0
@@ -133,6 +137,8 @@ export class WebSocketManager {
 	// which only means "never auto-reconnect on a dropped socket" — such a client may still
 	// legitimately be reconnected by the 4401 refresh path.
 	private stopped = false
+	/** The code of the terminal close that stopped this client; see `getCloseCode()` */
+	private closeCode?: number
 	// Set by the first `connect()`: before it, a send queues for the socket that is coming
 	private started = false
 
@@ -181,6 +187,15 @@ export class WebSocketManager {
 	private connectionListeners = new Set<(connected: boolean) => void>()
 	// The last value handed to `connectionListeners`, so they only ever see transitions.
 	private lastEmittedConnected = false
+
+	/**
+	 * Called after every change to the pending requests, so possibly with no change to
+	 * `getPendingWriteCount()` or `hasLostWrites()`.
+	 */
+	onWritesChange?: () => void
+
+	// See `hasLostWrites`; never cleared
+	private writesLost = false
 
 	constructor(
 		private dbId: string,
@@ -232,6 +247,7 @@ export class WebSocketManager {
 		if (this.connecting && this.connectPromise) return this.connectPromise
 
 		this.stopped = false
+		this.closeCode = undefined
 		this.started = true
 
 		// Cancel any pending reconnect
@@ -241,18 +257,27 @@ export class WebSocketManager {
 		}
 
 		this.connecting = true
-		this.connectPromise = this._doConnect()
+		const promise = this._doConnect()
+		this.connectPromise = promise
 		try {
-			await this.connectPromise
+			await promise
 		} finally {
-			this.connecting = false
-			this.connectPromise = null
+			// Not after a `disconnect()`: a newer connect may be running
+			if (this.connectPromise === promise) {
+				this.connecting = false
+				this.connectPromise = null
+			}
 		}
 	}
 
 	private async _doConnect(): Promise<void> {
+		const generation = this.connectionId
 		try {
 			const token = await this.getToken()
+			// `disconnect()` came first: do not open a socket nobody owns
+			if (generation !== this.connectionId) {
+				return Promise.reject(new ConnectionError('Disconnected'))
+			}
 
 			return new Promise((resolve, reject) => {
 				const wsUrl = buildRtdbUrl(this.serverUrl, this.dbId, token, {
@@ -279,6 +304,10 @@ export class WebSocketManager {
 						this.ws?.close()
 					}
 				}, 10000)
+				this.abortConnect = () => {
+					clearTimeout(timeout)
+					reject(new ConnectionError('Disconnected'))
+				}
 
 				this.ws.onopen = () => {
 					if (connId !== this.connectionId) return // Stale handler
@@ -348,6 +377,8 @@ export class WebSocketManager {
 		}
 		this.clearResyncTimers()
 		this.cleanupWebSocket()
+		// The socket's handlers are gone, so nothing else would settle it
+		this.abortConnect?.()
 		this.connected = false
 		this.connId = undefined
 		this.stopPingInterval()
@@ -376,14 +407,17 @@ export class WebSocketManager {
 						!this.options.reconnect &&
 						!this.connected))
 			) {
+				this.noteLost(message.type)
 				reject(new ConnectionError('Not connected'))
+				this.emitPendingWrites()
 				return
 			}
 
 			this.pendingRequests.set(id, {
 				resolve: resolve as (value: unknown) => void,
 				reject,
-				type: message.type
+				type: message.type,
+				at: Date.now()
 			})
 			// Writes time from the wire (`armTimeout` on send or flush), the rest from the call
 			if (message.type !== 'transaction') this.armTimeout(id)
@@ -396,6 +430,7 @@ export class WebSocketManager {
 				} catch (error) {
 					clearTimeout(this.pendingRequests.get(id)?.timeout)
 					this.pendingRequests.delete(id)
+					this.noteLost(message.type)
 					reject(new ConnectionError('Failed to send message', { cause: error }))
 				}
 			} else {
@@ -405,7 +440,9 @@ export class WebSocketManager {
 				if (this.messageQueue.length >= MAX_QUEUED_FRAMES) {
 					clearTimeout(this.pendingRequests.get(id)?.timeout)
 					this.pendingRequests.delete(id)
+					this.noteLost(message.type)
 					reject(new ConnectionError('Write queue full'))
+					this.emitPendingWrites()
 					return
 				}
 				const pending = this.pendingRequests.get(id)
@@ -413,6 +450,7 @@ export class WebSocketManager {
 				this.messageQueue.push(messageWithId)
 				this.log('Queued:', messageWithId)
 			}
+			this.emitPendingWrites()
 		})
 	}
 
@@ -423,7 +461,9 @@ export class WebSocketManager {
 		pending.timeout = setTimeout(() => {
 			if (this.pendingRequests.get(id) === pending) {
 				this.pendingRequests.delete(id)
+				this.noteLost(pending.type)
 				pending.reject(new TimeoutError(`Request ${id} timeout after 30s`))
+				this.emitPendingWrites()
 			}
 		}, 30000)
 	}
@@ -548,6 +588,20 @@ export class WebSocketManager {
 		}
 	}
 
+	/** Call after every change to `pendingRequests`, once `messageQueue` is consistent too. */
+	private emitPendingWrites(): void {
+		try {
+			this.onWritesChange?.()
+		} catch (error) {
+			console.error('[RTDB] Error in pending writes listener:', error)
+		}
+	}
+
+	/** A request of this type got no answer from the server. Call before `emitPendingWrites`. */
+	private noteLost(type: string): void {
+		if (type === 'transaction') this.writesLost = true
+	}
+
 	/**
 	 * Publish this connection's presence state, or clear it with `null`.
 	 *
@@ -636,6 +690,7 @@ export class WebSocketManager {
 					pending.reject(
 						new RtdbError('Undecodable response frame', 'RTDB-PARSE-FRAME', result.err)
 					)
+					this.emitPendingWrites()
 				}
 				return
 			}
@@ -654,6 +709,7 @@ export class WebSocketManager {
 				} else {
 					pending.resolve(message.data)
 				}
+				this.emitPendingWrites()
 			}
 
 			// Handle subscription changes
@@ -946,10 +1002,9 @@ export class WebSocketManager {
 					// requests, is better. Not inside `notifyAuthError`: that is skipped
 					// once `handleError` has notified, and the queue must go regardless.
 					this.stopped = true
-					this.clearPendingRequests(
-						new AuthError(`Connection closed: ${reason || 'auth error'}`)
-					)
-					this.notifyAuthError(reason)
+					this.closeCode = code
+					this.clearPendingRequests(this.closedError(code, reason))
+					this.notifyAuthError(code, reason)
 					return
 				}
 				// A token was obtained, so the next 4401 for it is the server's answer,
@@ -983,8 +1038,9 @@ export class WebSocketManager {
 			// Queued requests too: no socket is coming to send them. Here rather than in
 			// `notifyAuthError`, which is skipped once `handleError` has notified.
 			this.stopped = true
-			this.clearPendingRequests(new AuthError(`Connection closed: ${reason || 'auth error'}`))
-			this.notifyAuthError(reason)
+			this.closeCode = code
+			this.clearPendingRequests(this.closedError(code, reason))
+			this.notifyAuthError(code, reason)
 			return
 		}
 
@@ -996,13 +1052,18 @@ export class WebSocketManager {
 		}
 	}
 
+	/** The error of a terminal close, not always about auth: `details.closeCode` tells why */
+	private closedError(code: number, reason?: string): AuthError {
+		return new AuthError(`Connection closed: ${reason || 'auth error'}`, { closeCode: code })
+	}
+
 	/**
 	 * Fail every live subscription with an auth error. Skipped when `handleError` already
 	 * notified them for this connection.
 	 */
-	private notifyAuthError(reason?: string): void {
+	private notifyAuthError(code: number, reason?: string): void {
 		if (this.errorNotified) return
-		const authError = new AuthError(`Connection closed: ${reason || 'auth error'}`)
+		const authError = this.closedError(code, reason)
 		for (const [, sub] of this.subscriptions.entries()) {
 			sub.onError(authError)
 		}
@@ -1055,6 +1116,7 @@ export class WebSocketManager {
 			if (!pending) return false
 			if (pending.queuedAt !== undefined && now - pending.queuedAt > maxAge) {
 				this.pendingRequests.delete(msg.id)
+				this.noteLost(pending.type)
 				pending.reject(new ConnectionError('Queued write expired'))
 				return false
 			}
@@ -1077,6 +1139,8 @@ export class WebSocketManager {
 				this.messageQueue.push(message)
 			}
 		}
+		// Expired writes were dropped above
+		this.emitPendingWrites()
 	}
 
 	private startPingInterval(): void {
@@ -1110,12 +1174,14 @@ export class WebSocketManager {
 			if (queued.has(id)) continue
 			clearTimeout(pending.timeout)
 			this.pendingRequests.delete(id)
+			this.noteLost(pending.type)
 			pending.reject(error)
 		}
 		// Frames whose promises were just rejected must not reach the wire. This is the
 		// cheap path; `flushMessageQueue` enforces it, since a request can also settle
 		// on its own 30s timeout with no clear in sight.
 		if (!keepQueued) this.messageQueue = []
+		this.emitPendingWrites()
 	}
 
 	private log(...args: unknown[]): void {
@@ -1126,6 +1192,12 @@ export class WebSocketManager {
 
 	isConnected(): boolean {
 		return this.connected
+	}
+
+	/** The code of the close after which nothing reopens the socket. Absent after a drop that is
+	 *  retried, and when the caller stopped the client. */
+	getCloseCode(): number | undefined {
+		return this.closeCode
 	}
 
 	getPendingRequestCount(): number {
@@ -1139,6 +1211,30 @@ export class WebSocketManager {
 			if (pending.type === 'transaction') count++
 		}
 		return count
+	}
+
+	/** ms; when the oldest pending write was made */
+	getPendingWriteSince(): number | undefined {
+		// In the order they were made
+		for (const pending of this.pendingRequests.values()) {
+			if (pending.type === 'transaction') return pending.at
+		}
+		return undefined
+	}
+
+	/**
+	 * A write failed without an answer (dropped link, timeout, expired or full queue), so it may
+	 * be missing on the server. An error answer does not count: the caller handles that, with
+	 * `markWriteLost()` if it keeps showing the edit.
+	 */
+	hasLostWrites(): boolean {
+		return this.writesLost
+	}
+
+	/** See `RtdbClient.markWriteLost` */
+	markWriteLost(): void {
+		this.writesLost = true
+		this.emitPendingWrites()
 	}
 
 	getSubscriptionCount(): number {

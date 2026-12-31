@@ -40,6 +40,8 @@ let replies: Reply[]
 let fetchCalls: [string, RequestInit | undefined][]
 let rejects: [number, string][]
 let refreshes: number
+/** Every count `onPost` got */
+let posts: number[]
 let refreshImpl: () => Promise<boolean>
 let timers: [() => void, number][]
 let params: Record<string, string>
@@ -58,7 +60,10 @@ function socket() {
 			refreshes++
 			return refreshImpl()
 		},
-		failures
+		failures,
+		onPost: (inFlight) => {
+			posts.push(inFlight)
+		}
 	})
 	return new Sock('wss://x') as unknown as StubSocket
 }
@@ -76,6 +81,7 @@ beforeEach(() => {
 	fetchCalls = []
 	rejects = []
 	refreshes = 0
+	posts = []
 	refreshImpl = async () => true
 	timers = []
 	params = { mode: 'write', token: 'T1', epoch: 'none' }
@@ -238,3 +244,49 @@ describe('largeUpdateSocket POST path', () => {
 		expect(rejects).toEqual([])
 	})
 })
+
+describe('largeUpdateSocket POST count', () => {
+	it('goes up with each POST and down with each 2xx', async () => {
+		replies = [res(200)]
+		const s = socket()
+		s.send(big)
+		expect(posts).toEqual([1])
+		await flush()
+		expect(posts).toEqual([1, 0])
+
+		posts = []
+		s.send(big)
+		s.send(big)
+		await flush()
+		expect(posts).toEqual([1, 2, 1, 0])
+	})
+
+	it.each([400, 401, 500])('never goes down on a %i', async (status) => {
+		replies = [res(status)]
+		socket().send(big)
+		await flush()
+		expect(posts).toEqual([1])
+	})
+
+	it('goes down after a 503 only once the retry succeeds', async () => {
+		replies = [res(503), res(200)]
+		socket().send(big)
+		await flush()
+		expect(posts).toEqual([1])
+		timers[0][0]()
+		await flush()
+		expect(posts).toEqual([1, 0])
+	})
+
+	it('is not reported by a socket that is no longer open', async () => {
+		replies = [res(200)]
+		const s = socket()
+		s.send(big)
+		s.readyState = 3
+		await flush()
+		expect(fetchCalls).toHaveLength(1)
+		expect(posts).toEqual([1])
+	})
+})
+
+// vim: ts=4

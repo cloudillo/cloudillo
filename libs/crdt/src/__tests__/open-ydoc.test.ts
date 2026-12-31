@@ -37,6 +37,7 @@ class FakeProvider {
 		for (const [t, cb] of this.listeners) if (t === type) cb(...args)
 	}
 	disconnect = jest.fn()
+	destroy = jest.fn()
 	messageHandlers = [jest.fn()]
 	/** The server closes a fresh connection */
 	close(code: number) {
@@ -60,10 +61,16 @@ const bus = {
 		log.push(`error ${code}`)
 		reasons.push(message)
 	},
+	/** The keys that hold unsaved edits */
+	unsaved: new Set<object>(),
+	setUnsaved: (key: object, unsaved: boolean) => {
+		if (unsaved) bus.unsaved.add(key)
+		else bus.unsaved.delete(key)
+	},
 	requestClientId: async () => undefined,
 	crdtCacheRead: async () => cached,
 	crdtCacheCompact: async () => {},
-	crdtCacheAppend: async () => {},
+	crdtCacheAppend: async () => true,
 	crdtCacheDrop: (_id: string, epoch: string) => {
 		log.push(`drop ${epoch}`)
 		return new Promise<void>((resolve, reject) => {
@@ -75,7 +82,7 @@ jest.unstable_mockModule('y-websocket', () => ({ WebsocketProvider: FakeProvider
 const core = await import('@cloudillo/core')
 jest.unstable_mockModule('@cloudillo/core', () => ({ ...core, getAppBus: () => bus }))
 
-const { docEvents, openYDoc } = await import('../crdt.js')
+const { docEvents, docSync, openYDoc } = await import('../crdt.js')
 
 async function open(content?: (m: Y.Map<unknown>) => void) {
 	if (content) {
@@ -90,6 +97,7 @@ async function open(content?: (m: Y.Map<unknown>) => void) {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
+	bus.unsaved.clear()
 	log = []
 	reasons = []
 	cached = []
@@ -98,6 +106,40 @@ beforeEach(() => {
 	jest.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => jest.restoreAllMocks())
+
+it('`docSync` tells the sync state of the document', async () => {
+	const { yDoc, provider } = await open()
+	const source = docSync(provider as unknown as WebsocketProvider)
+	expect(source.getSyncState()).toMatchObject({ connected: false, pending: false })
+	provider.emit('sync', [true])
+	expect(source.getSyncState()).toMatchObject({ connected: true, pending: false })
+	yDoc.getMap('m').set('a', 1)
+	expect(source.getSyncState().pending).toBe(true)
+})
+
+describe('the leave guard', () => {
+	/** A document with an edit that exists nowhere else */
+	async function atRisk() {
+		const { yDoc, provider } = await open()
+		yDoc.getMap('m').set('a', 1)
+		expect(bus.unsaved.size).toBe(1)
+		return provider
+	}
+
+	it('follows the document, without any view, until the provider is destroyed', async () => {
+		const provider = await atRisk()
+		provider.destroy()
+		expect(bus.unsaved.size).toBe(0)
+	})
+
+	it('ends when the document is replaced', async () => {
+		const provider = await atRisk()
+		provider.close(4410)
+		expect(bus.unsaved.size).toBe(0)
+		endDrop()
+		await settle()
+	})
+})
 
 describe('epoch', () => {
 	it('is new without local content, and follows the document', async () => {

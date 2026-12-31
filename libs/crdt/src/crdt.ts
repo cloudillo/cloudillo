@@ -29,7 +29,9 @@ import {
 	CLOSE_UPDATE_REFUSED,
 	getApiUrl,
 	getAppBus,
-	getCrdtUrl
+	getCrdtUrl,
+	guardUnsaved,
+	type SyncSource
 } from '@cloudillo/core'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
@@ -43,6 +45,7 @@ import {
 import { CrdtPersistence, docEpoch } from './crdt-persistence.js'
 import { largeUpdateSocket } from './large-update-socket.js'
 import { skipKnownUpdates } from './skip-known-updates.js'
+import { SyncTracker } from './sync-tracker.js'
 
 // ============================================
 // CRDT DOCUMENT FUNCTIONS
@@ -68,6 +71,11 @@ export interface DocEvents {
 /** The `DocEvents` side of a provider from `openYDoc` */
 export function docEvents(provider: WebsocketProvider): DocEvents {
 	return provider as unknown as DocEvents
+}
+
+/** Whether the edits of the document are saved, for a provider from `openYDoc` */
+export function docSync(provider: WebsocketProvider): SyncSource {
+	return (provider as unknown as { syncSource: SyncSource }).syncSource
 }
 
 /**
@@ -184,6 +192,8 @@ export async function openYDoc(
 		wsProvider.disconnect()
 		if (gone) return
 		gone = true
+		// These edits can no longer be saved, and the shell tells of the loss
+		stopGuard()
 		console.log('[CRDT] Document replaced, dropping the local copy')
 		docEvents(wsProvider).emit('replaced', [])
 		await persistence.discard()
@@ -222,15 +232,38 @@ export async function openYDoc(
 			onReject: (c, r) => stopWith(c, r),
 			onRefresh: refreshToken,
 			// Lives here, not in the socket: y-websocket makes a new socket per reconnect
-			failures: { n: 0 }
+			failures: { n: 0 },
+			onPost: (inFlight) => tracker.onPost(inFlight)
 		}),
 		// Tabs would sync through a BroadcastChannel, which knows no epochs: one still holding a
 		// replaced document would merge it into the new one. For every app, not only converted
 		// ones: a restore gives any document a new epoch too
 		disableBc: true
 	})
-	skipKnownUpdates(wsProvider)
+	// Persistent 'sync' listener: any (re-)sync transitions us back to online. Before the
+	// tracker's own listener, which has the marks removed once all edits are confirmed.
+	wsProvider.on('sync', (isSynced: boolean) => {
+		if (isSynced) persistence.markSynced()
+	})
+	const tracker = new SyncTracker(wsProvider, {
+		canWrite: mode === 'write',
+		// The server opens a connection without a token read-only, whatever `mode` asks for. With
+		// one it refuses a writer who may not write (4403).
+		storesEdits: () => !!params.token,
+		persistence
+	})
+	persistence.tracker = tracker
+	skipKnownUpdates(wsProvider, tracker)
+	// Here and not in a view, so that no view can be without it
+	const stopGuard = guardUnsaved(bus, tracker)
+	// The provider emits nothing when it is destroyed
+	const destroyProvider = wsProvider.destroy.bind(wsProvider)
+	wsProvider.destroy = () => {
+		destroyProvider()
+		stopGuard()
+	}
 	Object.assign(wsProvider, {
+		syncSource: tracker,
 		markReplaced: (reason?: string) => replaced(reason, { quiet: bus.embedMode === 'migrate' })
 	})
 
@@ -315,8 +348,7 @@ export async function openYDoc(
 			stopped = false
 			setupCloseHandler()
 		} else if (status === 'disconnected') {
-			// Mark persistence as offline so updates produced while
-			// reconnecting are flagged dirty.
+			// Updates produced while reconnecting count as offline ones
 			persistence.markDisconnected()
 			if (!refreshing) {
 				// Refresh token from bus before y-websocket schedules reconnection.
@@ -337,16 +369,8 @@ export async function openYDoc(
 	}
 	wsProvider.on('status', onStatusChange)
 
-	// Persistent 'sync' listener: any (re-)sync transitions us back to
-	// online and clears the dirty flag on the offline→online edge.
-	wsProvider.on('sync', (isSynced: boolean) => {
-		if (isSynced) persistence.markSynced()
-	})
-
 	if (offlineCached) {
-		// Offline with cache: start persisting immediately so local edits are
-		// saved. The persistent 'sync' listener above handles dirty-clear when
-		// we eventually reconnect.
+		// Offline with cache: start persisting immediately so local edits are saved.
 		persistence.startPersisting()
 	} else {
 		// Normal online flow: start persisting after initial sync. markSynced()

@@ -34,6 +34,9 @@ export interface LargeUpdateOptions {
 	onRefresh: () => Promise<boolean>
 	/** Consecutive failures, shared across the sockets of one provider (reset on any 2xx) */
 	failures: { n: number }
+	/** The number of this socket's POSTs without a 2xx so far. It goes down only on a 2xx, never on
+	 *  a failure: that is retried, or closes the socket, and a closed one reports nothing more. */
+	onPost?: (inFlight: number) => void
 }
 
 /**
@@ -45,9 +48,12 @@ export function largeUpdateSocket({
 	params,
 	onReject,
 	onRefresh,
-	failures
+	failures,
+	onPost
 }: LargeUpdateOptions): typeof WebSocket {
 	return class extends WebSocket {
+		posts = 0
+
 		override send(data: Parameters<WebSocket['send']>[0]): void {
 			// A UTF-16 code unit is at most 3 UTF-8 bytes: skip encoding a string that cannot exceed
 			const size =
@@ -76,8 +82,13 @@ export function largeUpdateSocket({
 					body: data as BodyInit
 				})
 					.then((res) => {
-						if (res.ok) failures.n = 0
-						else fail(res.status, refreshed, res)
+						if (!res.ok) {
+							fail(res.status, refreshed, res)
+							return
+						}
+						failures.n = 0
+						this.posts--
+						if (this.readyState === WebSocket.OPEN) onPost?.(this.posts)
 					})
 					.catch((err) => fail(0, refreshed, undefined, err))
 			}
@@ -135,6 +146,7 @@ export function largeUpdateSocket({
 						break
 				}
 			}
+			onPost?.(++this.posts)
 			post(false)
 		}
 	}

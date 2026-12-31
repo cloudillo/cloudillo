@@ -48,6 +48,7 @@ const bus = {
 	access: 'write',
 	embedMode: undefined as string | undefined,
 	requestClientId: async () => undefined,
+	setUnsaved: () => {},
 	crdtCacheRead: async () => [Y.encodeStateAsUpdate(new Y.Doc())],
 	crdtCacheCompact: async () => {}
 }

@@ -80,6 +80,7 @@ import { initStorageHandlers } from './handlers/storage.js'
  *   (`handlers/sensor.ts`), which raises a permission prompt on iOS. An embedded mapillo
  *   therefore has no compass; that is the intended trade.
  * - `app:title.push` — the browser tab is showing the host page, not the embed.
+ * - `embed:unsaved.notify` — meant for a host app; a shell-hosted embed has none.
  * - `doc:info.req` / `doc:rename.req` / `doc:pick.req` / `media:pick.req` /
  *   `share:create.req` / `embed:open.req` / `feed:post.req` — editor-only surfaces, by the
  *   rule above. `feed:post.req` additionally must not navigate the shell out from under
@@ -104,7 +105,8 @@ const EMBED_ALLOWED_MESSAGES: ReadonlySet<string> = new Set([
 	'crdt:cache.append.req',
 	'crdt:cache.read.req',
 	'crdt:cache.compact.req',
-	'crdt:cache.drop.req'
+	'crdt:cache.drop.req',
+	'crdt:cache.confirm.req'
 ])
 
 /**

@@ -49,6 +49,7 @@ import {
 	settingsPath,
 	viewPath
 } from '../routes.js'
+import { formatBytes } from '../utils.js'
 
 const SHARED_FILES = filesPath(HOME_BASE, { view: 'shared' })
 const BADGE_SETTINGS = settingsPath(HOME_BASE, 'badges')
@@ -403,9 +404,25 @@ const KINDS: Record<string, NotificationKind> = {
 		// The *Done WS hooks already toast these
 		{ toast: false }
 	),
-	'system.quota': withRender(IcStorage, 'system', (n, t) => ({
-		title: t('Storage {{percent}}% full', { percent: Number(n.data.percent) || 0 })
-	})),
+	'system.quota': withRender(
+		IcStorage,
+		'system',
+		(n, t) => {
+			const { used, quota } = n.data
+			return {
+				title: t('Storage {{percent}}% full', { percent: Number(n.data.percent) || 0 }),
+				body:
+					typeof used === 'number' && typeof quota === 'number'
+						? t('{{used}} of {{quota}}', {
+								used: formatBytes(used),
+								quota: formatBytes(quota)
+							})
+						: undefined
+			}
+		},
+		// `base`, as for `apiKeysHref`: the inbox is the active context's
+		{ href: (_n, { base }) => settingsPath(base, 'files') }
+	),
 	'system.delivery': withRender(IcNotifications, 'system', (n, t) => ({
 		title: t('Delivery failed'),
 		body: t('{{target}} — {{count}} attempts', {

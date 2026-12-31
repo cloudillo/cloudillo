@@ -54,7 +54,6 @@ export {
 	PiClock as IcSchedule,
 	PiClockCounterClockwise as IcHistory,
 	PiCloud as IcCloud,
-	PiCloudSlash as IcUnsynced,
 	PiCode as IcCode,
 	PiDatabase as IcDatabase,
 	PiDesktop as IcDevice,

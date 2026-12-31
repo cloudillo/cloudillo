@@ -20,6 +20,7 @@ import {
 	Tag,
 	Text,
 	useApi,
+	useOnline,
 	VBox
 } from '@cloudillo/react'
 import type { ActionView } from '@cloudillo/types'
@@ -47,15 +48,6 @@ export interface InboxListProps {
 	activeId?: string
 	invites: UsePendingInvites
 	onNewChat: () => void
-}
-
-function subscribeOnline(cb: () => void) {
-	window.addEventListener('online', cb)
-	window.addEventListener('offline', cb)
-	return () => {
-		window.removeEventListener('online', cb)
-		window.removeEventListener('offline', cb)
-	}
 }
 
 function Rows({
@@ -89,7 +81,7 @@ export function InboxList({ activeId, invites, onNewChat }: InboxListProps) {
 	const ctx = useCtx()
 	const activeContext = useAtomValue(activeContextAtom)
 	const counts = useAtomValue(unreadCountAtom)
-	const online = React.useSyncExternalStore(subscribeOnline, () => navigator.onLine)
+	const online = useOnline()
 	const [q, setQ] = React.useState<string>()
 	const [filter, setFilter] = React.useState<InboxFilter>('all')
 	// The chip is on by default in a community context; removing it holds until the

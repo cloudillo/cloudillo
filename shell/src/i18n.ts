@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { withLibHu } from '@cloudillo/react'
 import i18n from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
@@ -31,11 +32,13 @@ const resources = {
 			'More than {{count}} documents use an old format_one':
 				'More than {{count}} document uses an old format',
 			'More than {{count}} documents use an old format_other':
-				'More than {{count}} documents use an old format'
+				'More than {{count}} documents use an old format',
+			'{{count}} unsynced documents_one': '{{count}} unsynced document',
+			'{{count}} unsynced documents_other': '{{count}} unsynced documents'
 		}
 	},
 	hu: {
-		translation: hu
+		translation: withLibHu(hu)
 	}
 }
 

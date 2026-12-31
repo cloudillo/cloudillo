@@ -39,6 +39,7 @@ import {
 	useReadPositionTracker,
 	useScrollEngaged
 } from '../../../read-position.js'
+import { ShellSyncIndicator } from '../../../sync/ShellSyncIndicator.js'
 import { Composer } from '../composer/Composer.js'
 import { useAttachments } from '../composer/useAttachments.js'
 import { ConvSearchField, useConvSearch } from '../details/SearchResults.js'
@@ -517,6 +518,7 @@ export function ConversationView({
 						<DocBar
 							title={titleText}
 							state={conversation ? 'ready' : 'loading'}
+							status={<ShellSyncIndicator />}
 							start={
 								<>
 									{onBack && (

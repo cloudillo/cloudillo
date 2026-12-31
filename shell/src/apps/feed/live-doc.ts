@@ -11,7 +11,7 @@
  * read.
  */
 
-import type { FileView } from '@cloudillo/core'
+import { type FileView, isLiveDoc } from '@cloudillo/core'
 import type { LiveDocPostContent } from '@cloudillo/types'
 
 import {
@@ -104,7 +104,7 @@ export function isSameDoc(
 export function isPostableHandDoc(item: FileHandItem): boolean {
 	return (
 		!!item.contentType &&
-		(item.fileType === 'CRDT' || item.fileType === 'RTDB') &&
+		isLiveDoc(item) &&
 		!item.brokenAt &&
 		!item.inTrash &&
 		item.idTag === item.sourceContext &&

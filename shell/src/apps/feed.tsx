@@ -100,6 +100,7 @@ import {
 	useScrollEngaged
 } from '../read-position.js'
 import { ctxBase, feedPath, filesPath, profilePath, roomsPath } from '../routes.js'
+import { ShellSyncIndicator } from '../sync/ShellSyncIndicator.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
 import { useBarSearch } from '../ui/use-bar-search.js'
 import { useWsBus } from '../ws-bus.js'
@@ -2339,6 +2340,7 @@ export function FeedApp() {
 						<DocBar
 							title={t('Feed')}
 							state="ready"
+							status={<ShellSyncIndicator />}
 							start={
 								<>
 									{contextCommunity && (

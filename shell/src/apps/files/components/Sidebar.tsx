@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import type { PorchEntry } from '@cloudillo/core'
+import type { PorchEntry, StorageUsage } from '@cloudillo/core'
 import { IcShare, Nav, roomTitleHint, Text, useAuth, VBox } from '@cloudillo/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +19,7 @@ import {
 import { ctxBase, feedPath, filesPath, roomsPath } from '../../../routes.js'
 import { channelTarget } from '../audience.js'
 import type { ViewMode } from '../types.js'
+import { StorageBar } from './StorageBar.js'
 
 interface SidebarProps {
 	className?: string
@@ -39,6 +40,8 @@ interface SidebarProps {
 	onRoomChange: (name: string | null) => void
 	/** Bumped by the caller on every star toggle, to refetch the starred folders */
 	starVersion?: number
+	/** Storage of the context's tenant; undefined hides the bar */
+	usage?: StorageUsage
 }
 
 // Navigation only: every item opens an unfiltered place.
@@ -52,7 +55,8 @@ export const Sidebar = React.memo(function Sidebar({
 	currentFolderId,
 	rooms,
 	onRoomChange,
-	starVersion
+	starVersion,
+	usage
 }: SidebarProps) {
 	const { t } = useTranslation()
 	const base = useCtx().base
@@ -229,6 +233,7 @@ export const Sidebar = React.memo(function Sidebar({
 					onClick={() => onViewModeChange('trash')}
 				/>
 			</Nav>
+			{usage && <StorageBar usage={usage} />}
 		</VBox>
 	)
 })

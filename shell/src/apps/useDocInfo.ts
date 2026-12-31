@@ -188,7 +188,7 @@ export function useDocInfo(resId: string | undefined, appToken?: string): DocInf
 				// Somebody answered, or the retry budget is spent. Falling through with
 				// no row resolves to 'unavailable': holding the skeleton with no timer
 				// left to fire would be a spinner that never stops.
-				setInfo(resolved)
+				setInfo({ ...resolved, size: (local.row ?? remote?.row)?.size })
 			})()
 
 			return () => {
@@ -219,7 +219,8 @@ export function useDocInfo(resId: string | undefined, appToken?: string): DocInf
 			setDocumentTitle((prev) => {
 				// An app that took over the title for this document keeps it.
 				if (prev.resId === resId && prev.appManaged) return prev
-				return { resId, title: fileName }
+				// Keep `dirty`: the app pushes it only when it changes
+				return { ...(prev.resId === resId ? prev : {}), resId, title: fileName }
 			})
 		},
 		[resId, info, setDocumentTitle]

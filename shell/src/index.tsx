@@ -14,17 +14,29 @@ import '@cloudillo/react/components.css'
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { IconContext } from 'react-icons'
-import { BrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 
 import './i18n.js'
 import { Layout } from './layout.js'
+import { LeaveGuard } from './sync/LeaveGuard.js'
+
+// A data router, as `useBlocker` in `LeaveGuard` needs one. The routes themselves are in `Layout`.
+const router = createBrowserRouter([
+	{
+		path: '*',
+		element: (
+			<>
+				<LeaveGuard />
+				<Layout />
+			</>
+		)
+	}
+])
 
 function App(_props: React.PropsWithChildren<object>) {
 	return (
 		<IconContext.Provider value={{ size: '1.5rem' }}>
-			<BrowserRouter basename="/">
-				<Layout />
-			</BrowserRouter>
+			<RouterProvider router={router} />
 		</IconContext.Provider>
 	)
 }

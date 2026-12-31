@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { effectiveContentType, getFileUrl } from '@cloudillo/core'
+import { effectiveContentType, getFileUrl, isLiveDoc } from '@cloudillo/core'
 import {
 	ActionSheet,
 	ActionSheetDivider,
@@ -653,7 +653,7 @@ export function ContextMenu({
 			{!isRemoteBrowsing &&
 				!isManagedView &&
 				isSingleSelect &&
-				(file.fileType === 'CRDT' || file.fileType === 'RTDB') &&
+				isLiveDoc(file) &&
 				!file.upstream?.idTag && (
 					<Item
 						icon={<IcDuplicate />}

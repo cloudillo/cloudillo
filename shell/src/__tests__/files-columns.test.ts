@@ -3,6 +3,8 @@
 
 /** Files list columns: the Date column's timestamp per sort key, sizes, and sort toggling */
 
+import { formatFileSize } from '@cloudillo/core'
+
 import { nextSort } from '../apps/files/atoms.js'
 import type { File } from '../apps/files/types.js'
 import { getDateForField } from '../apps/files/utils.js'
@@ -43,6 +45,18 @@ describe('formatBytes', () => {
 		expect(formatBytes(1536)).toBe(`${n(1.5)} KB`)
 		expect(formatBytes(2.5 * 1024 * 1024)).toBe(`${n(2.5)} MB`)
 		expect(formatBytes(1024 ** 5)).toBe(`${n(1024)} TB`)
+	})
+})
+
+describe('formatFileSize', () => {
+	it('marks the size of a live document as approximate', () => {
+		expect(formatFileSize({ size: 512, fileType: 'CRDT' })).toBe('~512 B')
+		expect(formatFileSize({ size: 512, fileType: 'RTDB' })).toBe('~512 B')
+		expect(formatFileSize({ size: 512, fileType: 'BLOB' })).toBe('512 B')
+		expect(formatFileSize({ size: 0 })).toBe('0 B')
+	})
+	it('gives nothing without a size', () => {
+		expect(formatFileSize({ fileType: 'CRDT' })).toBeUndefined()
 	})
 })
 

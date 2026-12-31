@@ -32,11 +32,20 @@ interface LogoutDialogProps {
 	open: boolean
 	idTag?: string
 	dirtyDocs: DirtyDocSummary[]
+	/** The sign-out is running */
+	busy?: boolean
 	onCancel: () => void
 	onConfirm: (everywhere: boolean) => void
 }
 
-export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: LogoutDialogProps) {
+export function LogoutDialog({
+	open,
+	idTag,
+	dirtyDocs,
+	busy,
+	onCancel,
+	onConfirm
+}: LogoutDialogProps) {
 	const { t } = useTranslation()
 	const [confirmText, setConfirmText] = React.useState('')
 	const [everywhere, setEverywhere] = React.useState(false)
@@ -47,6 +56,9 @@ export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: Lo
 			setEverywhere(false)
 		}
 	}, [open])
+
+	// Confirming one list must not confirm the next
+	React.useEffect(() => setConfirmText(''), [dirtyDocs])
 
 	if (!open) return null
 
@@ -68,7 +80,7 @@ export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: Lo
 		<Dialog
 			open
 			size="sm"
-			onClose={onCancel}
+			onClose={busy ? () => {} : onCancel}
 			icon={hasDirty && <IcWarning size={32} className="text-error" />}
 			title={
 				hasDirty
@@ -78,14 +90,14 @@ export function LogoutDialog({ open, idTag, dirtyDocs, onCancel, onConfirm }: Lo
 			footer={
 				<ActionBar>
 					{/* Default focus on Cancel so accidental Enter doesn't sign out. */}
-					<Button autoFocus onClick={onCancel}>
+					<Button autoFocus onClick={onCancel} disabled={busy}>
 						{t('Cancel')}
 					</Button>
 					<Button
 						color="error"
 						icon={<IcLogout />}
 						onClick={() => onConfirm(everywhere)}
-						disabled={!canConfirm}
+						disabled={busy || !canConfirm}
 					>
 						{t('Sign out')}
 					</Button>

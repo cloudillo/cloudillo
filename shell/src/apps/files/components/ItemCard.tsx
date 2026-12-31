@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { effectiveContentType } from '@cloudillo/core'
+import { effectiveContentType, isLiveDoc } from '@cloudillo/core'
 import {
 	Badge,
 	BadgeAnchor,
@@ -17,6 +17,7 @@ import {
 	Icon,
 	IcSortAsc,
 	IcSortDesc,
+	IcUnsynced,
 	IcView,
 	Image,
 	InlineEditForm,
@@ -34,8 +35,8 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
-import { IcPinned, IcProcessing, IcReadOnly, IcStar, IcUnstar, IcUnsynced } from '../../../icons.js'
-import { formatBytes, useAppConfig } from '../../../utils.js'
+import { IcPinned, IcProcessing, IcReadOnly, IcStar, IcUnstar } from '../../../icons.js'
+import { useAppConfig } from '../../../utils.js'
 import { isViewerSupported, triggerFileDownload } from '../../viewer/MediaViewer.js'
 import { type FilesSortField, nextSort, sortAtom } from '../atoms.js'
 import type { File, FileOps, ViewMode } from '../types.js'
@@ -54,6 +55,7 @@ import {
 	isKeptOriginal,
 	toAppAccess
 } from '../utils.js'
+import { FileSize } from './FileSize.js'
 import { FormatTag } from './FormatTag.js'
 import { LocationChip } from './LocationChip.js'
 
@@ -207,7 +209,7 @@ export const ItemCard = React.memo(function ItemCard({
 
 	const isPinned = file.userData?.pinned ?? false
 	const isStarred = file.userData?.starred ?? false
-	const isLive = file.fileType === 'CRDT' || file.fileType === 'RTDB'
+	const isLive = isLiveDoc(file)
 	// Download-only: a stored blob with no registered viewer for its content type.
 	// These get a download icon/action instead of the misleading "view" eye.
 	const hasAppHandler = !!appConfig?.mime[effectiveContentType(file.contentType, file.fileName)]
@@ -247,7 +249,6 @@ export const ItemCard = React.memo(function ItemCard({
 	const attribution = file.upstream ?? file.owner
 	const showAttribution = !!attribution && attribution.idTag !== contextIdTag
 	const editable = isLive && (canWrite(file.accessLevel) || !file.accessLevel)
-	const sizeLabel = file.size != null ? formatBytes(file.size) : undefined
 	const typeLabel = contentTypeLabel(t, file.contentType, file.fileType)
 	const ownerEl = showAttribution && attribution && (
 		<>
@@ -325,7 +326,7 @@ export const ItemCard = React.memo(function ItemCard({
 								{smartTimestamp.time}
 							</Text>
 						)}
-						{cols < 2 && sizeLabel && <Text>{sizeLabel}</Text>}
+						{cols < 2 && <FileSize file={file} />}
 						{cols < 4 && typeLabel && <Text>{typeLabel}</Text>}
 						{showParentChip && (
 							<LocationChip file={file} roomOnly={isInTrash || isManagedView} />
@@ -402,7 +403,12 @@ export const ItemCard = React.memo(function ItemCard({
 							{formatRelativeTime(getDateForField(file, dateField))}
 						</Text>
 					)}
-					{cols >= 2 && <Text className="files-col-size">{sizeLabel ?? '—'}</Text>}
+					{cols >= 2 &&
+						(file.size == null ? (
+							<Text className="files-col-size">—</Text>
+						) : (
+							<FileSize file={file} className="files-col-size" />
+						))}
 					{cols >= 4 && <Text className="files-col-type">{typeLabel}</Text>}
 					{cols >= 3 && (
 						<HBox gap={1} align="center" className="files-col-owner">

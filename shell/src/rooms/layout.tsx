@@ -34,6 +34,7 @@ import { IcRoom } from '../icons.js'
 import { usePorch } from '../lib/porch.js'
 import { type CtxBase, ctxBase, roomsPath } from '../routes.js'
 import { RoomForm } from '../settings/room-form.js'
+import { ShellSyncIndicator } from '../sync/ShellSyncIndicator.js'
 import { DrawerToggle } from '../ui/DrawerToggle.js'
 
 export interface RoomsOutlet {
@@ -179,6 +180,7 @@ export function RoomsLayout() {
 				<DocBar
 					title={t('Rooms')}
 					state="ready"
+					status={<ShellSyncIndicator />}
 					start={<DrawerToggle nav onClick={() => setShowFilter(true)} />}
 					sub={
 						name

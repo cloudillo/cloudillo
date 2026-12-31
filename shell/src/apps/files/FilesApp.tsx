@@ -44,8 +44,8 @@ import { canUpgrade, fetchHostDocSchemas, isOutdated } from '../../doc-schema/in
 import { IcCloud } from '../../icons.js'
 import { usePorch } from '../../lib/porch.js'
 import { useLoaded } from '../../lib/use-loaded.js'
-import { getDirtyDocIds } from '../../message-bus/handlers/crdt.js'
 import { appPath, type QueryInit } from '../../routes.js'
+import { useShellSyncState } from '../../sync/state.js'
 import { isPermissionError, useAppConfig } from '../../utils.js'
 import {
 	displayModeAtom,
@@ -69,10 +69,12 @@ import {
 	ItemListHeader,
 	ShareDialog,
 	Sidebar,
+	StorageNotice,
 	UploadProgress,
 	useListColumns
 } from './components/index.js'
 import { OutdatedNotice } from './components/OutdatedNotice.js'
+import { emptyTrash } from './empty-trash.js'
 import {
 	convertFileView,
 	useFileList,
@@ -83,6 +85,7 @@ import {
 } from './hooks/index.js'
 import { useCurrentFolder } from './hooks/useCurrentFolder.js'
 import { useFilesFilters } from './hooks/useFilesFilters.js'
+import { useStorageUsage } from './hooks/useStorageUsage.js'
 import { restoreOriginal } from './restore-original.js'
 import type { File, FileOps, ViewMode } from './types.js'
 import { isFileProcessing } from './types.js'
@@ -167,10 +170,8 @@ export function FilesApp() {
 			roleLevel(ctxRoles) >= ROLE_LEVELS.contributor
 
 	// Dirty (unsynced) CRDT documents
-	const [dirtyDocIds, setDirtyDocIds] = React.useState<Set<string>>(new Set())
-	React.useEffect(() => {
-		getDirtyDocIds().then(setDirtyDocIds)
-	}, [])
+	const { dirtyDocs } = useShellSyncState()
+	const dirtyDocIds = React.useMemo(() => new Set(dirtyDocs.map((d) => d.docId)), [dirtyDocs])
 
 	// Filter state lives in the URL
 	const { filters, effectiveScope, activeCount, setFilter, setScope, clearAll, toListQuery } =
@@ -285,6 +286,11 @@ export function FilesApp() {
 		const timer = setTimeout(uploadQueue.clearCompleted, 3000)
 		return () => clearTimeout(timer)
 	}, [uploadQueue.stats.pending, uploadQueue.stats.completed, uploadQueue.clearCompleted])
+
+	const { usage, refresh: refreshUsage } = useStorageUsage(
+		!isRemoteBrowsing,
+		uploadQueue.stats.pending > 0
+	)
 
 	// Sort files: pinned first (except in Recent/Trash), then folders, then regular files
 	const files = React.useMemo(() => {
@@ -564,25 +570,11 @@ export function FilesApp() {
 	const handleEmptyTrash = React.useCallback(
 		async function () {
 			if (!api) return
-
-			const res = await dialog.confirm(
-				t('Empty trash'),
-				t(
-					'Are you sure you want to permanently delete all files in trash? This action cannot be undone.'
-				),
-				{ color: 'error', confirmLabel: t('Empty trash') }
-			)
-			if (!res) return
-
-			try {
-				await api.trash.empty()
-			} catch (err) {
-				console.error('[Files] empty trash failed', err)
-				toast.error(friendlyError(t, err))
-			}
+			if (!(await emptyTrash(api, { confirm: dialog.confirm, toast, t }))) return
 			fileListData.refresh()
+			refreshUsage()
 		},
-		[api, dialog, t, toast, fileListData]
+		[api, dialog, t, toast, fileListData, refreshUsage]
 	)
 
 	const fileOps: FileOps = React.useMemo(() => {
@@ -820,6 +812,7 @@ export function FilesApp() {
 					multiSelect.clearSelection()
 				}
 				fileListData.refresh()
+				refreshUsage()
 			},
 
 			toggleStarred: async function toggleStarred(entryId: string) {
@@ -901,6 +894,8 @@ export function FilesApp() {
 					(id) => api.files.permanentDelete(id),
 					(ok, total) => t('{{ok}} of {{total}} deleted', { ok, total })
 				)
+				// Also after a failure: some may be deleted
+				refreshUsage()
 			},
 
 			toggleStarredBatch: async function toggleStarredBatch(
@@ -1001,7 +996,7 @@ export function FilesApp() {
 					fileListData.refresh()
 				} catch (err) {
 					console.error('Failed to duplicate file', err)
-					toast.error(t('Failed to duplicate file'))
+					toast.error(friendlyError(t, err))
 				}
 			},
 
@@ -1079,7 +1074,8 @@ export function FilesApp() {
 		pickNewVersion,
 		location.search,
 		location.key,
-		setLastOpened
+		setLastOpened,
+		refreshUsage
 	])
 
 	// Keyboard shortcuts
@@ -1221,6 +1217,7 @@ export function FilesApp() {
 							rooms={rooms}
 							onRoomChange={handleRoomChange}
 							starVersion={starVersion}
+							usage={usage}
 						/>
 					</Fcd.Filter>
 					<Fcd.Content
@@ -1250,6 +1247,13 @@ export function FilesApp() {
 									<Alert color="neutral" compact icon={<IcOffline />}>
 										{t('Showing cached data — you appear to be offline')}
 									</Alert>
+								)}
+								{usage && contextIdTag && (
+									<StorageNotice
+										key={contextIdTag}
+										idTag={contextIdTag}
+										usage={usage}
+									/>
 								)}
 								{auth && viewMode === 'browse' && shownNode && (
 									<OutdatedNotice

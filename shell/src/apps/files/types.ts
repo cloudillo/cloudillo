@@ -42,7 +42,8 @@ export interface File {
 	/** Kept by the conversion of this document (content id), opens read-only: its original, or the
 	 *  copy a restore discarded (`isKeptOriginal` tells them apart) */
 	keptFor?: string
-	/** Bytes of the original; absent for folders and live docs */
+	/** Bytes: a blob's original, or a live doc's last measured size (approximate); absent for
+	 *  folders. For live docs older servers send none, or the size of a preview image. */
 	size?: number
 	extra?: { dim?: [number, number] }
 	/** Room the file was posted in (`name` or `@tenant~name`); absent = open floor. */

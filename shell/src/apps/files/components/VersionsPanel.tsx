@@ -4,6 +4,7 @@
 import { type ApiClient, FetchError, type VersionPolicy, type VersionView } from '@cloudillo/core'
 import {
 	Button,
+	friendlyError,
 	HBox,
 	IcDownload,
 	IcInfo,
@@ -206,7 +207,7 @@ export function VersionsPanel({ file, fileOps, api }: VersionsPanelProps) {
 			toast.success(t('Version restored as a copy'))
 		} catch (err) {
 			console.error('Failed to restore version as a copy', err)
-			toast.error(t('Failed to restore version as a copy'))
+			toast.error(friendlyError(t, err))
 		} finally {
 			setVersionBusy(undefined)
 		}

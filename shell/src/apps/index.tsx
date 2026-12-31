@@ -54,6 +54,8 @@ import { useIdentityPush } from './useIdentityPush.js'
 
 // How long an app iframe may stay silent before the container shows its error state.
 const LOADING_TIMEOUT_MS = 15000
+// Of a title that an app, maybe untrusted, pushes; it goes into the browser tab's title
+const MAX_TITLE_LENGTH = 200
 
 interface MicrofrontendContainerProps {
 	className?: string
@@ -103,9 +105,10 @@ export function MicrofrontendContainer({
 	const signInNeeded = !!callerToken && !providedToken && auth === null
 	const setDocumentTitle = useSetAtom(documentTitleAtom)
 	const documentTitle = useAtomValue(documentTitleAtom)
-	// The app marks the document dirty while its writes are queued offline. The
-	// prompt lives here because an iframe's own `beforeunload` cannot reliably stop
-	// the shell tab from closing. Known gap: SPA navigation away gets no prompt.
+	// The app marks the document dirty while edits exist only in this tab: made offline,
+	// unconfirmed for 2 s, or in an embed (`guardUnsaved()` in `libs/core/src/unsaved-guard.ts`).
+	// The prompt lives here because an iframe's own `beforeunload` cannot reliably stop
+	// the shell tab from closing. `LeaveGuard` asks on navigation inside the shell.
 	const unloadGuard = !!resId && documentTitle.resId === resId && !!documentTitle.dirty
 	React.useEffect(() => {
 		if (!unloadGuard) return
@@ -234,6 +237,8 @@ export function MicrofrontendContainer({
 		setErrorMessage(undefined)
 		setErrorCode(undefined)
 		setRetryCount((c) => c + 1)
+		// The old frame can no longer clear its flag, and a new one pushes its own
+		setDocumentTitle((prev) => (prev.resId === resId ? { ...prev, dirty: false } : prev))
 		// Reset the iframe src to trigger reload
 		if (ref.current) {
 			const currentSrc = ref.current.src
@@ -244,7 +249,7 @@ export function MicrofrontendContainer({
 				}
 			}, 100)
 		}
-	}, [])
+	}, [resId, setDocumentTitle])
 
 	React.useEffect(
 		function onLoad() {
@@ -411,7 +416,9 @@ export function MicrofrontendContainer({
 								const sameRes = prev.resId === resId
 								return {
 									resId,
-									title: title ?? (sameRes ? prev.title : undefined),
+									title:
+										title?.slice(0, MAX_TITLE_LENGTH) ??
+										(sameRes ? prev.title : undefined),
 									dirty,
 									appManaged:
 										title !== undefined || (sameRes && !!prev.appManaged)

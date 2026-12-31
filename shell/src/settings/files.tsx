@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { activeContextAtom, isContextLeader, useContextAwareApi } from '../context/index.js'
 import { useBackgroundTask } from '../hooks/useBackgroundTask.js'
 import { SwitchRow, useSettings } from './settings.js'
+import { StoragePanel } from './storage-panel.js'
 
 const getVariantOptions = (t: TFunction) => [
 	{ value: 'tn', label: t('Thumbnail (tn)') },
@@ -130,6 +131,8 @@ export function FilesSettings() {
 
 	return (
 		<>
+			<StoragePanel />
+
 			<Panel
 				title={t('File Synchronization')}
 				description={t('Control which file variants are synchronized to your device')}

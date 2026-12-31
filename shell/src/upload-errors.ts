@@ -16,6 +16,10 @@ export const getUploadErrorMessages = (t: TFunction): Record<UploadErrorKind, st
 export function getUploadErrorMessage(t: TFunction, err: unknown): string {
 	const messages = getUploadErrorMessages(t)
 	if (err instanceof UploadError) {
+		// Also a 413, but not about the size of this file
+		if (err.apiErrorCode === 'E-FILE-QUOTA') {
+			return t('Storage is full. Free up some space and try again.')
+		}
 		if (err.kind === 'invalid_response' && err.detail) return err.detail
 		return messages[err.kind]
 	}

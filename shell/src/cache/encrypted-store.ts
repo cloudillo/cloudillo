@@ -9,6 +9,8 @@
  * the clear for offline queries.
  */
 
+import { isLiveDoc } from '@cloudillo/core'
+
 import { DATA_CACHE_DB, openDb, openedDb } from '../../shared/idb.js'
 import { reportKeyUnavailable } from '../auth/key-signal.js'
 import { readSwKeyCookie } from '../pwa/cookie.js'
@@ -264,8 +266,6 @@ export async function clearAll(): Promise<void> {
 // EVICTION
 // ============================================
 
-const LIVE_DOC_TYPES = new Set(['CRDT', 'RTDB'])
-
 /**
  * Trim `storeName` back to `target` records, oldest first.
  *
@@ -359,7 +359,7 @@ export async function evictIfNeeded(protectedContext?: string): Promise<void> {
 			const scopeId = storeName === 'files' ? record.ownerIdTag : record.contextIdTag
 			if (protectedContext && scopeId === protectedContext) return true
 			// Live documents (CRDT/RTDB) are held back for the second pass.
-			return storeName === 'files' && LIVE_DOC_TYPES.has(record.fileTp ?? '')
+			return storeName === 'files' && isLiveDoc({ fileType: record.fileTp })
 		})
 	}
 

@@ -17,6 +17,8 @@ const OLD = 'old-epoch-1'
 const NEW = 'new-epoch-1'
 /** An update of this byte takes long to encrypt, as a large one does */
 const SLOW = 99
+/** An update of this byte cannot be decrypted, as after the loss of its key */
+const UNREADABLE = 98
 const win = { postMessage: () => {} } as unknown as Window
 /** A second tab that may write */
 const other = { postMessage: () => {} } as unknown as Window
@@ -26,6 +28,8 @@ type Range = { lower: string; upper: string }
 type Request = { result?: unknown; onsuccess?: () => void }
 
 let stores: Record<string, Map<string, unknown>>
+/** Whether this browser has a cache database */
+let hasDb = true
 /** Fails every `put`, and so aborts its transaction */
 let failPut = false
 /** Transactions run one after the other, as IndexedDB runs overlapping ones */
@@ -40,10 +44,14 @@ const database = {
 			oncomplete: undefined as (() => void) | undefined,
 			onabort: undefined as (() => void) | undefined,
 			objectStore(name: string) {
-				const keys = (k: string | Range) =>
+				const keys = (k?: string | Range) =>
 					typeof k === 'string'
-						? [k]
-						: [...stores[name].keys()].filter((key) => key >= k.lower && key <= k.upper)
+						? [k].filter((key) => stores[name].has(key))
+						: !k
+							? [...stores[name].keys()]
+							: [...stores[name].keys()].filter(
+									(key) => key >= k.lower && key <= k.upper
+								)
 				const run = (op: () => unknown) => {
 					const req: Request = {}
 					requests.push(() => {
@@ -63,7 +71,7 @@ const database = {
 					get: (key: string) => run(() => stores[name].get(key)),
 					getAll: (range: Range) =>
 						run(() => keys(range).map((k) => stores[name].get(k))),
-					getAllKeys: (range: Range) => run(() => keys(range)),
+					getAllKeys: (range?: Range) => run(() => keys(range)),
 					delete: (k: string | Range) =>
 						run(() => {
 							for (const key of keys(k)) stores[name].delete(key)
@@ -91,18 +99,26 @@ const database = {
 const idb = await import('../../shared/idb.js')
 jest.unstable_mockModule('../../shared/idb.js', () => ({
 	...idb,
-	openedDb: () => Promise.resolve(database)
+	openedDb: () => (hasDb ? Promise.resolve(database) : undefined)
 }))
+// No key, so a missing database is not created
+jest.unstable_mockModule('../pwa/cookie.js', () => ({ readSwKeyCookie: () => null }))
 jest.unstable_mockModule('../cache/crypto.js', () => ({
 	encryptBinary: async (data: Uint8Array) => {
 		if (data[0] === SLOW) await new Promise((resolve) => setTimeout(resolve, 20))
 		return data
 	},
-	decryptBinary: async (data: Uint8Array) => data
+	decryptBinary: async (data: Uint8Array) => (data[0] === UNREADABLE ? null : data)
 }))
-const { initCrdtHandlers, releaseClientIdsForWindow, takeLostDrop } = await import(
-	'../message-bus/handlers/crdt.js'
-)
+const {
+	discardUnsynced,
+	getDirtyDocIds,
+	getDirtyDocs,
+	initCrdtHandlers,
+	onDirtyDocsChange,
+	releaseClientIdsForWindow,
+	takeLostDrop
+} = await import('../message-bus/handlers/crdt.js')
 
 type Handler = (msg: unknown, source: unknown) => Promise<void>
 let handlers: Map<string, Handler>
@@ -113,11 +129,12 @@ const real = globals.map((name) => Object.getOwnPropertyDescriptor(globalThis, n
 
 beforeEach(() => {
 	stores = { cache: new Map(), clientids: new Map() }
+	hasDb = true
 	failPut = false
 	handlers = new Map()
 	Object.defineProperty(globalThis, 'indexedDB', {
 		configurable: true,
-		value: { deleteDatabase: () => ({}) }
+		value: { deleteDatabase: () => ({}), databases: async () => [] }
 	})
 	Object.defineProperty(globalThis, 'IDBKeyRange', {
 		configurable: true,
@@ -167,6 +184,7 @@ const append = (byte: number, extra = {}, source = win) =>
 	send('append', { update: new Uint8Array([byte]), clientId: 7, clock: byte, ...extra }, source)
 const compact = (byte: number, extra = {}, source = win) =>
 	send('compact', { state: new Uint8Array([byte]), ...extra }, source)
+const confirm = (marks: string[], source = win) => send('confirm', { marks }, source)
 const drop = (epoch?: string, source = win) => send('drop', { epoch }, source)
 
 /** The first byte of every cached update. The window knows these from then on, as after any read. */
@@ -228,6 +246,27 @@ describe('a compact deletes only the log rows its tab knows', () => {
 		await compact(4, { synced: true, clearDirty: true }, other)
 		expect(await cached()).toEqual([4])
 		expect(isDirty()).toBe(false)
+	})
+
+	it('and keeps what another tab has compacted since its read', async () => {
+		expect(await cached(undefined, other)).toEqual([])
+		await append(1, { mark: 'none:sent:a' })
+		await compact(2)
+		// The other tab has never seen the edit
+		await compact(3, {}, other)
+		expect(await cached()).toEqual([2, 3])
+		await compact(4)
+		expect(await cached()).toEqual([4])
+	})
+
+	it('and replaces the state of an older shell once it knows that', async () => {
+		stores.cache.set(`${DOC}|none:state`, new Uint8Array([1]))
+		stores.cache.set(`${DOC}:epoch`, 'none')
+		await compact(2)
+		expect(await cached()).toEqual([1, 2])
+		await compact(3)
+		expect(await cached()).toEqual([3])
+		expect(stores.cache.has(`${DOC}|none:state`)).toBe(false)
 	})
 
 	it('and none once the tab is closed', async () => {
@@ -428,6 +467,268 @@ describe('a drop', () => {
 			expect(await cached(NEW)).toEqual([5])
 			expect(await cached()).toEqual([5])
 		}
+	})
+})
+
+describe('an append answers whether the update was written', () => {
+	it('true when it was, but not for a dropped epoch', async () => {
+		expect((await append(1, { epoch: OLD }))?.data).toBe(true)
+		await drop(OLD)
+		expect((await append(2, { epoch: OLD }))?.data).toBe(false)
+		expect((await append(3, { epoch: OLD, offline: true }))?.data).toBe(false)
+	})
+
+	it('false without a database', async () => {
+		hasDb = false
+		expect((await append(1))?.data).toBe(false)
+		expect(stores.cache.size).toBe(0)
+	})
+})
+
+it('a read tells whether the cache has unsynced edits', async () => {
+	const dirty = async () => ((await send('read', {})) as { data: { dirty?: boolean } }).data.dirty
+	expect(await dirty()).toBe(false)
+	await append(1)
+	expect(await dirty()).toBe(false)
+	await append(2, { offline: true })
+	expect(await dirty()).toBe(true)
+})
+
+describe('the mark of an edit', () => {
+	const [A, B] = ['none:sent:a', 'none:sent:b-_1']
+	const rows = () => [...stores.cache.keys()].filter((k) => k.includes(':sent:')).sort()
+	const read = async (source = win) =>
+		((await send('read', {}, source)) as { data: { dirty?: boolean; marks?: string[] } }).data
+
+	it('counts as unsynced until that very edit is confirmed, by any tab', async () => {
+		await append(1, { mark: A })
+		await append(2, { mark: B })
+		expect(isDirty()).toBe(false)
+		expect(await read()).toMatchObject({ dirty: true, marks: [A, B] })
+		expect(await getDirtyDocs()).toEqual(new Map([[DOC, 'quillo']]))
+
+		await confirm([A])
+		expect(rows()).toEqual([`${DOC}|${B}`])
+		expect(await getDirtyDocIds()).toEqual(new Set([DOC]))
+		await confirm([B], other)
+		expect(await read()).toMatchObject({ dirty: false, marks: [] })
+		expect(await getDirtyDocs()).toEqual(new Map())
+		// No compact was needed
+		expect(await cached()).toEqual([1, 2])
+	})
+
+	it('stays through every compact', async () => {
+		await append(1, { mark: A })
+		await append(2, { offline: true })
+		await compact(3, { clearDirty: true })
+		expect(rows()).toHaveLength(1)
+		// The flag of an older app is another matter
+		expect(isDirty()).toBe(false)
+	})
+
+	it('names its epoch', async () => {
+		const [old, now] = [`${OLD}:sent:a`, `${NEW}:sent:a`]
+		await append(1, { epoch: OLD, mark: old })
+		await append(2, { epoch: NEW, mark: now })
+		await confirm([now])
+		expect(rows()).toEqual([`${DOC}|${old}`])
+	})
+
+	it('is written and removed in the order sent, however long it takes to encrypt', async () => {
+		await Promise.all([append(SLOW, { mark: A }), confirm([A])])
+		expect(rows()).toEqual([])
+	})
+
+	it('replaces the flag of older apps, which a read hands out as a mark too', async () => {
+		await append(1, { offline: true, mark: A })
+		expect(isDirty()).toBe(false)
+		await append(2, { offline: true })
+		expect(isDirty()).toBe(true)
+		const { marks } = await read()
+		expect(marks?.sort()).toEqual(['none:dirty', A])
+		await confirm(marks ?? [])
+		expect(await getDirtyDocs()).toEqual(new Map())
+	})
+
+	it('is lost with a drop, which reports it, also when it comes later', async () => {
+		await append(1, { epoch: OLD, mark: `${OLD}:sent:a` })
+		expect((await drop(OLD))?.data).toBe(true)
+		expect(rows()).toEqual([])
+		expect((await drop(NEW))?.data).toBe(false)
+		await append(2, { epoch: NEW, mark: `${NEW}:sent:b` })
+		expect((await drop(NEW))?.data).toBe(true)
+	})
+
+	it('is never one of a reader', async () => {
+		await append(1, { mark: A }, reader)
+		expect(rows()).toEqual([])
+		expect(await read(reader)).toMatchObject({ dirty: false, marks: [] })
+	})
+
+	it.each([
+		'',
+		'none:dirty',
+		'none:state',
+		'none:log:a',
+		'none:sent:',
+		'none:sent:a:b',
+		`${OLD}:sent:a`,
+		'none:sent:a|b',
+		'none:sent:a\n'
+	])('is refused with an append when it is %j', async (mark) => {
+		await send(
+			'append',
+			{ update: new Uint8Array([1]), clientId: 7, clock: 1, mark },
+			win,
+			mark === ''
+		)
+		expect(rows()).toEqual([])
+		expect(await cached()).toEqual(mark === '' ? [1] : [])
+	})
+
+	it('that is none removes nothing', async () => {
+		await compact(1, { synced: true })
+		await append(2, { mark: A })
+		await drop(OLD)
+		const before = [...stores.cache.keys()]
+		await confirm([
+			...before.map((key) => key.slice(DOC.length + 1)).filter((m) => m !== A),
+			`${DOC}|${A}`,
+			'none:sent:',
+			'none',
+			''
+		])
+		expect([...stores.cache.keys()]).toEqual(before)
+	})
+
+	it('is not handed out while an update cannot be read, but the cache counts as dirty', async () => {
+		await append(1, { mark: A })
+		await append(UNREADABLE, { mark: B }, other)
+		expect(await read()).toMatchObject({ dirty: true, marks: [] })
+		expect(await cached()).toEqual([1])
+		// Nor may a compact delete the one the app never got
+		await compact(2)
+		expect([...stores.cache.values()]).toContainEqual(new Uint8Array([UNREADABLE]))
+		expect(rows()).toHaveLength(2)
+	})
+})
+
+describe('the dirty documents', () => {
+	it('come with the app that made the edits', async () => {
+		await append(1)
+		expect(await getDirtyDocs()).toEqual(new Map())
+		await append(2, { offline: true })
+		expect(await getDirtyDocs()).toEqual(new Map([[DOC, 'quillo']]))
+		expect(await getDirtyDocIds()).toEqual(new Set([DOC]))
+	})
+})
+
+describe('a dirty listener', () => {
+	const changed = jest.fn()
+	let off: () => void
+	beforeEach(() => {
+		changed.mockClear()
+		off = onDirtyDocsChange(changed)
+	})
+	afterEach(() => off())
+
+	it('hears of the first offline append only', async () => {
+		await append(1)
+		expect(changed).not.toHaveBeenCalled()
+		await append(2, { offline: true })
+		expect(changed).toHaveBeenCalledTimes(1)
+		await append(3, { offline: true })
+		await append(4)
+		expect(changed).toHaveBeenCalledTimes(1)
+	})
+
+	it('hears of each mark, and of its removal', async () => {
+		await append(1, { mark: 'none:sent:a' })
+		await append(2, { mark: 'none:sent:b' })
+		expect(changed).toHaveBeenCalledTimes(2)
+		await confirm(['none:sent:a', 'none:sent:b'])
+		await confirm(['none:sent:a'])
+		expect(changed).toHaveBeenCalledTimes(3)
+	})
+
+	it('hears of a compact that clears the flag, not of one that leaves it', async () => {
+		await append(1, { offline: true })
+		changed.mockClear()
+		await compact(2)
+		expect(changed).not.toHaveBeenCalled()
+		await compact(3, { synced: true, clearDirty: true })
+		expect(changed).toHaveBeenCalledTimes(1)
+		// Clean already
+		await compact(4, { synced: true, clearDirty: true })
+		expect(changed).toHaveBeenCalledTimes(1)
+	})
+
+	it('hears of the drop of a dirty cache only', async () => {
+		await append(1, { epoch: OLD })
+		await drop(OLD)
+		expect(changed).not.toHaveBeenCalled()
+		await append(2, { epoch: NEW, offline: true })
+		changed.mockClear()
+		await drop(NEW)
+		expect(changed).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('discardUnsynced', () => {
+	const realLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+	let held: string[]
+	const changed = jest.fn()
+	let off: () => void
+	beforeEach(async () => {
+		held = []
+		Object.defineProperty(navigator, 'locks', {
+			configurable: true,
+			value: { query: async () => ({ held: held.map((name) => ({ name })), pending: [] }) }
+		})
+		await compact(1, { epoch: NEW, synced: true })
+		await append(2, { epoch: NEW, offline: true })
+		changed.mockClear()
+		off = onDirtyDocsChange(changed)
+	})
+	afterEach(() => {
+		off()
+		if (realLocks) Object.defineProperty(navigator, 'locks', realLocks)
+		else Reflect.deleteProperty(navigator, 'locks')
+	})
+
+	it("deletes the writers' cache in every epoch, and nothing else", async () => {
+		await append(3, { epoch: OLD, offline: true })
+		await drop('gone-epoch-1')
+		await compact(5, { epoch: NEW, synced: true }, reader)
+		await append(6, { epoch: NEW, clientId: 8 }, reader)
+		stores.cache.set(`${DOC}2|none:dirty`, true)
+		stores.clientids.set(`${DOC}2:7`, 1)
+		changed.mockClear()
+
+		expect(await discardUnsynced(DOC)).toBe('done')
+		expect(changed).toHaveBeenCalledTimes(1)
+		expect([...stores.cache.keys()].filter((k) => !k.startsWith(`${DOC}#ro`)).sort()).toEqual([
+			`${DOC}2|none:dirty`,
+			`${DOC}|gone-epoch-1:gone`
+		])
+		expect([...stores.clientids.keys()].sort()).toEqual([`${DOC}#ro:8`, `${DOC}2:7`])
+		expect(await cached(undefined, reader)).toEqual([5, 6])
+	})
+
+	it('refuses while a tab has the document open', async () => {
+		held = [`yjs:${DOC}:7`]
+		expect(await discardUnsynced(DOC)).toBe('open')
+		expect(changed).not.toHaveBeenCalled()
+		expect(await cached()).toEqual([1, 2])
+		expect(isDirty(NEW)).toBe(true)
+
+		held = [`yjs:${DOC}2:7`]
+		expect(await discardUnsynced(DOC)).toBe('done')
+	})
+
+	it('fails without a database', async () => {
+		hasDb = false
+		await expect(discardUnsynced(DOC)).rejects.toThrow()
 	})
 })
 

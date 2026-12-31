@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { effectiveContentType, type FileView } from '@cloudillo/core'
+import { effectiveContentType, type FileView, isLiveDoc } from '@cloudillo/core'
 import { LoadingSpinner } from '@cloudillo/react'
 import * as React from 'react'
 
@@ -37,16 +37,14 @@ export interface RenderSharedAppOpts {
  */
 export function renderSharedApp(file: FileView, opts: RenderSharedAppOpts): React.ReactNode | null {
 	const { token, idTag, access, tokenReadOnly, refId, appConfig, guestName, params } = opts
-	const fileType = file.fileType || 'BLOB'
 	// A BLOB opens only in a flagged-untrusted viewer app (see `blobViewerAppId`); a CRDT/RTDB
 	// document never does (the viewer would get a share token of unknown scope for it)
 	const crdtId = appConfig && resolveAppId(file.contentType, appConfig.mime)
-	const appId =
-		fileType === 'CRDT' || fileType === 'RTDB'
-			? crdtId && !isFlaggedUntrusted(crdtId)
-				? crdtId
-				: undefined
-			: blobViewerAppId(effectiveContentType(file.contentType, file.fileName), appConfig)
+	const appId = isLiveDoc(file)
+		? crdtId && !isFlaggedUntrusted(crdtId)
+			? crdtId
+			: undefined
+		: blobViewerAppId(effectiveContentType(file.contentType, file.fileName), appConfig)
 	if (!appId) return null
 	const app = appConfig?.apps.find((a) => a.id === appId)
 	if (!app) return null

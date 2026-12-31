@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
+import { isLiveDoc } from '@cloudillo/core'
 import {
 	Button,
 	FileTile,
 	IcInfo,
 	IcNoAccess,
 	Icon,
+	IcUnsynced,
 	InlineEditForm,
 	Text,
 	VBox
@@ -15,16 +17,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
-import {
-	IcLive,
-	IcPinned,
-	IcProcessing,
-	IcReadOnly,
-	IcStar,
-	IcUnstar,
-	IcUnsynced
-} from '../../../icons.js'
-import { formatBytes } from '../../../utils.js'
+import { IcLive, IcPinned, IcProcessing, IcReadOnly, IcStar, IcUnstar } from '../../../icons.js'
 import {
 	type File,
 	type FileOps,
@@ -43,6 +36,7 @@ import {
 	isKeptOriginal,
 	toAppAccess
 } from '../utils.js'
+import { FileSize } from './FileSize.js'
 import { FormatTag } from './FormatTag.js'
 import { LocationChip } from './LocationChip.js'
 
@@ -118,7 +112,7 @@ export const ItemGrid = React.memo(function ItemGrid({
 	const isManagedView = viewMode === 'managed' || file.parentId === MANAGED_FOLDER_ID
 	const isPinned = file.userData?.pinned ?? false
 	const isStarred = file.userData?.starred ?? false
-	const isLive = file.fileType === 'CRDT' || file.fileType === 'RTDB'
+	const isLive = isLiveDoc(file)
 	const smartTimestamp = getSmartTimestamp(file)
 	const isDirect = !file.visibility || file.visibility === 'direct'
 
@@ -133,7 +127,13 @@ export const ItemGrid = React.memo(function ItemGrid({
 	const meta = (
 		<VBox gap={1}>
 			<Text size="sm" truncate>
-				{file.size != null ? `${formatBytes(file.size)} · ${timeLabel}` : timeLabel}
+				{file.size != null && (
+					<>
+						<FileSize file={file} />
+						{' · '}
+					</>
+				)}
+				{timeLabel}
 			</Text>
 			{/* Parent folder context — shown only in hierarchy-agnostic views
 			    or during cross-folder search. */}

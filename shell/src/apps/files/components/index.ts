@@ -19,6 +19,8 @@ export { ItemGrid } from './ItemGrid.js'
 export type { ShareDialogProps } from './ShareDialog.js'
 export { ShareDialog } from './ShareDialog.js'
 export { Sidebar } from './Sidebar.js'
+export type { StorageNoticeProps } from './StorageNotice.js'
+export { StorageNotice } from './StorageNotice.js'
 export { TagsCell } from './TagsCell.js'
 export { UploadProgress } from './UploadProgress.js'
 // vim: ts=4

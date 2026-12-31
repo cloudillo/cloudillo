@@ -87,7 +87,7 @@ describe.each([false, true])('open already pending: %s', (isPending) => {
 		for (const [op, payload] of requests) {
 			expect(await send(op, payload)).toMatchObject({ ok: true })
 		}
-		expect((await send('read', {}))?.data).toEqual([])
+		expect((await send('read', {}))?.data).toEqual(Object.assign([], { marks: [] }))
 		expect(await getDirtyDocIds()).toEqual(new Set())
 		expect(warn.mock.calls.length).toBeLessThanOrEqual(1)
 		warn.mockRestore()

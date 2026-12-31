@@ -32,6 +32,7 @@ import {
 	IcUnpin,
 	IcUnstar
 } from '../../../icons.js'
+import { ShellSyncIndicator } from '../../../sync/ShellSyncIndicator.js'
 import { DrawerToggle } from '../../../ui/DrawerToggle.js'
 import { useBarSearch } from '../../../ui/use-bar-search.js'
 import { useFileAccess } from '../hooks/useFileAccess.js'
@@ -368,6 +369,7 @@ export function FilesBar({
 			<DocBar
 				title={title}
 				state={title ? 'ready' : 'loading'}
+				status={selecting ? undefined : <ShellSyncIndicator />}
 				owner={remote && { idTag: remote.ownerIdTag, name: root?.ownerName }}
 				showOwner={!!remote && !selecting}
 				start={

@@ -81,7 +81,7 @@ afterEach(() => {
 
 async function send(type: string, docId: string, extra = {}, source: Window = win) {
 	const bytes = new Uint8Array([1])
-	const payload = { docId, update: bytes, state: bytes, clientId: 1, clock: 1 }
+	const payload = { docId, update: bytes, state: bytes, clientId: 1, clock: 1, marks: [] }
 	await handlers.get(type)?.({ id: 1, payload, ...extra }, source)
 	return response
 }
@@ -91,7 +91,8 @@ const TYPES = [
 	'crdt:cache.read.req',
 	'crdt:cache.append.req',
 	'crdt:cache.compact.req',
-	'crdt:cache.drop.req'
+	'crdt:cache.drop.req',
+	'crdt:cache.confirm.req'
 ]
 const child = { relayed: true, relayedFrom: '_embed:n1' }
 const writingChild = { relayed: true, relayedFrom: '_embed:n2' }
@@ -144,25 +145,31 @@ it('is refused for a window that is no app', async () => {
 
 describe('the answer to a refused request', () => {
 	it('lets the app open the document without a cache', async () => {
-		expect(await send('crdt:cache.read.req', 'x.example:f1')).toMatchObject({
-			ok: true,
-			data: []
-		})
+		const read = await send('crdt:cache.read.req', 'x.example:f1')
+		expect(read).toMatchObject({ ok: true, data: expect.any(Array) })
+		expect(read?.data).toHaveLength(0)
+		// Tells it from an older shell, whose answer has no `marks` either
+		expect(read?.data).toHaveProperty('refused', true)
+		const allowed = await send('crdt:cache.read.req', OWN)
+		expect(allowed?.data).toBeDefined()
+		expect(allowed?.data).not.toHaveProperty('refused')
 		expect(await send('crdt:clientid.req', 'x.example:f1')).toMatchObject({
 			ok: true,
 			data: { clientId: expect.any(Number) }
 		})
 	})
 
-	it.each(['crdt:cache.append.req', 'crdt:cache.compact.req', 'crdt:cache.drop.req'])(
-		'is an error for %s',
-		async (type) => {
-			expect(await send(type, 'x.example:f1')).toMatchObject({
-				ok: false,
-				error: 'Not allowed'
-			})
-		}
-	)
+	it.each([
+		'crdt:cache.append.req',
+		'crdt:cache.compact.req',
+		'crdt:cache.drop.req',
+		'crdt:cache.confirm.req'
+	])('is an error for %s', async (type) => {
+		expect(await send(type, 'x.example:f1')).toMatchObject({
+			ok: false,
+			error: 'Not allowed'
+		})
+	})
 })
 
 // vim: ts=4

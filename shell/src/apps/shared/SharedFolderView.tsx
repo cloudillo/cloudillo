@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { createApiClient, DEFAULT_UPLOAD_PROFILE, type FileView, getFileUrl } from '@cloudillo/core'
+import {
+	createApiClient,
+	DEFAULT_UPLOAD_PROFILE,
+	type FileView,
+	getFileUrl,
+	isLiveDoc
+} from '@cloudillo/core'
 import { getJwtTimes } from '@cloudillo/core/jwt'
 import {
 	Button,
@@ -446,7 +452,7 @@ export function SharedFolderView({
 		}
 		// Collaborative docs need a guest name for awareness; prompt lazily if
 		// we don't have one yet (folder shares skip the top-level prompt).
-		if ((fileType === 'CRDT' || fileType === 'RTDB') && !folderGuestName) {
+		if (isLiveDoc(file) && !folderGuestName) {
 			setPendingAppFile(file)
 			return
 		}
@@ -476,8 +482,7 @@ export function SharedFolderView({
 
 	// Opened a child file: render the viewer / app with a back action to the listing.
 	if (openFile) {
-		const fileType = openFile.fileType || 'BLOB'
-		const isAppDoc = fileType === 'CRDT' || fileType === 'RTDB'
+		const isAppDoc = isLiveDoc(openFile)
 		// A doc opens in its app at the share's level. A BLOB stays in the inline viewer: the
 		// folder-wide token must not reach the untrusted viewer app, and the backend refuses to
 		// narrow a scoped token to one file (`post_access_token`, bare-session branch).

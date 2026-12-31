@@ -18,7 +18,8 @@ import { jest } from '@jest/globals'
 import { act, renderHook, waitFor } from '@testing-library/react'
 // Statically imported, not pulled in from inside the mock factory below: a
 // dynamic import there runs while this module is still linking.
-import { atom } from 'jotai'
+import { atom, createStore, Provider } from 'jotai'
+import * as React from 'react'
 
 import type { DocInfoResolver } from '../message-bus/handlers/docinfo.js'
 
@@ -112,6 +113,8 @@ jest.unstable_mockModule('../utils.js', () => ({
 }))
 
 const { useDocInfo } = await import('../apps/useDocInfo.js')
+const { documentTitleAtom } = await import('../title.js')
+const { fileViewUpdateAtom } = await import('../context/index.js')
 
 function row(fileId: string, fileName: string) {
 	return {
@@ -184,6 +187,25 @@ describe('useDocInfo rename', () => {
 		await expect(renameOnRegisterResult).resolves.toMatchObject({ ok: false })
 		expect(updates).toEqual([])
 	})
+})
+
+it('keeps the dirty flag when the file name changes', async () => {
+	const store = createStore()
+	const { result } = renderHook(() => useDocInfo(DOC_A), {
+		wrapper: ({ children }: React.PropsWithChildren) => (
+			<Provider store={store}>{children}</Provider>
+		)
+	})
+	await waitFor(() => expect(result.current?.state).toBe('ready'))
+	act(() => store.set(documentTitleAtom, (prev) => ({ ...prev, dirty: true })))
+
+	// Renamed in another tab: the Files list update makes the hook fetch the row again
+	const renamed = row('f1~aaa', 'Renamed A')
+	rows.set('f1~aaa', renamed)
+	act(() => store.set(fileViewUpdateAtom, { version: 1, file: renamed as never }))
+	await waitFor(() => expect(result.current?.fileName).toBe('Renamed A'))
+
+	expect(store.get(documentTitleAtom)).toEqual({ resId: DOC_A, title: 'Renamed A', dirty: true })
 })
 
 /**

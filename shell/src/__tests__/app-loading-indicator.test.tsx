@@ -110,6 +110,7 @@ describe('AppLoadingIndicator', () => {
 
 	it.each([
 		[4413, 'Document too large to sync'],
+		[4414, 'Storage is full'],
 		[4422, "Couldn't save your changes"],
 		[4429, "Couldn't save your changes"]
 	])('should map close code %s to "%s"', (code, text) => {

@@ -48,15 +48,7 @@ export const format = {
 	}
 }
 
-export function formatBytes(n: number): string {
-	const units = ['B', 'KB', 'MB', 'GB', 'TB']
-	let i = 0
-	while (n >= 1024 && i < units.length - 1) {
-		n /= 1024
-		i++
-	}
-	return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: i ? 1 : 0 }).format(n)} ${units[i]}`
-}
+export { formatBytes } from '@cloudillo/core'
 
 export function formatUnixTime(secs: number, fmt = 'YYYY-MM-DD'): string {
 	return dayjs(secs * 1000).format(fmt)

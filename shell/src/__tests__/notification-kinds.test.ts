@@ -9,6 +9,7 @@ import type { TFunction } from 'i18next'
 
 import { getKind, type KindOps, keepInUnread } from '../notifications/kinds.js'
 import { feedPath, filesPath, HOME_BASE, settingsPath } from '../routes.js'
+import { formatBytes } from '../utils.js'
 
 const t = ((key: string) => key) as unknown as TFunction
 
@@ -130,6 +131,22 @@ describe('action.FSHR', () => {
 		expect(
 			getKind('security.apikey.widen').href?.(notif('security.apikey.widen'), { base })
 		).toBe(settingsPath(base, 'keys'))
+	})
+
+	it('gives the storage used, and opens the active context’s Storage panel', () => {
+		const base = '/@comm.tld' as KindOps['base']
+		const kind = getKind('system.quota')
+		const fill = ((key: string, values: Record<string, unknown> = {}) =>
+			key.replace(/{{(\w+)}}/g, (_, name) => String(values[name]))) as unknown as TFunction
+		const body = (data: Notification['data']) =>
+			kind.render(notif('system.quota', { data }), fill).body
+		const used = 1.5 * 1024 ** 2
+		const quota = 2 * 1024 ** 3
+		expect(body({ percent: 95, used, quota })).toBe(
+			`${formatBytes(used)} of ${formatBytes(quota)}`
+		)
+		expect(body({ percent: 95 })).toBeUndefined()
+		expect(kind.href?.(notif('system.quota'), { base })).toBe(settingsPath(base, 'files'))
 	})
 
 	it('links to the home Shared view, even from a community', () => {

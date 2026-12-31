@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Szilárd Hajba
 // SPDX-License-Identifier: MPL-2.0
 
-import { getFileUrl } from '@cloudillo/core'
+import { formatFileSize, getFileUrl, isLiveDoc } from '@cloudillo/core'
 import {
 	Breadcrumbs,
 	Button,
@@ -29,7 +29,6 @@ import { useTranslation } from 'react-i18next'
 
 import { useCurrentContextIdTag } from '../../../context/index.js'
 import { IcStar, IcUnstar } from '../../../icons.js'
-import { formatBytes } from '../../../utils.js'
 import { useFileAccess } from '../hooks/useFileAccess.js'
 import { type FileOwnerScopeOverride, useFileOwnerScope } from '../hooks/useFileOwnerScope.js'
 import type { File, FileOps } from '../types.js'
@@ -271,9 +270,26 @@ export function DetailsPanel({
 	]
 
 	const dim = file.extra?.dim
+	const sizeLabel = formatFileSize(file)
+	const isLive = isLiveDoc(file)
 	const info: DescriptionListItem[] = [
-		...(file.size != null
-			? [{ key: 'size', term: t('Size'), description: formatBytes(file.size) }]
+		...(sizeLabel
+			? [
+					{
+						key: 'size',
+						term: t('Size'),
+						description: isLive ? (
+							<VBox>
+								<Text>{sizeLabel}</Text>
+								<Text size="sm" emphasis="muted">
+									{t('Approximate, updated after editing')}
+								</Text>
+							</VBox>
+						) : (
+							sizeLabel
+						)
+					}
+				]
 			: []),
 		...(dim
 			? [{ key: 'dim', term: t('Dimensions'), description: `${dim[0]} × ${dim[1]}` }]
@@ -298,10 +314,7 @@ export function DetailsPanel({
 				]
 			: [])
 	]
-	const subtitle = [
-		contentTypeLabel(t, file.contentType, file.fileType),
-		file.size != null && formatBytes(file.size)
-	]
+	const subtitle = [contentTypeLabel(t, file.contentType, file.fileType), sizeLabel]
 		.filter(Boolean)
 		.join(' · ')
 

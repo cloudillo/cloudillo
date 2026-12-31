@@ -5,6 +5,7 @@ import {
 	createApiClient,
 	FetchError,
 	type FileView,
+	isLiveDoc,
 	type RefAccessTokenResult
 } from '@cloudillo/core'
 import { Button, EmptyState, IcFileError, LoadingSpinner, useApi } from '@cloudillo/react'
@@ -94,10 +95,9 @@ export function SharedResourceView() {
 					}
 
 					const file = files[0]
-					const fileType = file.fileType || 'BLOB'
 
 					// For CRDT/RTDB files, always show guest name dialog
-					if (fileType === 'CRDT' || fileType === 'RTDB') {
+					if (isLiveDoc(file)) {
 						setState({ status: 'awaiting-name', tokenResult, file })
 					} else {
 						// BLOB / FLDR files don't need guest name
@@ -144,13 +144,13 @@ export function SharedResourceView() {
 			// Only CRDT/RTDB files open in a microfrontend app, so only they
 			// resolve an appId. BLOB/FLDR shares render inside this view and must
 			// keep appId='' so the menu item routes to /s/{refId} (layout.tsx).
-			const isAppDoc = fileType === 'CRDT' || fileType === 'RTDB'
+			const isAppDoc = isLiveDoc(file)
 			const appPath = isAppDoc ? appConfig?.mime[file.contentType] : undefined
 			const appId = appPath ? appPath.replace('/app/', '') : ''
 
 			// CRDT/RTDB documents open in microfrontend apps — require a registered app.
 			// BLOB/FLDR shares render inside this view, so they need no app mapping.
-			if (fileType === 'CRDT' || fileType === 'RTDB') {
+			if (isAppDoc) {
 				if (!appConfig || !appId) return
 			}
 
@@ -229,7 +229,7 @@ export function SharedResourceView() {
 	const contentType = file.contentType
 
 	// CRDT/RTDB files: open in microfrontend app
-	if (fileType === 'CRDT' || fileType === 'RTDB') {
+	if (isLiveDoc(file)) {
 		// Merge ref-stored params with URL query params (URL wins)
 		const refParams = new URLSearchParams(tokenResult.params || '')
 		const urlParams = new URLSearchParams(location.search)

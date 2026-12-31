@@ -47,8 +47,9 @@ import { KeyAccessError } from './auth/KeyAccessError.js'
 import { keyLossAtom } from './auth/key-loss.js'
 import { LogoutDialog } from './auth/LogoutDialog.js'
 import { serverLogout } from './auth/logout.js'
+import { useLogoutDialog } from './auth/useLogoutDialog.js'
 import { useTokenRenewal } from './auth/useTokenRenewal.js'
-import { type DirtyDocSummary, listDirtyDocs, wipeLocalData } from './auth/wipe-local-data.js'
+import { wipeLocalData } from './auth/wipe-local-data.js'
 import { BusinessCardDialog } from './components/BusinessCard/BusinessCardDialog.js'
 import { CameraCaptureDialog } from './components/CameraCapture/index.js'
 import { DocumentPicker } from './components/DocumentPicker/index.js'
@@ -304,20 +305,7 @@ function Header({ inert }: { inert?: boolean }) {
 		}
 	)
 
-	const [logoutDialogOpen, setLogoutDialogOpen] = React.useState(false)
-	const [logoutDirtyDocs, setLogoutDirtyDocs] = React.useState<DirtyDocSummary[]>([])
-
-	async function requestLogout() {
-		const dirty = await listDirtyDocs().catch((err) => {
-			console.error('[Logout] failed to list dirty docs:', err)
-			return [] as DirtyDocSummary[]
-		})
-		setLogoutDirtyDocs(dirty)
-		setLogoutDialogOpen(true)
-	}
-
-	async function performLogout(everywhere: boolean) {
-		setLogoutDialogOpen(false)
+	async function signOut(everywhere: boolean) {
 		const serverOk = await serverLogout(api, getApiKey, everywhere)
 		// Wipe local state regardless of server-side outcome — the user has
 		// asked to sign out, and a network failure shouldn't trap their data
@@ -335,6 +323,7 @@ function Header({ inert }: { inert?: boolean }) {
 			toastWarning(t('Could not sign out your other devices. Sign in and try again.'))
 		}
 	}
+	const logoutDialog = useLogoutDialog(signOut)
 
 	const setLoginInitData = useSetAtom(loginInitAtom)
 	const setFavorites = useSetAtom(favoritesAtom)
@@ -529,7 +518,7 @@ function Header({ inert }: { inert?: boolean }) {
 										icon={<IcLogout />}
 										label={t('Logout')}
 										color="error"
-										onClick={requestLogout}
+										onClick={logoutDialog.request}
 									/>
 									{versionFooter}
 								</Menu>
@@ -582,11 +571,12 @@ function Header({ inert }: { inert?: boolean }) {
 				onClose={() => setBusinessCardOpen(false)}
 			/>
 			<LogoutDialog
-				open={logoutDialogOpen}
+				open={logoutDialog.open}
 				idTag={auth?.idTag}
-				dirtyDocs={logoutDirtyDocs}
-				onCancel={() => setLogoutDialogOpen(false)}
-				onConfirm={performLogout}
+				dirtyDocs={logoutDialog.dirtyDocs}
+				busy={logoutDialog.busy}
+				onCancel={logoutDialog.cancel}
+				onConfirm={logoutDialog.confirm}
 			/>
 		</>
 	)

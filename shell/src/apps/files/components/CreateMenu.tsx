@@ -5,6 +5,7 @@ import {
 	AppIcon,
 	Button,
 	FAB,
+	friendlyError,
 	IcAdd,
 	IcCreateFolder,
 	IcUpload,
@@ -100,7 +101,7 @@ export function CreateMenu({
 			}
 		} catch (err) {
 			console.error('[Files] create failed', err)
-			toast.error(t('Failed to create document'))
+			toast.error(friendlyError(t, err))
 		}
 	}
 

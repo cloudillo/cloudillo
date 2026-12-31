@@ -6,6 +6,7 @@ import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useContextAwareApi } from '../../../context/index.js'
+import { getUploadErrorMessage } from '../../../upload-errors.js'
 
 export interface UploadItem {
 	id: string
@@ -154,6 +155,7 @@ export function useUploadQueue(options?: UseUploadQueueOptions) {
 					// Notify completion
 					onUploadComplete?.()
 				} catch (err) {
+					console.error('[Files] upload failed', err)
 					// Mark as error
 					setQueue((prev) =>
 						prev.map((item) =>
@@ -166,9 +168,7 @@ export function useUploadQueue(options?: UseUploadQueueOptions) {
 												? t(
 														'This file changed while you were uploading. Try again.'
 													)
-												: err instanceof Error
-													? err.message
-													: 'Upload failed'
+												: getUploadErrorMessage(t, err)
 									}
 								: item
 						)

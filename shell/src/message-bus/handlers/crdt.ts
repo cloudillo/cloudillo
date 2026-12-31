@@ -17,6 +17,8 @@
 import type {
 	CrdtCacheAppendReq,
 	CrdtCacheCompactReq,
+	CrdtCacheConfirmReq,
+	CrdtCacheData,
 	CrdtCacheDropReq,
 	CrdtCacheReadReq,
 	CrdtClientIdReq
@@ -161,8 +163,8 @@ export function migrateCacheRows(rows: [IDBValidKey, unknown][]): [string, unkno
 }
 
 /**
- * The legacy database could not be copied, so this page works without local persistence. Not retried
- * before the next page load: a cache that starts halfway through a session has a gap in its log.
+ * The legacy database could not be copied, so this page works without local persistence. Not
+ * retried before the next page load: a cache started mid-session has a gap in its log.
  */
 let copyFailed = false
 
@@ -276,7 +278,7 @@ function trackAllocation(appWindow: Window, docId: string, release: () => void):
  */
 export function releaseClientIdsForWindow(appWindow: Window): void {
 	// A closing compact that arrives after this deletes no log row: they are redundant, not lost
-	knownLogKeys.delete(appWindow)
+	knownKeys.delete(appWindow)
 	const windowMap = allocations.get(appWindow)
 	if (!windowMap) return
 
@@ -353,8 +355,17 @@ const NO_EPOCH = 'none'
  * refused by it.
  *
  * - `<docId>:epoch`: the epoch a cold open reads, as the app learns it only from the document
- * - `<docId>|<epoch>:state`, `…:log:<random>`, `…:dirty` (it has edits the server never received)
- * - `<docId>|<epoch>:gone`: dropped, as the server has replaced it; `true` if unsynced edits were lost
+ * - `<docId>|<epoch>:log:<random>`: an update, or the whole document as a compact wrote it. Rows
+ *   are only added and deleted, never overwritten: two tabs may compact at once, and neither has
+ *   the other's edits
+ * - `<docId>|<epoch>:state`: the document as older shells wrote it; the next compact replaces it
+ * - `<docId>|<epoch>:sent:<id>`: the mark of one edit, written with it and named by the app. Only
+ *   the server's confirmation of that very edit removes it, so a compact never does. The value is
+ *   the bus name of the app that made the edit, or `true` when that is not known
+ * - `<docId>|<epoch>:dirty`: one flag for all unsynced edits of apps that know no marks. Same value
+ * - `<docId>|<epoch>:gone`: replaced on the server, so dropped; `true` if unsynced edits were lost
+ *
+ * An app names a mark by what follows the `|`: `<epoch>:sent:<id>`, or `<epoch>:dirty`.
  *
  * This is the `<docId>|<epoch>` part. No file id, id tag or epoch holds a `|` (`FILE_ID_RE` and
  * `ID_TAG_RE` in `libs/types/src/types.ts`, `docEpoch` in `libs/crdt/src/crdt-persistence.ts`).
@@ -367,20 +378,30 @@ function logRange(rows: string): IDBKeyRange {
 	return IDBKeyRange.bound(`${rows}:log:`, `${rows}:log:\uffff`)
 }
 
+function sentRange(rows: string): IDBKeyRange {
+	return IDBKeyRange.bound(`${rows}:sent:`, `${rows}:sent:\uffff`)
+}
+
+/** An app may be untrusted, so a mark from it must not reach any other row */
+const MARK_RE = /^[A-Za-z0-9_-]+:(sent:[A-Za-z0-9_-]+|dirty)$/
+
 /**
- * The log keys each app window got from a read or wrote itself, by `epochRows()`: the state it sends
- * covers these, so its compact deletes them and no others. A relaying host frame is one window.
+ * The row keys each app window got from a read or wrote itself, by `epochRows()`: the state it
+ * sends covers these, so its compact deletes them and no others. A relaying host frame is one
+ * window.
  *
  * Per window, not per compact. When two compacts of a window overlap, the first also deletes
- * what only the second one's read returned; the second then writes it. Lost only if that one fails.
+ * what only the second one's read returned; the second then writes it. Lost if that one never
+ * comes: so `CrdtPersistence` runs one at a time. Older apps, and two embeds of one document in the
+ * same host, can still overlap.
  */
-const knownLogKeys = new WeakMap<Window, Map<string, Set<string>>>()
+const knownKeys = new WeakMap<Window, Map<string, Set<string>>>()
 
-function logKeysOf(appWindow: Window, rows: string): Set<string> {
-	let byRows = knownLogKeys.get(appWindow)
+function keysOf(appWindow: Window, rows: string): Set<string> {
+	let byRows = knownKeys.get(appWindow)
 	if (!byRows) {
 		byRows = new Map()
-		knownLogKeys.set(appWindow, byRows)
+		knownKeys.set(appWindow, byRows)
 	}
 	let keys = byRows.get(rows)
 	if (!keys) {
@@ -431,19 +452,34 @@ function writeEpoch(
 	})
 }
 
-/** Log an update. To a dropped epoch only the loss of an offline edit is noted. */
+/** Set the flag `key` (`:dirty` or `:sent:`) to `dirty`, or clear it with `false`; `changed` runs
+ *  only if it was not set, or not clear, before. */
+function setFlag(cache: IDBObjectStore, key: string, dirty: string | boolean, changed: () => void) {
+	const req = cache.get(key)
+	req.onsuccess = () => {
+		if (!!req.result === !!dirty) return
+		if (dirty) cache.put(dirty, key)
+		else cache.delete(key)
+		changed()
+	}
+}
+
+/** Log an update; resolves whether it was written. To a dropped epoch only the loss of an unsynced
+ *  edit is noted. `unsynced`: the mark of the edit, or `<epoch>:dirty` for one of an older app.
+ *  `appName`: the app of the document, kept with it. */
 async function cacheAppend(
 	appWindow: Window,
 	docId: string,
 	update: Uint8Array,
 	clientId: number,
 	clock: number,
-	offline: boolean,
-	epoch = NO_EPOCH
-): Promise<void> {
+	unsynced: string | undefined,
+	epoch = NO_EPOCH,
+	appName?: string
+): Promise<boolean> {
 	const database = await openDB()
-	// No local persistence — silently no-op (WebSocket sync handles delivery).
-	if (!database) return
+	// No local persistence: only WebSocket sync delivers it.
+	if (!database) return false
 
 	const encrypted = await encryptBinary(update)
 	if (!encrypted) throw new Error('Encryption unavailable')
@@ -453,29 +489,28 @@ async function cacheAppend(
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const key = `${rows}:log:${randomBase64url(6)}`
 		let logged = false
+		let flagged = false
 		try {
 			await writeEpoch(database, docId, epoch, (cache, gone, current, tx) => {
 				if (gone !== undefined) {
 					// Neither the cache nor the server has this edit
-					if (offline) cache.put(true, `${rows}:gone`)
+					if (unsynced) cache.put(true, `${rows}:gone`)
 					return
 				}
 				cache.add(encrypted, key)
 				logged = true
 				tx.objectStore(CLIENTIDS_STORE).put(clock, `${docId}:${clientId}`)
 				if (current === undefined) cache.put(epoch, `${docId}:epoch`)
-				// Only flag dirty when the update was produced while the WS
-				// was not synced; online updates are already on the server.
-				// Edge case: a brief network blip that drops an update before
-				// ACK but within a single frame (no 'status' → 'disconnected'
-				// event) escapes this flag. y-websocket's sync handshake
-				// resends on reconnect, so the dirty marker isn't strictly
-				// comprehensive — it's a logout-safety net, not the wire-level
-				// guarantee.
-				if (offline) cache.put(true, `${rows}:dirty`)
+				// In the same transaction: an edit is never in the log without its mark
+				if (unsynced) {
+					setFlag(cache, epochRows(docId, unsynced), appName ?? true, () => {
+						flagged = true
+					})
+				}
 			})
-			if (logged) logKeysOf(appWindow, rows).add(key)
-			return
+			if (flagged) notifyDirtyDocs()
+			if (logged) keysOf(appWindow, rows).add(key)
+			return logged
 		} catch (err) {
 			if (err instanceof DOMException && err.name === 'ConstraintError' && attempt < 2) {
 				continue
@@ -483,60 +518,78 @@ async function cacheAppend(
 			throw err
 		}
 	}
+	return false
 }
 
-/** The rows of `epoch`; without one, those of the epoch a cold open reads, if there is any */
-async function cacheRead(appWindow: Window, docId: string, epoch?: string): Promise<Uint8Array[]> {
+/** The rows of `epoch`; without one, those of the epoch a cold open reads, if there is any. */
+async function cacheRead(appWindow: Window, docId: string, epoch?: string): Promise<CrdtCacheData> {
 	const database = await openDB()
-	const results: Uint8Array[] = []
+	const results: CrdtCacheData = []
+	results.marks = []
 	// No local persistence — nothing cached to read.
 	if (!database) return results
 
-	// Read compacted state + all log entries in one transaction
+	// Everything in one transaction, so that the marks belong to these updates
 	let rows = ''
-	let state: ArrayBuffer | undefined
-	let logKeys: string[] = []
-	let logEntries: ArrayBuffer[] = []
+	const updates: [key: string, value: ArrayBuffer][] = []
+	const markKeys: string[] = []
 	await withCache(database, docId, 'readonly', (cache, current) => {
 		const from = epoch ?? current
 		if (from === undefined) return
 		rows = epochRows(docId, from)
 		const stateReq = cache.get(`${rows}:state`)
 		stateReq.onsuccess = () => {
-			state = stateReq.result as ArrayBuffer | undefined
+			if (stateReq.result) updates.push([`${rows}:state`, stateReq.result])
 		}
 		const keysReq = cache.getAllKeys(logRange(rows))
-		keysReq.onsuccess = () => {
-			logKeys = keysReq.result as string[]
-		}
 		const logReq = cache.getAll(logRange(rows))
 		logReq.onsuccess = () => {
-			logEntries = logReq.result as ArrayBuffer[]
+			const values = logReq.result as ArrayBuffer[]
+			for (const [i, value] of values.entries()) {
+				updates.push([keysReq.result[i] as string, value])
+			}
+		}
+		const dirtyReq = cache.get(`${rows}:dirty`)
+		dirtyReq.onsuccess = () => {
+			if (dirtyReq.result) markKeys.push(`${rows}:dirty`)
+		}
+		const sentReq = cache.getAllKeys(sentRange(rows))
+		sentReq.onsuccess = () => {
+			// Not a spread: too many arguments throw, and nothing limits the number of marks
+			for (const key of sentReq.result) markKeys.push(key as string)
 		}
 	})
 
-	const stateUpdate = state && (await decryptBinary(state))
-	if (stateUpdate) results.push(stateUpdate)
-	for (const [i, entry] of logEntries.entries()) {
-		const update = await decryptBinary(entry)
+	let unreadable = false
+	for (const [key, value] of updates) {
+		const update = await decryptBinary(value)
 		// The app never gets an unreadable one, so its compact must not delete it
-		if (!update) continue
+		if (!update) {
+			unreadable = true
+			continue
+		}
 		results.push(update)
-		logKeysOf(appWindow, rows).add(logKeys[i])
+		keysOf(appWindow, rows).add(key)
 	}
 
+	results.dirty = unreadable || markKeys.length > 0
+	// Any of the marks may stand for an unreadable edit, which the app could not send
+	if (!unreadable) results.marks = markKeys.map((key) => key.slice(docId.length + 1))
 	return results
 }
 
 /**
- * Replace the log rows of `epoch` that `appWindow` knows with `state`, unless the epoch was dropped.
- * What another tab logged since the window's last read stays. Never touches the rows of another epoch,
- * as a tab may still hold a document the server has replaced since. `synced`: the first compact after
- * the tab's server sync, from which on a cold open reads this epoch.
+ * Replace the rows of `epoch` that `appWindow` knows with `state`, unless the epoch was dropped.
+ * What another tab logged or compacted since the window's last read stays. Never touches the rows
+ * of another epoch, as a tab may still hold a document the server has replaced since. `synced`: the
+ * first compact after the tab's server sync, from which on a cold open reads this epoch.
  *
- * Such a compact of a replaced epoch may arrive late, before any drop, and point `:epoch` back. That
- * heals itself: the server refuses the next open (4410), which drops the epoch and loads again. The
- * rows of the new epoch are untouched.
+ * Such a compact of a replaced epoch may arrive late, before any drop, and point `:epoch` back.
+ * That heals itself: the server refuses the next open (4410), which drops the epoch and loads
+ * again. The rows of the new epoch are untouched.
+ *
+ * `clearDirty`, of apps that know no marks, clears the dirty flag only. The marks stay: they are
+ * for the app that confirms them.
  */
 async function cacheCompact(
 	appWindow: Window,
@@ -554,34 +607,47 @@ async function cacheCompact(
 	if (!encrypted) throw new Error('Encryption unavailable')
 
 	const rows = epochRows(docId, epoch)
-	const known = logKeysOf(appWindow, rows)
+	const known = keysOf(appWindow, rows)
 	// A read may add keys meanwhile, which `state` does not cover
 	const covered = new Set(known)
+	const added = `${rows}:log:${randomBase64url(6)}`
+	let written = false
+	let cleared = false
 	await writeEpoch(database, docId, epoch, (cache, gone, current) => {
 		if (gone !== undefined) return
-		cache.put(encrypted, `${rows}:state`)
+		// Fails on a key that exists, as rare as that is: the next compact tries again
+		cache.add(encrypted, added)
+		written = true
+		const stateReq = cache.getAllKeys(`${rows}:state`)
 		const keysReq = cache.getAllKeys(logRange(rows))
 		keysReq.onsuccess = () => {
 			let left = false
-			for (const key of keysReq.result as string[]) {
+			for (const key of [...stateReq.result, ...keysReq.result] as string[]) {
+				if (key === added) continue
 				if (covered.has(key)) cache.delete(key)
 				else left = true
 			}
 			// Post-sync recompact. A row that is left may be another tab's unsynced edit: the flag
-			// then stays until the next sync, rather than that edit getting lost unreported.
-			if (clearDirty && !left) cache.delete(`${rows}:dirty`)
+			// then stays until a compact covers it, rather than that edit getting lost unreported.
+			if (clearDirty && !left) {
+				setFlag(cache, `${rows}:dirty`, false, () => {
+					cleared = true
+				})
+			}
 		}
 		// Older apps never send `synced`: without a pointer no cold open would find their state
 		if (synced || current === undefined) cache.put(epoch, `${docId}:epoch`)
 	})
 	// Only now: after a failed write the next compact must still delete them
 	for (const key of covered) known.delete(key)
+	if (written) known.add(added)
+	if (cleared) notifyDirtyDocs()
 }
 
 /**
- * Drop `epoch`, which the server has replaced: the only thing that removes an epoch's rows. Resolves
- * `true` when edits of it that the server never received were lost, with this drop or since an earlier
- * one. `:gone` keeps that, so every stale tab that drops learns it, not only the first.
+ * Drop `epoch`, which the server has replaced: the only thing that removes an epoch's rows.
+ * Resolves `true` when edits of it that the server never received were lost, with this drop or
+ * since an earlier one. `:gone` keeps that, so every stale tab that drops learns it.
  */
 async function cacheDrop(docId: string, epoch = NO_EPOCH): Promise<boolean> {
 	const database = await openDB()
@@ -589,19 +655,41 @@ async function cacheDrop(docId: string, epoch = NO_EPOCH): Promise<boolean> {
 
 	const rows = epochRows(docId, epoch)
 	let lost = false
+	let cleared = false
 	await writeEpoch(database, docId, epoch, (cache, gone, current) => {
-		// Requests run in order: this reads the flag before it is deleted
+		// Requests run in order: these read the flags before they are deleted
 		const dirtyReq = cache.get(`${rows}:dirty`)
-		dirtyReq.onsuccess = () => {
-			lost = gone || !!dirtyReq.result
+		const sentReq = cache.getAllKeys(sentRange(rows))
+		sentReq.onsuccess = () => {
+			cleared = !!dirtyReq.result || sentReq.result.length > 0
+			lost = gone || cleared
 			cache.put(lost, `${rows}:gone`)
 		}
 		cache.delete(`${rows}:state`)
 		cache.delete(logRange(rows))
 		cache.delete(`${rows}:dirty`)
+		cache.delete(sentRange(rows))
 		if (current === epoch) cache.delete(`${docId}:epoch`)
 	})
+	if (cleared) notifyDirtyDocs()
 	return lost
+}
+
+/** The server has the edits with these marks: delete those, and no others. */
+async function cacheConfirm(docId: string, marks: string[]): Promise<void> {
+	const database = await openDB()
+	if (!database) return
+
+	let cleared = false
+	await withCache(database, docId, 'readwrite', (cache) => {
+		for (const mark of marks) {
+			if (!MARK_RE.test(mark)) continue
+			setFlag(cache, epochRows(docId, mark), false, () => {
+				cleared = true
+			})
+		}
+	})
+	if (cleared) notifyDirtyDocs()
 }
 
 /** The last write of each cache key, while it runs */
@@ -628,38 +716,100 @@ function inOrder<T>(key: string, write: () => Promise<T>): Promise<T> {
 // DIRTY FLAG QUERIES
 // ============================================
 
+const dirtyListeners = new Set<() => void>()
+
+function notifyDirtyDocs(): void {
+	for (const cb of dirtyListeners) cb()
+}
+
+/** Runs `cb` after this page, not another tab, set or cleared a dirty flag or mark */
+export function onDirtyDocsChange(cb: () => void): () => void {
+	dirtyListeners.add(cb)
+	return () => {
+		dirtyListeners.delete(cb)
+	}
+}
+
+/** The docId of a `<docId>|<epoch>:dirty` or `…:sent:<id>` key, or of `<docId>:dirty` in the legacy
+ *  database; `undefined` for any other key */
+function dirtyDocId(key: IDBValidKey): string | undefined {
+	return /^([^|]+)(?:\|[^|:]*:sent:[^|:]+|(?:\|[^|:]*)?:dirty)$/.exec(String(key))?.[1]
+}
+
 /**
- * Get document IDs that have unsynced local edits.
- * Returns docIds (format: "ownerTag:fileId") with dirty flag set.
+ * The documents with unsynced local edits: docId (`<ownerTag>:<fileId>`) → bus name of the app that
+ * made them, `undefined` when that is not known.
  */
-export async function getDirtyDocIds(): Promise<Set<string>> {
-	const dirty = new Set<string>()
+export async function getDirtyDocs(): Promise<Map<string, string | undefined>> {
+	const dirty = new Map<string, string | undefined>()
+	const add = (key: IDBValidKey, value?: unknown) => {
+		const docId = dirtyDocId(key)
+		if (docId === undefined) return
+		dirty.set(docId, typeof value === 'string' ? value : dirty.get(docId))
+	}
+	const isDirtyKey = (key: IDBValidKey) => dirtyDocId(key) !== undefined
 	try {
 		const database = await openDB()
-		let keys: IDBValidKey[] = []
 		if (database) {
-			keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+			await new Promise<void>((resolve, reject) => {
 				const tx = database.transaction(CACHE_STORE, 'readonly')
 				const store = tx.objectStore(CACHE_STORE)
-				const request = store.getAllKeys()
-				request.onsuccess = () => resolve(request.result)
-				request.onerror = () => reject(request.error)
+				const keysReq = store.getAllKeys()
+				keysReq.onsuccess = () => {
+					// Not `getAll()`: that would load every cached document
+					for (const key of keysReq.result.filter(isDirtyKey)) {
+						const req = store.get(key)
+						req.onsuccess = () => add(key, req.result)
+					}
+				}
+				tx.oncomplete = () => resolve()
+				tx.onabort = () => reject(tx.error)
 			})
 		} else if (copyFailed) {
 			// Unsynced edits not copied yet are still there
-			keys = await readLegacyKeys()
-		}
-		for (const key of keys) {
-			const k = String(key)
-			if (k.endsWith(':dirty')) {
-				// `<docId>|<epoch>:dirty`, or `<docId>:dirty` in the legacy database
-				dirty.add(k.slice(0, -6).split('|')[0])
-			}
+			for (const key of (await readLegacyKeys()).filter(isDirtyKey)) add(key)
 		}
 	} catch (err) {
 		console.warn('[CRDT] Could not list the documents with unsynced edits:', err)
 	}
 	return dirty
+}
+
+/** The ids of the documents with unsynced local edits */
+export async function getDirtyDocIds(): Promise<Set<string>> {
+	return new Set((await getDirtyDocs()).keys())
+}
+
+/**
+ * Delete the writers' cache of a document in every epoch, with its unsynced edits: the way out when
+ * those can never be sent. `'open'` when a tab has the document open: what that logs later would
+ * leave a cache with a gap.
+ */
+export async function discardUnsynced(docId: string): Promise<'done' | 'open'> {
+	const database = await openDB()
+	if (!database) throw new Error('No local database')
+
+	return inOrder(docId, async () => {
+		const { held = [] } = (await navigator.locks?.query?.()) ?? {}
+		if (held.some((lock) => lock.name?.startsWith(`yjs:${docId}:`))) return 'open'
+
+		await withCache(database, docId, 'readwrite', (cache, _current, tx) => {
+			const keysReq = cache.getAllKeys(IDBKeyRange.bound(`${docId}|`, `${docId}|\uffff`))
+			keysReq.onsuccess = () => {
+				for (const key of keysReq.result as string[]) {
+					// Still stops the late writes of a replaced copy
+					if (!key.endsWith(':gone')) cache.delete(key)
+				}
+			}
+			cache.delete(`${docId}:epoch`)
+			// A client id must not be reused: the server may have got some of its discarded edits
+			tx.objectStore(CLIENTIDS_STORE).delete(
+				IDBKeyRange.bound(`${docId}:`, `${docId}:\uffff`)
+			)
+		})
+		notifyDirtyDocs()
+		return 'done'
+	})
 }
 
 // ============================================
@@ -678,14 +828,14 @@ function deleteOldDatabases(): void {
 // ============================================
 
 /**
- * The key of the sender's cache of `docId`, `undefined` when it may not use one. The cache holds the
- * document in clear text for any app that can name it: so only its own document or, relayed, the one
- * of the embed instance the relay stamped (`relayedFrom`). A relayed request without the stamp (an
- * embed in an embed, or a forged one) is refused, so embeds nested that deep have no offline cache.
+ * The key of the sender's cache of `docId`, `undefined` when it may not use one. The cache holds
+ * the document in clear text for any app that can name it: so only its own document or, relayed,
+ * the one of the embed instance the relay stamped (`relayedFrom`). A relayed request without the
+ * stamp (an embed in an embed, or a forged one) is refused: nested that deep there is no cache.
  *
- * Callers without write access (for an embed, by its token) share a cache of their own. Writers merge
- * theirs upstream, so a reader, or a host forging a read-only embed's request, must not be able to
- * drop or poison it. Readers do not fall back to it either: they could not drop a stale copy there.
+ * Callers without write access (for an embed, by its token) share a cache of their own. Writers
+ * merge theirs upstream, so a reader, or a host forging a read-only embed's request, must not be
+ * able to drop or poison it. Nor do readers fall back to it: they could not drop a stale copy.
  */
 function cacheKey(
 	bus: ShellMessageBus,
@@ -728,7 +878,12 @@ export function takeLostDrop(win: Window | null | undefined): boolean {
 	return !!win && lostDrops.delete(win)
 }
 
-type CacheReq = CrdtCacheAppendReq | CrdtCacheReadReq | CrdtCacheCompactReq | CrdtCacheDropReq
+type CacheReq =
+	| CrdtCacheAppendReq
+	| CrdtCacheReadReq
+	| CrdtCacheCompactReq
+	| CrdtCacheDropReq
+	| CrdtCacheConfirmReq
 
 /**
  * Handler of a cache request: answers with what `run` returns for the sender's cache `key`, or with
@@ -736,7 +891,7 @@ type CacheReq = CrdtCacheAppendReq | CrdtCacheReadReq | CrdtCacheCompactReq | Cr
  */
 function cacheHandler<M extends CacheReq>(
 	bus: ShellMessageBus,
-	run: (key: string, payload: M['payload'], appWindow: Window) => Promise<unknown>,
+	run: (key: string, payload: M['payload'], appWindow: Window, msg: M) => Promise<unknown>,
 	denied?: unknown
 ) {
 	return async (msg: M, source: MessageEventSource | null): Promise<void> => {
@@ -746,7 +901,7 @@ function cacheHandler<M extends CacheReq>(
 		try {
 			const key = cacheKey(bus, source, msg)
 			if (!key && denied === undefined) throw new Error(NOT_ALLOWED)
-			const data = key ? await run(key, msg.payload, appWindow) : denied
+			const data = key ? await run(key, msg.payload, appWindow, msg) : denied
 			bus.sendResponse(appWindow, 'crdt:cache.res', msg.id, true, data)
 		} catch (err) {
 			bus.sendResponse(
@@ -792,15 +947,23 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 	// Cache: append update
 	bus.on(
 		'crdt:cache.append.req',
-		cacheHandler<CrdtCacheAppendReq>(bus, async (key, payload, appWindow) => {
-			const { docId, update, clientId, clock, offline, epoch } = payload
+		cacheHandler<CrdtCacheAppendReq>(bus, async (key, payload, appWindow, msg) => {
+			const { docId, update, clientId, clock, offline, mark, epoch = NO_EPOCH } = payload
 			if (!(update instanceof Uint8Array)) throw new Error('invalid update type')
-			// Older apps that predate the offline flag default to false so
+			if (mark && !(MARK_RE.test(mark) && mark.startsWith(`${epoch}:sent:`))) {
+				throw new Error('invalid mark')
+			}
+			// Older apps send only `offline`, and those that predate it neither, so
 			// their edits don't permanently flag docs as dirty.
 			// A reader has no edits to lose, so its cache is never dirty.
-			const dirty = key === docId && (offline ?? false)
-			await inOrder(key, () =>
-				cacheAppend(appWindow, key, update, clientId, clock, dirty, epoch)
+			const writer = key === docId
+			const unsynced = writer ? mark || (offline ? `${epoch}:dirty` : undefined) : undefined
+			// A relayed request comes from an embed, but over the connection of its host app
+			const appName = msg.relayed
+				? undefined
+				: bus.getAppTracker().validateSource(appWindow, true)?.appName
+			return inOrder(key, () =>
+				cacheAppend(appWindow, key, update, clientId, clock, unsynced, epoch, appName)
 			)
 		})
 	)
@@ -812,7 +975,7 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 			bus,
 			(key, { epoch }, appWindow) => cacheRead(appWindow, key, epoch),
 			// Not an error: a rejected read would keep the app from opening the document
-			[]
+			Object.assign([], { refused: true }) satisfies CrdtCacheData
 		)
 	)
 
@@ -822,7 +985,9 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 		cacheHandler<CrdtCacheCompactReq>(bus, async (key, payload, appWindow) => {
 			const { state, clearDirty, epoch, synced } = payload
 			if (!(state instanceof Uint8Array)) throw new Error('invalid state type')
-			await inOrder(key, () => cacheCompact(appWindow, key, state, clearDirty, epoch, synced))
+			return inOrder(key, () =>
+				cacheCompact(appWindow, key, state, clearDirty, epoch, synced)
+			)
 		})
 	)
 
@@ -834,6 +999,15 @@ export function initCrdtHandlers(bus: ShellMessageBus): void {
 			if (lost) lostDrops.add(appWindow)
 			return lost
 		})
+	)
+
+	// Cache: the server has these edits
+	bus.on(
+		'crdt:cache.confirm.req',
+		cacheHandler<CrdtCacheConfirmReq>(bus, (key, { marks }) =>
+			// In order: an append sent before must not write its mark after this
+			inOrder(key, () => cacheConfirm(key, marks))
+		)
 	)
 }
 

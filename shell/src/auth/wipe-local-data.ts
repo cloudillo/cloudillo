@@ -8,13 +8,16 @@ import {
 	deleteDatabase,
 	LEGACY_CRDT_DB
 } from '../../shared/idb.js'
+import { STORAGE_NOTICE_PREFIX } from '../apps/files/storage-notice-key.js'
 import { DRAFT_PREFIX } from '../apps/messages/composer/drafts.js'
 import { clearCache, getCachedFileByFileId, resetKeyErrorState } from '../cache/index.js'
 import { clearRefTokens } from '../context/guest-document.js'
 import { forgetHostSchemas } from '../doc-schema/host-schemas-store.js'
-import { getDirtyDocIds } from '../message-bus/handlers/crdt.js'
+import { getDirtyDocs } from '../message-bus/handlers/crdt.js'
+import { fileIdFromResId, idTagFromResId } from '../message-bus/handlers/resId.js'
 import { closeAppStorage } from '../message-bus/handlers/storage.js'
 import { cleanupEncryptionCookie, resetEncryptionState } from '../pwa.js'
+import type { DocumentTitleState } from '../title.js'
 
 function clearLocalStorageKeys(): void {
 	localStorage.removeItem('cloudillo:guestName')
@@ -22,7 +25,13 @@ function clearLocalStorageKeys(): void {
 	localStorage.removeItem('notify.pushSubscriptionId')
 	forgetHostSchemas()
 	for (const key of Object.keys(localStorage)) {
-		if (key.startsWith('form.') || key.startsWith(DRAFT_PREFIX)) localStorage.removeItem(key)
+		if (
+			key.startsWith('form.') ||
+			key.startsWith(DRAFT_PREFIX) ||
+			// Per tenant (`StorageNotice`): would tell which communities were visited
+			key.startsWith(STORAGE_NOTICE_PREFIX)
+		)
+			localStorage.removeItem(key)
 	}
 }
 
@@ -89,7 +98,29 @@ export async function wipeLocalData(): Promise<void> {
 export interface DirtyDocSummary {
 	docId: string
 	name: string
+	/** Missing when the file is not in the cache */
+	contentType?: string
+	/** The app that made the edits; missing when not known */
+	appId?: string
 }
+
+/** What the encrypted file cache knows of a document. */
+async function cachedFile(docId: string): Promise<{ name?: string; contentType?: string }> {
+	// The file cache is keyed by the tenant that served the listing, so the docId's tag only finds
+	// rows that ORIGINATE on that node: a mirrored doc misses and degrades to showing its fileId.
+	const idTag = idTagFromResId(docId)
+	const fileId = fileIdFromResId(docId)
+	if (!idTag || !fileId) return {}
+	try {
+		const file = await getCachedFileByFileId(idTag, fileId)
+		return { name: file?.fileName || undefined, contentType: file?.contentType }
+	} catch {
+		// Best-effort
+		return {}
+	}
+}
+
+const fallbackName = (docId: string) => fileIdFromResId(docId) ?? docId
 
 /**
  * Resolve every locally-dirty CRDT doc to a human-readable name by looking
@@ -97,30 +128,31 @@ export interface DirtyDocSummary {
  * fileId when no cache entry is available.
  */
 export async function listDirtyDocs(): Promise<DirtyDocSummary[]> {
-	const dirty = await getDirtyDocIds()
-	if (dirty.size === 0) return []
-
 	const out: DirtyDocSummary[] = []
-	for (const docId of dirty) {
-		// docId format: `<servingTag>:<fileId>` (see openYDoc in
-		// libs/react/src/hooks.tsx). The file cache is keyed by the tenant that
-		// served the listing, so this prefix only finds rows that ORIGINATE on
-		// that node — a mirrored doc misses and degrades to showing its fileId.
-		const colon = docId.indexOf(':')
-		const ownerIdTag = colon > 0 ? docId.slice(0, colon) : ''
-		const fileId = colon > 0 ? docId.slice(colon + 1) : docId
-		let name = fileId
-		if (ownerIdTag) {
-			try {
-				const file = await getCachedFileByFileId(ownerIdTag, fileId)
-				if (file?.fileName) name = file.fileName
-			} catch {
-				// Best-effort; fall back to fileId.
-			}
-		}
-		out.push({ docId, name })
+	for (const [docId, appName] of await getDirtyDocs()) {
+		const { name = fallbackName(docId), contentType } = await cachedFile(docId)
+		// The bus name of another node's bundle is `<app>@<host>`
+		out.push({ docId, name, contentType, appId: appName?.split('@')[0] })
 	}
 	return out
+}
+
+/** `dirty` plus the open document, whose edits may be in memory only, unknown to the CRDT cache */
+export async function withOpenDoc(
+	dirty: DirtyDocSummary[],
+	open: DocumentTitleState
+): Promise<DirtyDocSummary[]> {
+	const { resId } = open
+	if (!open.dirty || !resId || dirty.some((d) => d.docId === resId)) return dirty
+	const { name, contentType } = await cachedFile(resId)
+	// An app may push any title, so that is not shown as the name of a document
+	const title = open.appManaged ? undefined : open.title
+	return [...dirty, { docId: resId, name: name ?? title ?? fallbackName(resId), contentType }]
+}
+
+/** Whether `now` holds a document that `shown` does not */
+export function hasNewDirtyDocs(shown: DirtyDocSummary[], now: DirtyDocSummary[]): boolean {
+	return now.some((d) => !shown.some((s) => s.docId === d.docId))
 }
 
 // vim: ts=4
